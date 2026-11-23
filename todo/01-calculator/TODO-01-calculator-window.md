@@ -1,0 +1,156 @@
+---
+schema_version: 1
+id: calculator-window
+domain: 01-calculator
+status: active
+title: "TODO-01 -- Calculator Window"
+---
+
+# TODO-01 -- Calculator Window
+
+> **Goal:** The finished engine gets its window, on Windows first.
+
+> **Current state:** Measured 2026-11-23. `engine/` holds exact arithmetic, standard, scientific and programmer modes, history and units, with 104,756 checks after two reviews. `src/main.c` only starts it.
+
+## Inputs
+
+- `engine/engine.h`: what the window drives.
+- Impossible SDK `docs/specs/2026-11-23-interface-and-apps-design.md`.
+
+
+## Outcome
+
+- All four modes work on Windows by pointer, touch and keyboard.
+- History and memory survive a restart.
+
+
+**Adjacency:** all=not-applicable (a calculator keeps only its history and memory, owned by its own section)
+
+**Adjacency rationale:** Settings beyond mode and angle unit get their own file when one is asked for.
+
+## Implementation Order
+
+| Order | Section | Deliverable | Depends On | Status |
+| ----- | ------- | ----------- | ---------- | ------ |
+| 1 | §1 | Keypad layout and key map | -- | [ ] |
+| 2 | §2 | Display fitting | -- | [ ] |
+| 3 | §3 | Standard window | §1, §2 | [ ] |
+| 4 | §4 | History and memory pane | §3 | [ ] |
+| 5 | §5 | Scientific, programmer and converter windows | §3 | [ ] |
+
+## 1. Keypad layout and key map
+
+The three layouts as data: which key sits where, its label, its engine event and its keyboard shortcut. No window.
+
+**Phase:** 1
+**Needs:** none
+**Surface:** no
+
+**Build order:**
+
+1. Write `engine/layout.c`. Done when: every engine event is reachable from a key in some layout.
+2. Write the shortcut table. Done when: no two keys of one mode share a shortcut.
+
+- [ ] Describe the standard, scientific and programmer keypads in `engine/layout.c`. Done when: a test walks every key and the engine accepts each event. Cheaper substitute: positions written in the window.
+- [ ] Map keyboard input to keys in `engine/keys.c`, numeric keypad included. Done when: a recorded typed sum gives the same display as the pressed one. Cheaper substitute: digits only.
+- [ ] Compute key rectangles for any size and DPI. Done when: 1,000 random sizes give no overlap and no gap beyond the spacing. Cheaper substitute: one fixed size.
+- [ ] Commit: `engine: keypad layout`
+
+**Test checkpoint:** `python3 ../ImpossibleSDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
+
+## 2. Display fitting
+
+The number shrinks to fit, groups its digits by the user's own separators and never cuts a digit silently.
+
+**Phase:** 1
+**Needs:** none
+**Surface:** no
+
+**Build order:**
+
+1. Write `engine/display.c`. Done when: grouping matches the table for four separators.
+2. Add fitting. Done when: every result has a size that fits or says it is shortened.
+
+- [ ] Group whole digits with caller-given separators in `engine/display.c`. Done when: typing inside a grouped number keeps the caret's digit. Cheaper substitute: commas always.
+- [ ] Choose the largest of a list of sizes that fits a width. Done when: the longest result of each mode fits or is marked. Cheaper substitute: clipping.
+- [ ] Read pasted text back into a number in the user's format. Done when: every shown value pastes back equal. Cheaper substitute: digits and points only.
+- [ ] Commit: `engine: display fitting`
+
+**Test checkpoint:** `python3 ../ImpossibleSDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
+
+## 3. Standard window
+
+The standard calculator as a Windows program on Impossible UI, with the window sample's drawing until the controls arrive.
+
+**Phase:** 2
+**Needs:** windows-host, display-session
+**Surface:** yes
+**Fidelity:** WinUI's controls and spacing through Impossible UI; no drawing of its own.
+**Job:** calculate by keys or pointer without a surprise.
+**Treatment:** WinUI's controls through Impossible UI.
+**Chrome:** title bar, mode list and history pane.
+
+**Build order:**
+
+1. Write `src/main.c` and `src/standard.c`. Done when: a recorded click script gives the engine's results on screen.
+2. Wire the keyboard and clipboard. Done when: the keyboard walk passes.
+
+- [ ] Draw the keypad and display in `src/standard.c` for light, dark and contrast at 100 to 300 percent. Done when: reference frames match. Cheaper substitute: one theme.
+- [ ] Press, hold, cancel and repeat keys by pointer and keyboard. Done when: leaving a pressed key cancels it. Cheaper substitute: acting on press.
+- [ ] Copy and paste with the display's format. Done when: a pasted `1,234.5` calculates. Cheaper substitute: copy only.
+- [ ] Commit: `calculator: the standard window`
+
+**Test checkpoint:** `python3 ../ImpossibleSDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
+
+## 4. History and memory pane
+
+History beside or below the keypad, memory values, reuse of an entry, clear, and both kept between runs.
+
+**Phase:** 2
+**Needs:** windows-host, display-session
+**Surface:** yes
+**Fidelity:** WinUI's controls and spacing through Impossible UI; no drawing of its own.
+**Job:** calculate by keys or pointer without a surprise.
+**Treatment:** WinUI's controls through Impossible UI.
+**Chrome:** title bar, mode list and history pane.
+
+**Build order:**
+
+1. Write `src/history.c`. Done when: an entry chosen from history becomes the current value.
+2. Keep both in a file in the user's folder. Done when: a restart shows them.
+
+- [ ] List entries with virtual rows in `src/history.c`. Done when: 1,000 entries scroll. Cheaper substitute: 20 rows.
+- [ ] Save and load with a version and a checksum. Done when: a damaged file is set aside and the program starts. Cheaper substitute: ignoring errors.
+- [ ] Clear one entry and all. Done when: a cleared entry is gone after a restart. Cheaper substitute: hiding it.
+- [ ] Commit: `calculator: history and memory`
+
+**Test checkpoint:** `python3 ../ImpossibleSDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
+
+## 5. Scientific, programmer and converter windows
+
+The other modes on the same shell, changed from a mode list, each remembering its own state.
+
+**Phase:** 2
+**Needs:** windows-host, display-session
+**Surface:** yes
+**Fidelity:** WinUI's controls and spacing through Impossible UI; no drawing of its own.
+**Job:** calculate by keys or pointer without a surprise.
+**Treatment:** WinUI's controls through Impossible UI.
+**Chrome:** title bar, mode list and history pane.
+
+**Build order:**
+
+1. Write `src/modes.c`. Done when: changing mode keeps each mode's state.
+2. Write the three windows. Done when: every engine feature is reachable by pointer and by keyboard.
+
+- [ ] Show angle unit, second functions and brackets in `src/scientific.c`. Done when: the engine's whole function list is reachable. Cheaper substitute: the common ones.
+- [ ] Show word size, four bases and bit switches in `src/programmer.c`. Done when: toggling a bit equals the engine's result in all bases. Cheaper substitute: one base.
+- [ ] Show every unit category in `src/converter.c`. Done when: typing on either side converts. Cheaper substitute: one direction.
+- [ ] Commit: `calculator: the other modes`
+
+**Test checkpoint:** `python3 ../ImpossibleSDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
+
+## Verification
+
+- A recorded script of every mode passes on Windows.
+- `python3 scripts/todo-graph.py validate` and `python3 scripts/todo-graph.py plan --check` pass.

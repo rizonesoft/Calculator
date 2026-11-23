@@ -1,8 +1,10 @@
 {
-  "title": "Implementation plan",
-  "acceptance": null,
+  "title": "Calculator implementation plan",
+  "acceptance": "Every mode works on Windows by pointer, touch and keyboard, and the engine has no Windows call.",
   "phases": {
     "0": "Repository and tooling",
+    "1": "Engine",
+    "2": "Window",
     "99": "Manual, operator only"
   }
 }
