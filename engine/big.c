@@ -41,8 +41,9 @@ void calc_set_memory_limit(size_t bytes) {
 
 void *calc_alloc(size_t bytes) {
     allocations++;
+    if (bytes > SIZE_MAX - HEADER) return NULL;       /* the header must not wrap the size */
     if (fail_number > 0 && (allocations == fail_number || (fail_onwards && allocations > fail_number))) return NULL;
-    if (byte_limit && live_bytes + bytes > byte_limit) return NULL;
+    if (byte_limit && (bytes > byte_limit || live_bytes > byte_limit - bytes)) return NULL;
     unsigned char *block = im_alloc(bytes + HEADER);
     if (!block) return NULL;
     memcpy(block, &bytes, sizeof bytes);

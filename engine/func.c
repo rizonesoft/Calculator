@@ -2,6 +2,8 @@
 #include <impossible/base.h>
 
 #define BASE_DIGITS 90      /* working digits beyond the argument's own size */
+#define PI_DIGITS 100       /* significant digits of the constant pi, more than any function result */
+#define RAD_BASE_DIGITS 110 /* radian trig must see pi's own error (about 1e-99) */
 #define MAX_WORK_DIGITS 1500
 #define EXP_LIMIT 2900      /* e^2900 is about 10^1259, past the number bound */
 
@@ -176,54 +178,60 @@ static Int axis_value(const Fx *f, int sign) {
     return int_from_big(sign ? big_copy(&f->S) : (Big){0}, sign < 0);
 }
 
-/* sin and cos of theta >= 0 (scaled): reduces by quarter turns, then the series.
- * With snap set, pi is held to 64 digits, so a theta within 1e-62 (relative to max(1, theta)) of a
- * nonzero multiple of pi/2, up to a billion quarter turns, is that multiple: *axis is then its
- * number of quarter turns mod 4 and the series is skipped. Otherwise *axis is -1.
- * *nearness is how many leading zero digits the distance to the nearest axis has, so the caller can
- * repeat with more digits when the answer is a small difference of large terms. */
-static void fx_sincos(const Fx *f, const Big *theta, bool snap, Int *sin_out, Int *cos_out, int *axis, int *nearness) {
+/* sin and cos of theta >= 0 (scaled radians): reduces by quarter turns with pi to f->D digits, then
+ * the series. The constant pi has PI_DIGITS digits, so theta within (k + 1) * 1e-98 of the k-th
+ * quarter turn (k up to a billion, k >= 1) is that quarter turn: sin(pi) is 0, and an argument
+ * that differs from pi/2 by more than the constant's own error is not snapped.
+ * *lack is how many more digits the remainder needs for 70 of its leading digits to be certain
+ * (its error is about q ulps, q being the number of quarter turns removed); the caller repeats
+ * with that many more digits. */
+static void fx_sincos(const Fx *f, const Big *theta, Int *sin_out, Int *cos_out, int *lack) {
     Big pi = pi_fx(f->D), half_pi = big_shr(&pi, 1), q, r;
     big_free(&pi);
     big_divmod(theta, &half_pi, &q, &r);
     uint32_t quarter = 0;
     Big turns = big_divmod_small(&q, 4, &quarter);
-    *axis = -1;
-    *nearness = 0;
-    Big sum = big_add(&f->S, theta), unit = big_pow10(62), tolerance = big_div(&sum, &unit);
     Big gap = big_sub(&half_pi, &r);
-    int err = q.err ? q.err : r.err ? r.err : turns.err ? turns.err : tolerance.err ? tolerance.err : gap.err;
+    int err = q.err ? q.err : r.err ? r.err : turns.err ? turns.err : gap.err;
     big_free(&turns);
+    int axis = -1;
+    *lack = 0;
     if (!err) {
-        int to_lower = 0, to_upper = 0;
-        big_cmp(&r, &tolerance, &to_lower);
-        big_cmp(&gap, &tolerance, &to_upper);
-        if (snap && big_bits(&q) <= 32) {                  /* not beyond a billion turns */
-            if (!big_is_zero(&q) && to_lower <= 0) *axis = (int)quarter;
-            else if (to_upper <= 0) *axis = (int)((quarter + 1) % 4);
+        uint32_t count = big_bits(&q) <= 30 ? q.n ? q.limbs[0] : 0 : 0xFFFFFFFFu;
+        Big unit = big_pow10((uint32_t)(f->D - 98));
+        Big low = big_mul_small(&unit, count + 1), high = big_mul_small(&unit, count + 2);
+        int to_low = 0, to_high = 0;
+        err = big_cmp(&r, &low, &to_low);
+        if (!err) err = big_cmp(&gap, &high, &to_high);
+        big_free(&unit);
+        big_free(&low);
+        big_free(&high);
+        if (!err && count != 0xFFFFFFFFu) {
+            if (count > 0 && to_low <= 0) axis = (int)quarter;
+            else if (to_high <= 0) axis = (int)((quarter + 1) % 4);
         }
         int order = 0;
-        big_cmp(&r, &gap, &order);
-        uint32_t bits = big_bits(order <= 0 ? &r : &gap), digits = bits * 30103 / 100000;
-        *nearness = f->D - (int)digits;
+        if (!err) err = big_cmp(&r, &gap, &order);
+        if (!err && axis < 0) {
+            uint32_t near_bits = big_bits(order <= 0 ? &r : &gap);
+            int certain = (int)(near_bits * 30103 / 100000), needed = (int)(big_bits(&q) * 30103 / 100000) + 72;
+            if (certain < needed) *lack = needed - certain;
+        }
     }
-    big_free(&sum);
-    big_free(&unit);
-    big_free(&tolerance);
-    big_free(&gap);
     Big s = {0}, c = {0};
-    if (!err && *axis < 0) sincos_small(f, &r, &s, &c);
+    if (!err && axis < 0) sincos_small(f, &r, &s, &c);
     big_free(&half_pi);
     big_free(&q);
     big_free(&r);
+    big_free(&gap);
     if (err) {                               /* nothing below may look like a result */
         *sin_out = int_from_big(big_error(err), false);
         *cos_out = int_from_big(big_error(err), false);
         return;
     }
-    if (*axis >= 0) {
-        *sin_out = axis_value(f, *axis == 1 ? 1 : *axis == 3 ? -1 : 0);
-        *cos_out = axis_value(f, *axis == 0 ? 1 : *axis == 2 ? -1 : 0);
+    if (axis >= 0) {
+        *sin_out = axis_value(f, axis == 1 ? 1 : axis == 3 ? -1 : 0);
+        *cos_out = axis_value(f, axis == 0 ? 1 : axis == 2 ? -1 : 0);
         return;
     }
     switch (quarter) {
@@ -313,11 +321,11 @@ static Num one(void) {
 }
 
 Num num_pi(void) {
-    Fx f = {80, {0}};
-    Big pi = pi_fx(f.D);
+    Big pi = pi_fx(PI_DIGITS), scale = big_pow10(PI_DIGITS);
     Int v = int_from_big(pi, false);
-    Num r = num_from_fixed(&v, f.D);
+    Num r = num_from_ratio_sig(&v, &scale, PI_DIGITS);
     int_free(&v);
+    big_free(&scale);
     return r;
 }
 
@@ -453,17 +461,18 @@ static Num pow_int(const Num *x, const Num *y) {
     if (err) return num_error(err);
     if (to_plus == 0) return one();
     if (to_minus == 0) return odd ? num_from_i64(-1) : one();
-    if (big_bits(&y->n.m) > 13) return num_error(CALC_OVERFLOW);   /* |y| >= 4096 and |x| is not 1 */
-    uint32_t e = y->n.m.limbs[0];
+    /* Square and multiply over the bits of y. Whether the result fits is decided by the arithmetic
+     * itself: a value too large to hold exactly is rounded to 64 digits, and only one that does not
+     * fit even then is an overflow. So 1.0001^8192 works and 2^1e10 stops after a dozen squarings. */
     Num result = num_from_i64(1), base = num_copy(x);
-    while (e && !num_err(&result) && !num_err(&base)) {
-        if (e & 1) {
+    uint32_t bits = big_bits(&y->n.m);
+    for (uint32_t i = 0; i < bits && !num_err(&result) && !num_err(&base); i++) {
+        if ((y->n.m.limbs[i / 32] >> (i % 32)) & 1) {
             Num t = num_mul(&result, &base);
             num_free(&result);
             result = t;
         }
-        e >>= 1;
-        if (e) {
+        if (i + 1 < bits) {
             Num t = num_mul(&base, &base);
             num_free(&base);
             base = t;
@@ -601,91 +610,100 @@ static Num trig_exact(Trig kind, int quarter) {
     return num_from_i64(kind == TRIG_SIN ? sin_at[quarter] : cos_at[quarter]);
 }
 
+/* The tangent or the sine or cosine of scaled s and c, as a number. */
+static Num trig_result(Trig kind, Int *s, Int *c, const Fx *f) {
+    if (kind == TRIG_TAN) {
+        int err = int_err(c) ? int_err(c) : int_err(s);
+        if (!err && int_is_zero(c)) err = CALC_DIV_ZERO;
+        if (err) return num_error(err);
+        Int scaled = int_mul(s, &(Int){f->S, false}), q = int_div(&scaled, c);
+        Num r = num_from_fixed(&q, f->D);
+        int_free(&scaled);
+        int_free(&q);
+        return r;
+    }
+    return num_from_fixed(kind == TRIG_SIN ? s : c, f->D);
+}
+
+/* Degrees and gradians. The argument is reduced exactly, as a rational number of the unit's own
+ * quarter turns: x = k quarters + rem with |rem| at most half a quarter. A negative argument is
+ * handled by the sign of rem, never by adding a turn, so no digit is lost. Only the small remainder
+ * becomes radians, and the working precision comes from the exact remainder before any rounding. */
+static Num trig_turns(Trig kind, const Num *x, int64_t full) {
+    Num quarter = num_from_i64(full / 4), half = num_from_i64(1), two = num_from_i64(2);
+    Num one_half = num_div(&half, &two), t = num_div(x, &quarter), shifted = num_add(&t, &one_half);
+    Num k = num_floor(&shifted), moved = num_mul(&k, &quarter), rem = num_sub(x, &moved);
+    Num four = num_from_i64(4), k_mod = num_mod(&k, &four);
+    int64_t kmod = 0;
+    int err = num_err(&rem) ? num_err(&rem) : num_err(&k_mod);
+    if (!err && !num_to_i64(&k_mod, &kmod)) err = CALC_INVALID;
+    Num *parts[] = {&quarter, &half, &two, &one_half, &t, &shifted, &k, &moved, &four, &k_mod};
+    for (size_t i = 0; i < sizeof parts / sizeof parts[0]; i++) num_free(parts[i]);
+    if (err) {
+        num_free(&rem);
+        return num_error(err);
+    }
+    int turn = (int)(((kmod % 4) + 4) % 4);
+    if (num_is_zero(&rem)) {
+        num_free(&rem);
+        return trig_exact(kind, turn);
+    }
+    bool negative = num_is_neg(&rem);
+    int digits = clamp_digits(BASE_DIGITS + (mag_digits(&rem) < 0 ? -mag_digits(&rem) : 0));
+    Fx f = fx_open(digits);
+    Big pi = pi_fx(f.D), top = big_mul(&rem.n.m, &pi), bottom = big_mul_small(&rem.d, (uint32_t)(full / 2));
+    Big theta = big_div(&top, &bottom), sin_small, cos_small;     /* |rem| * pi / (full / 2) */
+    sincos_small(&f, &theta, &sin_small, &cos_small);
+    big_free(&pi);
+    big_free(&top);
+    big_free(&bottom);
+    big_free(&theta);
+    num_free(&rem);
+    Int sr = int_from_big(sin_small, negative), cr = int_from_big(cos_small, false), s, c;
+    switch (turn) {
+    case 0: s = int_copy(&sr); c = int_copy(&cr); break;
+    case 1: s = int_copy(&cr); c = int_neg(&sr); break;
+    case 2: s = int_neg(&sr); c = int_neg(&cr); break;
+    default: s = int_neg(&cr); c = int_copy(&sr); break;
+    }
+    Num r = trig_result(kind, &s, &c, &f);
+    int_free(&sr);
+    int_free(&cr);
+    int_free(&s);
+    int_free(&c);
+    fx_close(&f);
+    return r;
+}
+
 static Num trig(Trig kind, const Num *x, Angle angle) {
     if (num_err(x)) return num_error(num_err(x));
-    int64_t full = angle == ANGLE_DEG ? 360 : 400;
-    Num reduced = {0};
-    if (angle == ANGLE_RAD) {
-        if (num_is_zero(x)) return trig_exact(kind, 0);
-    } else {
-        /* Exact reduction into [0, full); whole quarter turns give exact answers. */
-        Num whole_turn = num_from_i64(full), turns = num_div(x, &whole_turn), count = num_floor(&turns);
-        Num removed = num_mul(&count, &whole_turn);
-        reduced = num_sub(x, &removed);
-        Num quarter = num_from_i64(full / 4), quarters = num_div(&reduced, &quarter);
-        int err = num_err(&quarters) ? num_err(&quarters) : num_err(&reduced);
-        int64_t which = 0;
-        bool exact = !err && num_is_integer(&quarters) && num_to_i64(&quarters, &which);
-        num_free(&whole_turn);
-        num_free(&turns);
-        num_free(&count);
-        num_free(&removed);
-        num_free(&quarter);
-        num_free(&quarters);
-        if (err) {
-            num_free(&reduced);
-            return num_error(err);
-        }
-        if (exact) {
-            num_free(&reduced);
-            return trig_exact(kind, (int)(which & 3));
-        }
-    }
-    const Num *source = angle == ANGLE_RAD ? x : &reduced;
-    int digits = clamp_digits(BASE_DIGITS + abs_int(mag_digits(source)));
+    if (angle != ANGLE_RAD) return trig_turns(kind, x, angle == ANGLE_DEG ? 360 : 400);
+    if (num_is_zero(x)) return trig_exact(kind, 0);
+    int digits = clamp_digits(RAD_BASE_DIGITS + abs_int(mag_digits(x)));
     Num r = num_error(CALC_OVERFLOW);
-    for (int pass = 0; pass < 2; pass++) {
+    for (int pass = 0; pass < 6; pass++) {
         Fx f = fx_open(digits);
-        Big theta;
-        bool negative = false;
-        if (angle == ANGLE_RAD) {
-            Int v = fx_from_num(&f, x);
-            theta = v.m;
-            negative = v.neg;
-        } else {                    /* theta = reduced * 2 pi / full */
-            Big pi = pi_fx(f.D), two_pi = big_shl(&pi, 1), top = big_mul(&reduced.n.m, &two_pi);
-            Big bottom = big_mul_small(&reduced.d, (uint32_t)full);
-            theta = big_div(&top, &bottom);
-            big_free(&pi);
-            big_free(&two_pi);
-            big_free(&top);
-            big_free(&bottom);
-        }
-        Int s, c;
-        int axis, nearness;
-        fx_sincos(&f, &theta, angle == ANGLE_RAD, &s, &c, &axis, &nearness);
+        Int v = fx_from_num(&f, x), s, c;
+        Big theta = v.m;
+        int lack;
+        fx_sincos(&f, &theta, &s, &c, &lack);
         big_free(&theta);
-        if (axis < 0 && pass == 0 && nearness + 70 > f.D && digits < MAX_WORK_DIGITS) {
-            /* Close to an axis the answer is a small difference: work with more digits. */
-            digits = clamp_digits(nearness + 90 + abs_int(mag_digits(source)));
+        if (lack > 0 && digits < MAX_WORK_DIGITS) {
+            /* The remainder is too close to an axis for its leading digits to be certain: use more. */
+            digits = clamp_digits(digits + lack + 10);
             int_free(&s);
             int_free(&c);
             fx_close(&f);
             continue;
         }
-        if (negative) replace_int(&s, int_neg(&s));
-        if (kind == TRIG_TAN) {
-            int err = int_err(&c) ? int_err(&c) : int_err(&s);
-            if (!err && int_is_zero(&c)) err = CALC_DIV_ZERO;
-            if (err) {
-                r = num_error(err);
-            } else {
-                Int scaled = int_mul(&s, &(Int){f.S, false}), q = int_div(&scaled, &c);
-                num_free(&r);
-                r = num_from_fixed(&q, f.D);
-                int_free(&scaled);
-                int_free(&q);
-            }
-        } else {
-            num_free(&r);
-            r = num_from_fixed(kind == TRIG_SIN ? &s : &c, f.D);
-        }
+        if (v.neg) replace_int(&s, int_neg(&s));    /* sin(-x) = -sin x, cos(-x) = cos x */
+        num_free(&r);
+        r = trig_result(kind, &s, &c, &f);
         int_free(&s);
         int_free(&c);
         fx_close(&f);
         break;
     }
-    num_free(&reduced);
     return r;
 }
 

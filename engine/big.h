@@ -24,8 +24,13 @@ typedef struct {
     int err;
 } Big;
 
-/* All engine memory comes from here. The hooks let a test make the Nth allocation fail
- * (and optionally every one after it) and cap the bytes in use. */
+/* ALLOCATION CONTRACT. All memory the engine uses, and every block it hands to a caller
+ * (the text from big_to_decimal), comes from calc_alloc and is released with calc_free. Never pass
+ * such a block to im_free: it points just past a hidden header. calc_alloc returns zeroed memory,
+ * or NULL when memory is short, when the size plus the header would overflow, or when a test limit
+ * is reached. calc_free(NULL) does nothing.
+ * The hooks let a test make the Nth allocation fail (and optionally every one after it) and cap
+ * the bytes in use. */
 void *calc_alloc(size_t bytes);
 void calc_free(void *memory);
 void calc_fail_allocation(long number, bool onwards);   /* counts from now; 0 turns it off */
@@ -59,7 +64,7 @@ Big big_isqrt(const Big *a);
 Big big_iroot(const Big *a, uint32_t k);                /* floor of the k-th root, k >= 1 */
 bool big_to_u64(const Big *a, uint64_t *value);         /* false when it does not fit */
 
-/* Decimal digits of a, in memory from im_alloc (free with im_free), or NULL on failure. */
+/* Decimal digits of a, in memory from calc_alloc (free with calc_free), or NULL on failure. */
 char *big_to_decimal(const Big *a, size_t *length);
 Big big_from_decimal(const char *digits, size_t length);
 

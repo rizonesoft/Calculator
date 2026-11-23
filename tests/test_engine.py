@@ -12,13 +12,18 @@ SECONDS = 90   # a normal run takes a few seconds; the program also caps its own
 @unittest.skipUnless(os.name == "nt" or "microsoft" in platform.release().lower(), "needs Windows, directly or through WSL")
 class Engine(unittest.TestCase):
     def test_engine(self):
-        process = subprocess.Popen([str(BUILD / "engine-tests.exe")], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        # Our own process group, so a timeout stops this run's tree and no other.
+        process = subprocess.Popen([str(BUILD / "engine-tests.exe")], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                   start_new_session=os.name != "nt")
         try:
             output, _ = process.communicate(timeout=SECONDS)
         except subprocess.TimeoutExpired:
-            # Stop the whole tree: killing the launcher alone can leave the Windows process running.
-            subprocess.run(["taskkill.exe", "/F", "/T", "/IM", "engine-tests.exe"], capture_output=True)
-            process.kill()
+            if os.name == "nt":
+                # By the id of the process this test started, with its children.
+                subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True)
+            else:
+                # From WSL the id is the launcher's; stopping its group stops the Windows program it runs.
+                os.killpg(process.pid, 9)
             process.communicate()
             self.fail(f"engine-tests.exe did not finish in {SECONDS} seconds")
         self.assertEqual(process.returncode, 0, output.decode("utf-8", "replace"))

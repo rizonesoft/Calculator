@@ -316,14 +316,18 @@ void sci_set_angle(Scientific *s, Angle angle) {
 }
 
 /* True when text begins with an operator that continues from the previous result:
- * + * / ^ % ! x and the division sign, or a lone minus (hyphen or minus sign). */
+ * + * / ^ % ! x and the division sign, the word mod, or a lone minus (hyphen or minus sign).
+ * Blanks before it do not matter. */
 static bool continues_result(const char *text) {
     static const char *const operators[] = {"+", "*", "/", "^", "%", "!", "\xC3\x97", "\xC3\xB7"};
+    while (*text == ' ' || *text == '\t') text++;
     for (size_t i = 0; i < sizeof operators / sizeof operators[0]; i++) {
         size_t n = 0;
         while (operators[i][n] && text[n] == operators[i][n]) n++;
         if (!operators[i][n]) return true;
     }
+    char word[8];
+    if (word_at(text, text + txt_len(text), word, sizeof word) == 3 && txt_eq(word, "mod")) return true;
     return txt_eq(text, "-") || txt_eq(text, "\xE2\x88\x92");
 }
 
@@ -334,7 +338,10 @@ void sci_insert(Scientific *s, const char *text) {
         s->text[0] = 0;
         s->length = 0;
         s->finished = false;
-        if (continues) sci_insert(s, "ans");
+        if (continues) {
+            sci_insert(s, "ans");
+            if (is_letter(text[0])) sci_insert(s, " ");       /* ans mod 2, not ansmod2 */
+        }
     }
     s->error = CALC_OK;
     for (; *text && s->length < SCI_MAX_EXPRESSION; text++) s->text[s->length++] = *text;

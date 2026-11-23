@@ -2,8 +2,7 @@
  *
  * Add, subtract, multiply and divide are exact. Numerator and denominator are
  * each bounded to NUM_MAX_BITS bits (about 1230 digits); past that the result
- * is an overflow error. When a denominator grows past 1024 bits the value is
- * rounded to 64 significant digits so long calculations stay small.
+ * is an overflow error.
  * When the exact form is too large to hold, the value is rounded to 64 significant digits first.
  * Errors are carried in the value like in Big: check with num_err at the end. */
 #pragma once
@@ -58,3 +57,4 @@ Num num_from_fixed(const Int *v, int digits);
 /* Value of n / d (d not zero) rounded to NUM_FUNC_DIGITS significant digits. The parts may be
  * larger than NUM_MAX_BITS; only the rounded result is bounded. */
 Num num_from_ratio(const Int *n, const Big *d);
+Num num_from_ratio_sig(const Int *n, const Big *d, int sig);   /* the same, to this many digits */

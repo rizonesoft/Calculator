@@ -240,14 +240,15 @@ static void key_operator(Tx *t, StdOp op) {
     show_pending(t);
 }
 
-/* Writes "left op right =" into the preview and keeps the history line for the commit. */
-static bool describe(Tx *t, const Num *left, StdOp op, const Num *right, const Num *result) {
+/* Writes "left op right =" into the preview and keeps the history line for the commit. A side
+ * written as sqr(...) or the like is given as text; otherwise its number is shown. */
+static bool describe(Tx *t, const Num *left, const char *left_text, StdOp op, const Num *right, const char *right_text, const Num *result) {
     Standard *w = &t->n;
     char l[NUM_TEXT_MAX], r[NUM_TEXT_MAX], out[NUM_TEXT_MAX];
     if (!format(t, left, l, sizeof l) || !format(t, right, r, sizeof r) || !format(t, result, out, sizeof out)) return false;
-    txt_set(t->record_expression, sizeof t->record_expression, l);
+    txt_set(t->record_expression, sizeof t->record_expression, left_text ? left_text : l);
     txt_cat(t->record_expression, sizeof t->record_expression, op_symbol(op));
-    txt_cat(t->record_expression, sizeof t->record_expression, w->operand_text[0] ? w->operand_text : r);
+    txt_cat(t->record_expression, sizeof t->record_expression, right_text ? right_text : r);
     txt_set(t->record_result, sizeof t->record_result, out);
     t->record = true;
     txt_set(w->expression, sizeof w->expression, t->record_expression);
@@ -259,17 +260,18 @@ static void key_equals(Tx *t) {
     Standard *w = &t->n;
     Num x, result;
     if (!value(t, &x)) return;
+    const char *written = w->operand_text[0] ? w->operand_text : NULL;    /* how the shown number was reached */
     bool ok = true;
     if (w->pending != STD_OP_NONE) {
         StdOp op = w->pending;
         result = apply(get(t, F_ACC), op, &x);
         if (!num_err(&result)) {
-            ok = describe(t, get(t, F_ACC), op, &x, &result) && store(t, F_LAST, num_copy(&x));
+            ok = describe(t, get(t, F_ACC), NULL, op, &x, written, &result) && store(t, F_LAST, num_copy(&x));
             if (ok) w->last_op = op;
         }
-    } else if (w->last_op != STD_OP_NONE) {   /* repeat the last operation on what is shown */
+    } else if (w->last_op != STD_OP_NONE) {   /* repeat the last operation on what is shown, which is the left side */
         result = apply(&x, w->last_op, get(t, F_LAST));
-        if (!num_err(&result)) ok = describe(t, &x, w->last_op, get(t, F_LAST), &result);
+        if (!num_err(&result)) ok = describe(t, &x, written, w->last_op, get(t, F_LAST), NULL, &result);
     } else {
         result = num_copy(&x);
         char text[NUM_TEXT_MAX];

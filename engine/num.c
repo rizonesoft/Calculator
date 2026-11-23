@@ -2,8 +2,6 @@
 #include "text.h"
 #include <impossible/base.h>
 
-#define SOFT_DEN_BITS 1024
-
 Num num_error(int err) {
     Num x = {0};
     x.n.m.err = err;
@@ -35,8 +33,9 @@ Num num_copy(const Num *x) {
 }
 
 /* Reduces and bounds n / d, taking both over. With soft set, a value whose exact form is too
- * large (a denominator past 1024 bits, or either part past NUM_MAX_BITS) is rounded to 64
- * significant digits first, and only an error if even that does not fit. */
+ * large (either part past NUM_MAX_BITS) is rounded to 64 significant digits, and only an error if
+ * even that does not fit. Nothing is rounded while the exact value fits, so an input such as
+ * 1170 + 1e-436 keeps its offset. */
 static Num make(Int n, Big d, bool soft) {
     int err = int_err(&n) ? int_err(&n) : d.err;
     if (!err && big_is_zero(&d)) err = CALC_DIV_ZERO;
@@ -65,7 +64,7 @@ static Num make(Int n, Big d, bool soft) {
     }
     bool too_big = big_bits(&n.m) > NUM_MAX_BITS || big_bits(&d) > NUM_MAX_BITS;
     Num x = {n, d};
-    if (soft && (too_big || big_bits(&x.d) > SOFT_DEN_BITS)) {
+    if (soft && too_big) {
         Num r = num_round_sig(&x, NUM_FUNC_DIGITS);
         num_free(&x);
         return r;
@@ -200,8 +199,22 @@ bool num_to_i64(const Num *a, int64_t *value) {
     return true;
 }
 
-/* Finds q with exactly `sig` digits and s such that |x| is about q / 10^s,
- * rounding half up. x must be nonzero. */
+/* Decimal digits of a (0 for zero); the error when memory ran out. */
+static int digit_count(const Big *a, size_t *digits) {
+    *digits = 0;
+    if (a->err) return a->err;
+    if (big_is_zero(a)) return CALC_OK;
+    char *text = big_to_decimal(a, digits);
+    if (!text) return CALC_MEMORY;
+    calc_free(text);
+    return CALC_OK;
+}
+
+/* Finds q with exactly `sig` digits and s such that |x| is about q / 10^s, rounding half up.
+ * The decimal position is decided by the value before rounding: x * 10^s must itself have `sig`
+ * digits, otherwise rounding at that position would only have carried up to the right length
+ * (10 - 4e-31 would show as 10). Rounding that carries into a new digit, 99.99 to 10.00, is
+ * is written as 10^(sig-1) with s one less. x must be nonzero. */
 static int scaled_digits(const Num *x, int sig, Big *q_out, int *s_out) {
     int64_t estimate = ((int64_t)big_bits(&x->n.m) - (int64_t)big_bits(&x->d)) * 30103 / 100000;
     int s = sig - 1 - (int)estimate;
@@ -212,32 +225,35 @@ static int scaled_digits(const Num *x, int sig, Big *q_out, int *s_out) {
         Big divisor = s >= 0 ? big_copy(&den) : big_mul(&den, &power);
         Big twice = big_shl(&scaled, 1), half = big_shl(&divisor, 1);
         Big sum = big_add(&twice, &divisor);
-        Big q = big_div(&sum, &half);
+        Big q = big_div(&sum, &half), floor_q = big_div(&scaled, &divisor);
         Big *parts[] = {&power, &num, &den, &scaled, &divisor, &twice, &half, &sum};
-        int err = q.err;
+        int err = q.err ? q.err : floor_q.err;
         for (size_t i = 0; i < sizeof parts / sizeof parts[0]; i++) {
             if (!err) err = parts[i]->err;
             big_free(parts[i]);
         }
+        size_t floor_digits = 0, rounded_digits = 0;
+        if (!err) err = digit_count(&floor_q, &floor_digits);
+        if (!err) err = digit_count(&q, &rounded_digits);
+        big_free(&floor_q);
         if (err) {
             big_free(&q);
             return err;
         }
-        size_t digits = 0;
-        char *text = big_to_decimal(&q, &digits);
-        if (!text) {
-            big_free(&q);
-            return CALC_MEMORY;
-        }
-        bool zero = q.n == 0;
-        calc_free(text);
-        if (!zero && digits == (size_t)sig) {
+        if (floor_digits == (size_t)sig) {
+            if (rounded_digits == (size_t)sig + 1) {      /* 99.99 rounded up to 100.0 */
+                Big ten = big_divmod_small(&q, 10, NULL);
+                big_free(&q);
+                q = ten;
+                s--;
+                if (q.err) return q.err;
+            }
             *q_out = q;
             *s_out = s;
             return CALC_OK;
         }
         big_free(&q);
-        s += zero ? sig : sig - (int)digits;
+        s += sig - (int)floor_digits;
     }
     return CALC_OVERFLOW;
 }
@@ -257,12 +273,16 @@ Num num_round_sig(const Num *a, int digits) {
 }
 
 Num num_from_ratio(const Int *n, const Big *d) {
+    return num_from_ratio_sig(n, d, NUM_FUNC_DIGITS);
+}
+
+Num num_from_ratio_sig(const Int *n, const Big *d, int sig) {
     Num x = {int_copy(n), big_copy(d)};
     if (!num_err(&x) && big_is_zero(&x.d)) {
         num_free(&x);
         x = num_error(CALC_DIV_ZERO);
     }
-    Num r = num_round_sig(&x, NUM_FUNC_DIGITS);
+    Num r = num_round_sig(&x, sig);
     num_free(&x);
     return r;
 }
