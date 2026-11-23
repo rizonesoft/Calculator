@@ -37,6 +37,7 @@ title: "TODO-01 -- Calculator Window"
 | 3 | §3 | Standard window | §1, §2 | [ ] |
 | 4 | §4 | History and memory pane | §3 | [ ] |
 | 5 | §5 | Scientific, programmer and converter windows | §3 | [ ] |
+| 6 | §6 | Every item of the OS roadmap | §5 | [ ] |
 
 ## 1. Keypad layout and key map
 
@@ -147,6 +148,25 @@ The other modes on the same shell, changed from a mode list, each remembering it
 - [ ] Show word size, four bases and bit switches in `src/programmer.c`. Done when: toggling a bit equals the engine's result in all bases. Cheaper substitute: one base.
 - [ ] Show every unit category in `src/converter.c`. Done when: typing on either side converts. Cheaper substitute: one direction.
 - [ ] Commit: `calculator: the other modes`
+
+**Test checkpoint:** `python3 ../ImpossibleSDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
+
+## 6. Every item of the OS roadmap
+
+The work moved here from the Impossible OS roadmap. Each of its items is built, or left out for a stated reason, so that nothing was lost in the move.
+
+**Phase:** 2
+**Needs:** none
+**Surface:** no
+
+**Build order:**
+
+1. List every item of `docs/os-roadmap.md` in `docs/os-roadmap-answers.md`. Done when: the counts are equal.
+2. Build what is missing. Done when: no item is without an answer.
+
+- [ ] Answer each item with the test that shows it, or the reason it is left out, in `docs/os-roadmap-answers.md`. Done when: `tests/test_roadmap.py` finds an answer for every item and fails on a removed one. Cheaper substitute: a summary.
+- [ ] Build the items that are missing and wanted. Done when: each has its own test. Cheaper substitute: noting them.
+- [ ] Commit: `calculator: every item of the OS roadmap is answered`
 
 **Test checkpoint:** `python3 ../ImpossibleSDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
 
