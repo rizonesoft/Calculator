@@ -319,11 +319,19 @@ static void test_standard(void) {
     CHECK_TEXT(typed_expression("2+3=4"), "");
     CHECK_TEXT(typed_expression("7C"), "");
 
-    /* a bounded entry, long input and many keys */
+    /* a value that is not a key does nothing */
     Standard s;
     History h;
     history_init(&h);
     CHECK(std_init(&s, &h));
+    press(&s, "42");
+    std_key(&s, (StdKey)-1);
+    std_key(&s, (StdKey)1000);
+    CHECK_TEXT(std_display(&s), "42");
+    std_free(&s);
+    CHECK(std_init(&s, &h));
+
+    /* a bounded entry, long input and many keys */
     for (int i = 0; i < 20000; i++) std_key(&s, STD_KEY_9);
     CHECK(txt_len(std_display(&s)) == 32);
     for (int i = 0; i < 20000; i++) std_key(&s, i % 2 ? STD_KEY_POINT : STD_KEY_BACKSPACE);
@@ -841,6 +849,11 @@ static void test_programmer(void) {
     history_init(&h);
     prog_init(&p, &h);
     CHECK(p.bits == 64 && !p.is_signed && p.base == 10);
+    prog_press(&p, "42");
+    prog_key(&p, (ProgKey)-1);
+    prog_key(&p, (ProgKey)1000);
+    CHECK_TEXT(p.display, "42");                          /* a value that is not a key does nothing */
+    prog_press(&p, "c");
     CHECK_TEXT(p.display, "0");
     prog_press(&p, "255");
     CHECK_TEXT(prog_text(&p, 16), "FF");

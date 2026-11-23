@@ -266,6 +266,7 @@ static void key_equals(Prog *p) {
 }
 
 void prog_key(Prog *p, ProgKey key) {
+    if ((int)key < PROG_KEY_0 || (int)key > PROG_KEY_RCR) return;      /* not a key */
     if (p->error) {
         if (key == PROG_KEY_CE || key == PROG_KEY_CLEAR || key == PROG_KEY_BACKSPACE) clear_all(p);
         else if (key <= PROG_KEY_F) clear_all(p);

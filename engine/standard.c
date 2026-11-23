@@ -282,6 +282,7 @@ static void key_memory(Standard *s, StdKey key) {
 }
 
 void std_key(Standard *s, StdKey key) {
+    if ((int)key < STD_KEY_0 || (int)key > STD_KEY_MMINUS) return;     /* not a key */
     if (s->error) {
         if (key == STD_KEY_CE || key == STD_KEY_C || key == STD_KEY_BACKSPACE) key = STD_KEY_C;
         else if (key <= STD_KEY_POINT) clear_calculation(s);   /* a digit starts afresh */
