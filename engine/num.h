@@ -1,0 +1,57 @@
+/* Exact rational numbers: numerator / denominator, reduced, denominator >= 1.
+ *
+ * Add, subtract, multiply and divide are exact. Numerator and denominator are
+ * each bounded to NUM_MAX_BITS bits (about 1230 digits); past that the result
+ * is an overflow error. When a denominator grows past 1024 bits the value is
+ * rounded to 64 significant digits so long calculations stay small.
+ * Errors are carried in the value like in Big: check with num_err at the end. */
+#pragma once
+#include "big.h"
+
+#define NUM_MAX_BITS 4096
+#define NUM_TEXT_MAX 96     /* room for any text num_to_text writes */
+#define NUM_SHOWN_DIGITS 32 /* significant digits shown */
+#define NUM_FUNC_DIGITS 64  /* significant digits kept from functions such as sin and ln */
+
+typedef struct {
+    Int n;
+    Big d;
+} Num;
+
+Num num_error(int err);
+int num_err(const Num *x);
+void num_free(Num *x);
+Num num_zero(void);
+Num num_from_i64(int64_t value);
+Num num_copy(const Num *x);
+
+Num num_add(const Num *a, const Num *b);
+Num num_sub(const Num *a, const Num *b);
+Num num_mul(const Num *a, const Num *b);
+Num num_div(const Num *a, const Num *b);
+Num num_neg(const Num *a);
+Num num_abs(const Num *a);
+
+int num_cmp(const Num *a, const Num *b);
+bool num_is_zero(const Num *a);
+bool num_is_neg(const Num *a);
+bool num_is_integer(const Num *a);
+/* Integer part, toward zero / toward minus infinity. */
+Num num_trunc(const Num *a);
+Num num_floor(const Num *a);
+bool num_to_i64(const Num *a, int64_t *value);   /* only when it is an integer that fits */
+
+/* Rounds half away from zero to this many significant digits. */
+Num num_round_sig(const Num *a, int digits);
+/* Reads [+-]digits[.digits][e[+-]digits]; the whole text must match. */
+Num num_parse(const char *text, size_t length);
+/* Writes at most NUM_SHOWN_DIGITS significant digits, plain or like 1.5e+40. Returns the length. */
+size_t num_to_text(const Num *a, char *out, size_t cap);
+
+/* Builds a value from an integer and a denominator, both taken over. */
+Num num_make(Int n, Big d);
+/* Value of v / 10^digits rounded to NUM_FUNC_DIGITS significant digits. */
+Num num_from_fixed(const Int *v, int digits);
+/* Value of n / d (d not zero) rounded to NUM_FUNC_DIGITS significant digits. The parts may be
+ * larger than NUM_MAX_BITS; only the rounded result is bounded. */
+Num num_from_ratio(const Int *n, const Big *d);
