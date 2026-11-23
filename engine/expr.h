@@ -33,5 +33,7 @@ void sci_set_angle(Scientific *s, Angle angle);
 void sci_insert(Scientific *s, const char *text);
 void sci_backspace(Scientific *s);   /* removes the last character, or the last whole UTF-8 sign */
 void sci_clear(Scientific *s);
-/* Evaluates the text; on success the result becomes ans and is recorded in the history. */
-void sci_equals(Scientific *s);
+/* Evaluates the text; on success the result becomes ans and is recorded in the history. Returns the
+ * error. A calculation error is shown and kept in s->error; when memory runs out (CALC_MEMORY)
+ * nothing at all is changed. */
+int sci_equals(Scientific *s);

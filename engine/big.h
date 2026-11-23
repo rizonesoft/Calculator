@@ -24,15 +24,25 @@ typedef struct {
     int err;
 } Big;
 
+/* All engine memory comes from here. The hooks let a test make the Nth allocation fail
+ * (and optionally every one after it) and cap the bytes in use. */
+void *calc_alloc(size_t bytes);
+void calc_free(void *memory);
+void calc_fail_allocation(long number, bool onwards);   /* counts from now; 0 turns it off */
+long calc_allocation_count(void);                       /* allocations since the last call that armed or reset */
+void calc_set_memory_limit(size_t bytes);               /* 0 for no limit */
+
 void big_free(Big *a);
 Big big_error(int err);                                 /* a poisoned value */
 uint32_t big_bits(const Big *a);
-static inline bool big_is_zero(const Big *a) { return a->n == 0; }
+/* A failed (poisoned) value is never zero, one or equal to anything. */
+static inline bool big_is_zero(const Big *a) { return a->n == 0 && !a->err; }
 static inline bool big_is_one(const Big *a) { return a->n == 1 && a->limbs[0] == 1; }
 
 Big big_from_u64(uint64_t value);
 Big big_copy(const Big *a);
-int big_cmp(const Big *a, const Big *b);
+/* Orders a and b into *order (-1, 0, 1); returns their error and leaves *order alone when either failed. */
+int big_cmp(const Big *a, const Big *b, int *order);
 Big big_add(const Big *a, const Big *b);
 Big big_sub(const Big *a, const Big *b);                /* requires a >= b */
 Big big_mul(const Big *a, const Big *b);
@@ -64,10 +74,9 @@ Int int_from_i64(int64_t value);
 Int int_from_big(Big magnitude, bool negative);         /* takes ownership */
 Int int_copy(const Int *a);
 Int int_neg(const Int *a);
-int int_cmp(const Int *a, const Int *b);
 Int int_add(const Int *a, const Int *b);
 Int int_sub(const Int *a, const Int *b);
 Int int_mul(const Int *a, const Int *b);
 Int int_div(const Int *a, const Int *b);                /* truncates toward zero */
 static inline int int_err(const Int *a) { return a->m.err; }
-static inline bool int_is_zero(const Int *a) { return a->m.n == 0; }
+static inline bool int_is_zero(const Int *a) { return a->m.n == 0 && !a->m.err; }

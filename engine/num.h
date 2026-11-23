@@ -4,6 +4,7 @@
  * each bounded to NUM_MAX_BITS bits (about 1230 digits); past that the result
  * is an overflow error. When a denominator grows past 1024 bits the value is
  * rounded to 64 significant digits so long calculations stay small.
+ * When the exact form is too large to hold, the value is rounded to 64 significant digits first.
  * Errors are carried in the value like in Big: check with num_err at the end. */
 #pragma once
 #include "big.h"
@@ -32,7 +33,8 @@ Num num_div(const Num *a, const Num *b);
 Num num_neg(const Num *a);
 Num num_abs(const Num *a);
 
-int num_cmp(const Num *a, const Num *b);
+/* Orders a and b into *order (-1, 0, 1); returns their error and leaves *order alone when either failed. */
+int num_cmp(const Num *a, const Num *b, int *order);
 bool num_is_zero(const Num *a);
 bool num_is_neg(const Num *a);
 bool num_is_integer(const Num *a);
@@ -45,8 +47,9 @@ bool num_to_i64(const Num *a, int64_t *value);   /* only when it is an integer t
 Num num_round_sig(const Num *a, int digits);
 /* Reads [+-]digits[.digits][e[+-]digits]; the whole text must match. */
 Num num_parse(const char *text, size_t length);
-/* Writes at most NUM_SHOWN_DIGITS significant digits, plain or like 1.5e+40. Returns the length. */
-size_t num_to_text(const Num *a, char *out, size_t cap);
+/* Writes at most NUM_SHOWN_DIGITS significant digits, plain or like 1.5e+40. Returns CALC_OK, or
+ * the error (a failed value, or memory) with out left empty. */
+int num_to_text(const Num *a, char *out, size_t cap);
 
 /* Builds a value from an integer and a denominator, both taken over. */
 Num num_make(Int n, Big d);

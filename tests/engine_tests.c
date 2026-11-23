@@ -23,6 +23,7 @@ static void say_number(uint64_t v) {
 
 static void fail_at(int line, const char *what, const char *got, const char *want) {
     failures++;
+    if (failures > 30) return;           /* the count says the rest */
     say("FAIL line ");
     say_number((uint64_t)line);
     say(": ");
@@ -52,7 +53,11 @@ static const char *eval_with(const char *text, Angle angle, const Num *ans) {
         txt_set(out, sizeof out, "!");
         txt_cat(out, sizeof out, calc_error_text(num_err(&r)));
     } else {
-        num_to_text(&r, out, sizeof out);
+        int err = num_to_text(&r, out, sizeof out);
+        if (err) {
+            txt_set(out, sizeof out, "!");
+            txt_cat(out, sizeof out, calc_error_text(err));
+        }
     }
     num_free(&r);
     return out;
@@ -64,12 +69,27 @@ static const char *eval(const char *text) {
 
 static const char *text_of(const Num *x) {
     static char out[160];
-    num_to_text(x, out, sizeof out);
+    int err = num_to_text(x, out, sizeof out);
+    if (err) {
+        txt_set(out, sizeof out, "!");
+        txt_cat(out, sizeof out, calc_error_text(err));
+    }
     return out;
 }
 
 static Num parse(const char *s) {
     return num_parse(s, txt_len(s));
+}
+
+/* -1, 0 or 1, or 99 when either value failed, so a failure can never pass for an ordering. */
+static int order_big(const Big *a, const Big *b) {
+    int order = 0;
+    return big_cmp(a, b, &order) ? 99 : order;
+}
+
+static int order_num(const Num *a, const Num *b) {
+    int order = 0;
+    return num_cmp(a, b, &order) ? 99 : order;
 }
 
 static uint32_t lcg_state = 12345;
@@ -103,23 +123,30 @@ static void test_big(void) {
         big_divmod(&a, &b, &q, &r);
         Big qb = big_mul(&q, &b), back = big_add(&qb, &r);
         CHECK(!q.err && !r.err);
-        CHECK(big_cmp(&back, &a) == 0);       /* q * b + r == a */
-        CHECK(big_cmp(&r, &b) < 0);           /* r < b */
-        Big g = big_gcd(&a, &b), ra, rb;
-        big_divmod(&a, &g, NULL, &ra);
-        big_divmod(&b, &g, NULL, &rb);
-        CHECK(big_is_zero(&ra) && big_is_zero(&rb));
+        CHECK(order_big(&back, &a) == 0);       /* q * b + r == a */
+        CHECK(order_big(&r, &b) < 0);           /* r < b */
+        Big g = big_gcd(&a, &b), ra, rb, ca, cb;
+        big_divmod(&a, &g, &ca, &ra);
+        big_divmod(&b, &g, &cb, &rb);
+        Big co = big_gcd(&ca, &cb);
+        CHECK(g.err == CALC_OK && !big_is_zero(&g));         /* a gcd of zero would "divide" nothing */
+        CHECK(ra.err == CALC_OK && rb.err == CALC_OK && ra.n == 0 && rb.n == 0);   /* really divides both */
+        CHECK(big_is_one(&co));                              /* and is the greatest: the cofactors share nothing */
+        CHECK(order_big(&g, &a) <= 0 && order_big(&g, &b) <= 0);
+        big_free(&ca);
+        big_free(&cb);
+        big_free(&co);
         Big s = big_isqrt(&a), s2 = big_mul(&s, &s), up = big_from_u64(1), s_up = big_add(&s, &up);
         Big up2 = big_mul(&s_up, &s_up);
-        CHECK(big_cmp(&s2, &a) <= 0 && big_cmp(&up2, &a) > 0);   /* s^2 <= a < (s+1)^2 */
+        CHECK(order_big(&s2, &a) <= 0 && order_big(&up2, &a) > 0);   /* s^2 <= a < (s+1)^2 */
         Big c = big_iroot(&a, 3), c3 = big_pow(&c, 3), c_up = big_add(&c, &up), c_up3 = big_pow(&c_up, 3);
-        CHECK(big_cmp(&c3, &a) <= 0 && big_cmp(&c_up3, &a) > 0);
+        CHECK(order_big(&c3, &a) <= 0 && order_big(&c_up3, &a) > 0);
         size_t length = 0;
         char *digits = big_to_decimal(&a, &length);
         CHECK(digits != NULL);
         Big again = big_from_decimal(digits, length);
-        CHECK(big_cmp(&again, &a) == 0);
-        im_free(digits);
+        CHECK(order_big(&again, &a) == 0);
+        calc_free(digits);
         Big *all[] = {&a, &b, &q, &r, &qb, &back, &g, &ra, &rb, &s, &s2, &up, &s_up, &up2, &c, &c3, &c_up, &c_up3, &again};
         for (size_t i = 0; i < sizeof all / sizeof all[0]; i++) big_free(all[i]);
     }
@@ -127,8 +154,18 @@ static void test_big(void) {
     size_t length;
     char *digits = big_to_decimal(&ten, &length);
     CHECK_TEXT(digits, "1000000000000000000000000000000");
-    im_free(digits);
+    calc_free(digits);
     big_free(&ten);
+    /* known gcds, so a constant answer cannot pass */
+    static const uint64_t pairs[][3] = {{12, 18, 6}, {7, 3, 1}, {0, 5, 5}, {5, 0, 5}, {270, 192, 6}, {1000000007, 998244353, 1}, {1ull << 40, 1ull << 33, 1ull << 33}};
+    for (size_t i = 0; i < sizeof pairs / sizeof pairs[0]; i++) {
+        Big x = big_from_u64(pairs[i][0]), y = big_from_u64(pairs[i][1]), g = big_gcd(&x, &y);
+        uint64_t got = 12345;
+        CHECK(big_to_u64(&g, &got) && got == pairs[i][2]);
+        big_free(&x);
+        big_free(&y);
+        big_free(&g);
+    }
     Big zero = {0}, one = big_from_u64(1), q, r;
     big_divmod(&one, &zero, &q, &r);
     CHECK(q.err == CALC_DIV_ZERO && r.err == CALC_DIV_ZERO);
@@ -158,11 +195,11 @@ static void test_big(void) {
 static void test_numbers(void) {
     Num a = parse("0.1"), b = parse("0.2"), c = parse("0.3"), sum = num_add(&a, &b);
     CHECK_TEXT(text_of(&sum), "0.3");
-    CHECK(num_cmp(&sum, &c) == 0);            /* exactly equal, not nearly */
+    CHECK(order_num(&sum, &c) == 0);            /* exactly equal, not nearly */
     Num one = parse("1"), three = parse("3"), third = num_div(&one, &three), whole = num_mul(&third, &three);
     CHECK_TEXT(text_of(&third), "0.33333333333333333333333333333333");
     CHECK_TEXT(text_of(&whole), "1");
-    CHECK(num_cmp(&whole, &one) == 0);
+    CHECK(order_num(&whole, &one) == 0);
     Num two = parse("2"), two_thirds = num_div(&two, &three);
     CHECK_TEXT(text_of(&two_thirds), "0.66666666666666666666666666666667");
     Num zero_div = num_div(&one, &(Num){{{0}, false}, {0}});
@@ -230,32 +267,33 @@ static void test_numbers(void) {
 
 /* Keys for the Standard tests: digits, . + - * / =, n negate, % percent, i 1/x, x square, v root,
  * E CE, C clear, < backspace, m MS, p M+, u M-, R MR, Z MC. */
-static void press(Standard *s, const char *keys) {
-    for (; *keys; keys++) {
-        char c = *keys;
-        StdKey key;
-        if (c >= '0' && c <= '9') key = (StdKey)(STD_KEY_0 + (c - '0'));
-        else if (c == '.') key = STD_KEY_POINT;
-        else if (c == '+') key = STD_KEY_ADD;
-        else if (c == '-') key = STD_KEY_SUBTRACT;
-        else if (c == '*') key = STD_KEY_MULTIPLY;
-        else if (c == '/') key = STD_KEY_DIVIDE;
-        else if (c == '=') key = STD_KEY_EQUALS;
-        else if (c == 'n') key = STD_KEY_NEGATE;
-        else if (c == '%') key = STD_KEY_PERCENT;
-        else if (c == 'i') key = STD_KEY_RECIPROCAL;
-        else if (c == 'x') key = STD_KEY_SQUARE;
-        else if (c == 'v') key = STD_KEY_SQRT;
-        else if (c == 'E') key = STD_KEY_CE;
-        else if (c == 'C') key = STD_KEY_C;
-        else if (c == '<') key = STD_KEY_BACKSPACE;
-        else if (c == 'm') key = STD_KEY_MS;
-        else if (c == 'p') key = STD_KEY_MPLUS;
-        else if (c == 'u') key = STD_KEY_MMINUS;
-        else if (c == 'R') key = STD_KEY_MR;
-        else key = STD_KEY_MC;
-        std_key(s, key);
+static StdKey std_key_of(char c) {
+    if (c >= '0' && c <= '9') return (StdKey)(STD_KEY_0 + (c - '0'));
+    switch (c) {
+    case '.': return STD_KEY_POINT;
+    case '+': return STD_KEY_ADD;
+    case '-': return STD_KEY_SUBTRACT;
+    case '*': return STD_KEY_MULTIPLY;
+    case '/': return STD_KEY_DIVIDE;
+    case '=': return STD_KEY_EQUALS;
+    case 'n': return STD_KEY_NEGATE;
+    case '%': return STD_KEY_PERCENT;
+    case 'i': return STD_KEY_RECIPROCAL;
+    case 'x': return STD_KEY_SQUARE;
+    case 'v': return STD_KEY_SQRT;
+    case 'E': return STD_KEY_CE;
+    case 'C': return STD_KEY_C;
+    case '<': return STD_KEY_BACKSPACE;
+    case 'm': return STD_KEY_MS;
+    case 'p': return STD_KEY_MPLUS;
+    case 'u': return STD_KEY_MMINUS;
+    case 'R': return STD_KEY_MR;
+    default: return STD_KEY_MC;
     }
+}
+
+static void press(Standard *s, const char *keys) {
+    for (; *keys; keys++) std_key(s, std_key_of(*keys));
 }
 
 /* The display after pressing keys on a fresh calculator; the expression too when given. */
@@ -511,13 +549,55 @@ static const Reference reference_table[] = {
     {"450!", 'R', "1.7333687331126326593447131461046e+1000"},
 };
 
+/* Near the points where a function is singular or flat, the working precision has to follow the
+ * distance from that point. Generated like the table above, at 3000 digits: acos and asin near 1,
+ * ln and log near 1, tan, sin and cos near an axis in degrees, gradians and radians, and mod on
+ * numbers past 1000 bits. */
+static const Reference singular_table[] = {
+    {"acos(1-1e-100)", 'R', "1.4142135623730950488016887242097e-50"},
+    {"asin(1-1e-100)", 'R', "1.5707963267948966192313216916398"},
+    {"acos(-1+1e-80)", 'R', "3.1415926535897932384626433832795"},
+    {"asin(-1+1e-60)", 'R', "-1.5707963267948966192313216916383"},
+    {"acos(1-1e-30)", 'R', "1.4142135623730950488016887242098e-15"},
+    {"asin(1-1e-7)", 'R', "1.5703491131956698812456876557601"},
+    {"acos(1-1e-100)", 'D', "8.1028468454139546259967927190607e-49"},
+    {"asin(1-1e-100)", 'G', "100"},
+    {"acos(0.5+1e-100)", 'R', "1.0471975511965977461542144610932"},
+    {"ln(1+1e-100)", 'R', "1e-100"},
+    {"ln(1-1e-80)", 'R', "-1e-80"},
+    {"ln(1+1e-5)", 'R', "0.0000099999500003333308333533331666681"},
+    {"log(1+1e-60)", 'R', "4.3429448190325182765112891891661e-61"},
+    {"log(1-1e-70)", 'R', "-4.3429448190325182765112891891661e-71"},
+    {"atan(1e-100)", 'R', "1e-100"},
+    {"tan(1e-100)", 'R', "1e-100"},
+    {"asin(1e-100)", 'R', "1e-100"},
+    {"tan(90+1e-70)", 'D', "-5.7295779513082320876798154814105e+71"},
+    {"tan(90-1e-70)", 'D', "5.7295779513082320876798154814105e+71"},
+    {"sin(-1e-100)", 'D', "-1.7453292519943295769236907684886e-102"},
+    {"cos(90+1e-80)", 'D', "-1.7453292519943295769236907684886e-82"},
+    {"cos(90-1e-80)", 'D', "1.7453292519943295769236907684886e-82"},
+    {"sin(180-1e-90)", 'D', "1.7453292519943295769236907684886e-92"},
+    {"sin(180+1e-90)", 'D', "-1.7453292519943295769236907684886e-92"},
+    {"tan(270+1e-60)", 'D', "-5.7295779513082320876798154814105e+61"},
+    {"tan(100+1e-60)", 'G', "-6.3661977236758134307553505349006e+61"},
+    {"sin(200+1e-70)", 'G', "-1.5707963267948966192313216916398e-72"},
+    {"cos(100-1e-70)", 'G', "1.5707963267948966192313216916398e-72"},
+    {"sin(-1e-100)", 'G', "-1.5707963267948966192313216916398e-102"},
+    {"sin(3.14159265358979323846264338327950288419716939937510582097494)", 'R', "4.5923078164062862089986280348253e-60"},
+    {"cos(1.5707963267948966192313216916397514420985846996875529104874)", 'R', "7.2296153908203143104499314017413e-59"},
+    {"tan(1.57079632679489661923132169163975144209858469968755291048)", 'R', "1.3382767216432853387549591586858e+56"},
+    {"(2^1025-1) mod 2^1025", 'R', "3.595386269724631815458610381578e+308"},
+    {"-(2^1025-1) mod 2^1025", 'R', "-3.595386269724631815458610381578e+308"},
+    {"(2^1025-1) mod (2^1024+1)", 'R', "1.797693134862315907729305190789e+308"},
+};
+
 static Angle angle_of(char c) {
     return c == 'D' ? ANGLE_DEG : c == 'G' ? ANGLE_GRAD : ANGLE_RAD;
 }
 
-static void test_reference_values(void) {
-    for (size_t i = 0; i < sizeof reference_table / sizeof reference_table[0]; i++) {
-        const Reference *r = &reference_table[i];
+static void check_references(const Reference *table, size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        const Reference *r = &table[i];
         const char *got = eval_with(r->expression, angle_of(r->angle), NULL);
         checks++;
         if (!txt_eq(got, r->expected)) {
@@ -528,6 +608,11 @@ static void test_reference_values(void) {
             fail_at(__LINE__, what, got, r->expected);
         }
     }
+}
+
+static void test_reference_values(void) {
+    check_references(reference_table, sizeof reference_table / sizeof reference_table[0]);
+    check_references(singular_table, sizeof singular_table / sizeof singular_table[0]);
 }
 
 static void test_expressions(void) {
@@ -541,7 +626,8 @@ static void test_expressions(void) {
         {"\xE2\x88\x9A" "9", "3"}, {"\xE2\x88\x9A(16)+1", "5"}, {"6\xC3\xB7" "2", "3"}, {"3\xC3\x97" "4", "12"}, {"7\xE2\x88\x92" "2", "5"},
         {"0.1+0.2", "0.3"}, {"0.1+0.2-0.3", "0"}, {"1/3*3", "1"}, {"SIN(0)", "0"}, {"Sqrt(16)", "4"}, {"sqrt(16)", "4"}, {"abs(-5.5)", "5.5"},
         {"log10(1000)", "3"}, {"root(27,3)", "3"}, {"root(2,1)", "2"}, {"root(-8,3)", "-2"},
-        {"10^1233", "1e+1233"}, {"10^-1232", "1e-1232"},
+        {"10^1233", "1e+1233"}, {"2^4096", "1.0443888814131525066917527107166e+1233"},   /* too big exactly, so held to 64 digits */
+         {"10^-1232", "1e-1232"},
         {"ln(exp(5))", "5"}, {"exp(ln(10))", "10"}, {"log(10^5)", "5"}, {"sqrt(2)^2", "2"}, {"sin(30)^2+cos(30)^2", "1"},
         {"0^0", "1"}, {"0^5", "0"}, {"(-2)^3", "-8"}, {"(-2)^2", "4"}, {"(-2)^-3", "-0.125"}, {"2^0", "1"}, {"1^1000000000000", "1"},
         {"(-1)^1000000000001", "-1"}, {"(-1)^1000000000000", "1"}, {"4^0.5", "2"}, {"8^(1/3)", "2"}, {"0.25^0.5", "0.5"}, {"27^(2/3)", "9"},
@@ -556,7 +642,7 @@ static void test_expressions(void) {
         {"sqrt(-1)", "!Invalid input"}, {"(-8)^(1/3)", "!Invalid input"}, {"(-2)^0.5", "!Invalid input"}, {"root(-4,2)", "!Invalid input"},
         {"root(4,0)", "!Invalid input"}, {"ln(0)", "!Invalid input"}, {"ln(-1)", "!Invalid input"}, {"log(0)", "!Invalid input"},
         {"asin(2)", "!Invalid input"}, {"acos(-1.5)", "!Invalid input"}, {"(-1)!", "!Invalid input"}, {"0.5!", "!Invalid input"}, {"(-3)!", "!Invalid input"},
-        {"2^4096", "!Overflow"}, {"10^1234", "!Overflow"}, {"10^-1234", "!Overflow"}, {"537!", "!Overflow"}, {"1001!", "!Overflow"}, {"1e30!", "!Overflow"},
+        {"2^4097", "!Overflow"}, {"10^1234", "!Overflow"}, {"10^-1234", "!Overflow"}, {"537!", "!Overflow"}, {"1001!", "!Overflow"}, {"1e30!", "!Overflow"},
         {"exp(2900)", "!Overflow"}, {"exp(-2900)", "!Overflow"}, {"exp(99999)", "!Overflow"}, {"10^1232*100", "!Overflow"}, {"1/10^1232/100", "!Overflow"},
         {"9^9^9^9", "!Overflow"}, {"9^9^9", "!Overflow"}, {"2^1e10", "!Overflow"}, {"10^(10^10)", "!Overflow"}, {"(2^4095)^2", "!Overflow"},
         {"1.5^100000", "!Overflow"}, {"0.5^5000", "!Overflow"}, {"5^100000.5", "!Overflow"}, {"1e1234", "!Overflow"},
@@ -1034,7 +1120,7 @@ static void test_units(void) {
                 for (size_t k = 0; k < sizeof samples / sizeof samples[0]; k++) {
                     Num v = parse(samples[k]), there = units_convert(c, a, b, &v), back = units_convert(c, b, a, &there);
                     pairs++;
-                    if (!num_err(&there) && !num_err(&back) && num_cmp(&v, &back) == 0) round_trips_ok++;
+                    if (!num_err(&there) && !num_err(&back) && order_num(&v, &back) == 0) round_trips_ok++;
                     num_free(&v);
                     num_free(&there);
                     num_free(&back);
@@ -1042,7 +1128,7 @@ static void test_units(void) {
                 Num one = parse("1"), three = parse("3"), third = num_div(&one, &three), there = units_convert(c, a, b, &third);
                 Num back = units_convert(c, b, a, &there);
                 pairs++;
-                if (num_cmp(&third, &back) == 0 && !num_err(&back)) round_trips_ok++;
+                if (order_num(&third, &back) == 0 && !num_err(&back)) round_trips_ok++;
                 num_free(&one);
                 num_free(&three);
                 num_free(&third);
@@ -1050,7 +1136,7 @@ static void test_units(void) {
                 num_free(&back);
             }
             Num same_in = parse("12.5"), same = units_convert(c, a, a, &same_in);
-            CHECK(num_cmp(&same_in, &same) == 0);
+            CHECK(order_num(&same_in, &same) == 0);
             num_free(&same_in);
             num_free(&same);
         }
@@ -1189,8 +1275,439 @@ static void test_state_machines_bounded(void) {
     }
 }
 
+/* Regression tests for the review findings that are not about allocation failure. */
+static void test_review_regressions(void) {
+    /* mod is exact whenever the result fits */
+    CHECK_TEXT(eval("7.5 mod 2"), "1.5");
+    CHECK_TEXT(eval("-7.5 mod 2"), "-1.5");
+    CHECK_TEXT(eval("0.7 mod 0.2"), "0.1");
+    CHECK_TEXT(eval("10 mod 0.3"), "0.1");
+    CHECK_TEXT(eval("1e1233 mod 0.1"), "0");
+    CHECK_TEXT(eval("(2^1025-1) mod (2^1025)"), "3.595386269724631815458610381578e+308");
+    CHECK_TEXT(eval("(2^1025-1) mod (2^1024+1)"), "1.797693134862315907729305190789e+308");
+    CHECK_TEXT(eval("(2^1025) mod (2^1025-1)"), "1");
+
+    /* a function that returns zero returns a true zero, so it is an integer */
+    CHECK_TEXT(eval("atan(0)!"), "1");
+    CHECK_TEXT(eval("acos(1)!"), "1");
+    CHECK_TEXT(eval("log(1)!"), "1");
+    Num zero = parse("0"), at = num_atan(&zero, ANGLE_RAD);
+    CHECK(num_is_integer(&at) && num_is_zero(&at));
+    num_free(&zero);
+    num_free(&at);
+
+    /* a huge value converts when the result fits, and unit to itself never overflows */
+    CONVERT("Length", "km", "1e1233", "mi", "6.2137119223733396961743418436332e+1232");
+    CONVERT("Length", "km", "1e1233", "km", "1e+1233");
+    CONVERT("Temperature", "C", "1e1000", "F", "1.8e+1000");
+
+    /* Unicode minus continues from the last result like the other operators */
+    Scientific s;
+    History h;
+    history_init(&h);
+    CHECK(sci_init(&s, &h));
+    sci_insert(&s, "5");
+    sci_equals(&s);
+    sci_insert(&s, "\xE2\x88\x92");
+    sci_insert(&s, "2");
+    CHECK_TEXT(s.text, "ans\xE2\x88\x92" "2");
+    sci_equals(&s);
+    CHECK_TEXT(s.display, "3");
+    sci_insert(&s, "\xC3\xB7");
+    sci_insert(&s, "3");
+    sci_equals(&s);
+    CHECK_TEXT(s.display, "1");
+    sci_insert(&s, "-5");                      /* a whole new number, not a continuation */
+    CHECK_TEXT(s.text, "-5");
+    sci_free(&s);
+
+    /* programmer: pending operands follow a change of word size, and a bit edit is the operand */
+    Prog p;
+    prog_init(&p, &h);
+    prog_set_bits(&p, 8);
+    prog_set_signed(&p, true);
+    prog_press(&p, "1n+");
+    prog_set_bits(&p, 16);
+    prog_press(&p, "1=");
+    CHECK_TEXT(p.display, "0");                           /* -1 + 1, not 255 + 1 */
+    prog_init(&p, &h);
+    prog_press(&p, "2+");
+    prog_toggle_bit(&p, 0);
+    CHECK_TEXT(p.display, "3");
+    prog_press(&p, "*4=");
+    CHECK_TEXT(p.display, "20");                          /* (2 + 3) x 4 */
+    prog_init(&p, &h);
+    prog_press(&p, "18446744073709551615");
+    char binary[80];
+    size_t length = prog_format(&p, 2, binary, sizeof binary);
+    CHECK(length == 79);                                  /* 64 digits and 15 spaces fit exactly */
+    CHECK_TEXT(binary, "1111 1111 1111 1111 1111 1111 1111 1111 1111 1111 1111 1111 1111 1111 1111 1111");
+    char tight[20];
+    length = prog_format(&p, 2, tight, sizeof tight);
+    CHECK(length < sizeof tight && txt_len(tight) == length);   /* a short buffer is cut, never overrun */
+}
+
+/* ---- allocation failure ----
+ * Every engine allocation can fail. For each test the Nth allocation is made to fail, for every N
+ * (or every Nth point of the longer ones), once alone and once with every later one failing too.
+ * The outcome must be exactly the normal one, or an out-of-memory error. A key or calculation that
+ * ran out of memory must leave the calculator as it was, and repeating it must then give the
+ * normal result. */
+
+static long sweep_points;
+
+/* Where to fail: every point up to 2500 allocations, else about 250 points spread over the run. */
+static long sweep_stride(long total) {
+    return total <= 2500 ? 1 : (total / 250) | 1;
+}
+
+typedef struct {
+    const char *expression;
+    Angle angle;
+} Probe;
+
+static const char *probe_expression(const void *arg) {
+    const Probe *p = arg;
+    return eval_with(p->expression, p->angle, NULL);
+}
+
+static void sweep_text(const char *label, const char *(*probe)(const void *), const void *arg) {
+    char normal[240];
+    calc_fail_allocation(0, false);
+    txt_set(normal, sizeof normal, probe(arg));
+    long total = calc_allocation_count(), stride = sweep_stride(total);
+    for (int onwards = 0; onwards < 2; onwards++) {
+        for (long k = 1; k <= total + 1; k += onwards ? stride * 3 : stride) {
+            calc_fail_allocation(k, onwards);
+            const char *got = probe(arg);
+            calc_fail_allocation(0, false);
+            checks++;
+            sweep_points++;
+            if (!txt_eq(got, normal) && !txt_eq(got, "!Out of memory")) {
+                char what[200];
+                txt_set(what, sizeof what, label);
+                txt_cat(what, sizeof what, onwards ? " (all later failing) at allocation " : " at allocation ");
+                char n[24];
+                txt_from_u64(n, sizeof n, (uint64_t)k);
+                txt_cat(what, sizeof what, n);
+                fail_at(__LINE__, what, got, normal);
+            }
+        }
+    }
+}
+
+static const char *probe_gcd(const void *arg) {
+    static char out[80];
+    const uint64_t *pair = arg;
+    Big a = big_from_u64(pair[0]), b = big_from_u64(pair[1]), g = big_gcd(&a, &b);
+    size_t length;
+    char *digits = g.err ? NULL : big_to_decimal(&g, &length);
+    if (digits) txt_set(out, sizeof out, digits);
+    else txt_set(out, sizeof out, "!Out of memory");
+    calc_free(digits);
+    big_free(&a);
+    big_free(&b);
+    big_free(&g);
+    return out;
+}
+
+/* floor, trunc, round and compare of a text number; "floor trunc round order-with-1" */
+static const char *probe_rounding(const void *arg) {
+    static char out[240];
+    Num x = parse(arg), one = parse("1"), f = num_floor(&x), t = num_trunc(&x), r = num_round_sig(&x, 3);
+    int order = 0, cmp_err = num_cmp(&x, &one, &order);
+    int err = num_err(&f) ? num_err(&f) : num_err(&t) ? num_err(&t) : num_err(&r) ? num_err(&r) : cmp_err;
+    if (err) {
+        txt_set(out, sizeof out, "!");
+        txt_cat(out, sizeof out, calc_error_text(err));
+    } else {
+        txt_set(out, sizeof out, text_of(&f));
+        txt_cat(out, sizeof out, " ");
+        txt_cat(out, sizeof out, text_of(&t));
+        txt_cat(out, sizeof out, " ");
+        txt_cat(out, sizeof out, text_of(&r));
+        txt_cat(out, sizeof out, order < 0 ? " <1" : order > 0 ? " >1" : " =1");
+    }
+    Num *all[] = {&x, &one, &f, &t, &r};
+    for (size_t i = 0; i < sizeof all / sizeof all[0]; i++) num_free(all[i]);
+    for (const char *c = out; *c; c++) {
+        if (*c == '!') txt_set(out, sizeof out, "!Out of memory");      /* formatting a part failed */
+    }
+    return out;
+}
+
+static const char *probe_parse(const void *arg) {
+    static char out[160];
+    Num x = parse(arg);
+    if (num_err(&x)) {
+        txt_set(out, sizeof out, "!");
+        txt_cat(out, sizeof out, calc_error_text(num_err(&x)));
+    } else {
+        txt_set(out, sizeof out, text_of(&x));
+    }
+    num_free(&x);
+    return out;
+}
+
+/* Whether a root or power that is exact comes out exactly equal, not just equal to 32 digits. */
+static const char *probe_exactness(const void *arg) {
+    static char out[80];
+    const char *const *pair = arg;          /* expression text, expected value */
+    Num got = expr_eval(pair[0], txt_len(pair[0]), ANGLE_RAD, NULL), want = parse(pair[1]);
+    int order = 0, err = num_err(&got) ? num_err(&got) : num_cmp(&got, &want, &order);
+    if (err) {
+        txt_set(out, sizeof out, "!");
+        txt_cat(out, sizeof out, calc_error_text(err));
+    } else {
+        txt_set(out, sizeof out, order == 0 ? "exact" : "not exact");
+    }
+    num_free(&got);
+    num_free(&want);
+    return out;
+}
+
+typedef struct {
+    const char *category, *from, *value, *to;
+} UnitProbe;
+
+static const char *probe_unit(const void *arg) {
+    static char out[160];
+    const UnitProbe *u = arg;
+    int c = category_index(u->category), a = unit_index(c, u->from), b = unit_index(c, u->to);
+    Num v = parse(u->value), r = units_convert(c, a, b, &v);
+    if (num_err(&r)) {
+        txt_set(out, sizeof out, "!");
+        txt_cat(out, sizeof out, calc_error_text(num_err(&r)));
+    } else {
+        txt_set(out, sizeof out, text_of(&r));
+    }
+    num_free(&v);
+    num_free(&r);
+    return out;
+}
+
+/* Everything that decides the state of a Standard calculator, as text. */
+static const char *standard_snapshot(const Standard *s, const History *h) {
+    static char out[900];
+    txt_set(out, sizeof out, std_display(s));
+    txt_cat(out, sizeof out, "|");
+    txt_cat(out, sizeof out, std_expression(s));
+    txt_cat(out, sizeof out, "|M=");
+    txt_cat(out, sizeof out, std_has_memory(s) ? "y" : "n");
+    txt_cat(out, sizeof out, text_of(&s->memory));
+    txt_cat(out, sizeof out, "|cur=");
+    txt_cat(out, sizeof out, text_of(&s->cur));
+    txt_cat(out, sizeof out, "|acc=");
+    txt_cat(out, sizeof out, text_of(&s->acc));
+    txt_cat(out, sizeof out, "|last=");
+    txt_cat(out, sizeof out, text_of(&s->last_operand));
+    txt_cat(out, sizeof out, "|op=");
+    txt_cat_char(out, sizeof out, (char)('0' + s->pending));
+    txt_cat_char(out, sizeof out, (char)('0' + s->last_op));
+    txt_cat_char(out, sizeof out, s->after_op ? 'a' : '-');
+    txt_cat_char(out, sizeof out, s->entering ? 'e' : '-');
+    txt_cat_char(out, sizeof out, (char)('0' + s->error));
+    txt_cat(out, sizeof out, "|entry=");
+    txt_cat(out, sizeof out, s->entry);
+    txt_cat(out, sizeof out, "|operand=");
+    txt_cat(out, sizeof out, s->operand_text);
+    txt_cat(out, sizeof out, "|history=");
+    char n[24];
+    txt_from_u64(n, sizeof n, history_count(h));
+    txt_cat(out, sizeof out, n);
+    if (history_count(h)) {
+        txt_cat(out, sizeof out, ":");
+        txt_cat(out, sizeof out, history_get(h, 0)->expression);
+        txt_cat(out, sizeof out, "=");
+        txt_cat(out, sizeof out, history_get(h, 0)->result);
+    }
+    return out;
+}
+
+static bool standard_up_to(Standard *s, History *h, const char *keys, size_t count) {
+    history_init(h);
+    if (!std_init(s, h)) return false;
+    for (size_t i = 0; i < count; i++) std_key(s, std_key_of(keys[i]));
+    return true;
+}
+
+/* Fails each allocation of each key of a script, and checks the key either did exactly what it
+ * normally does or did nothing at all and can simply be pressed again. */
+static void sweep_standard(const char *keys) {
+    size_t length = txt_len(keys);
+    for (size_t j = 0; j < length; j++) {
+        Standard b;
+        History hb;
+        char before[900], after[900], final[900];
+        CHECK(standard_up_to(&b, &hb, keys, j));
+        txt_set(before, sizeof before, standard_snapshot(&b, &hb));
+        calc_fail_allocation(0, false);
+        int normal_rc = std_key(&b, std_key_of(keys[j]));
+        long total = calc_allocation_count(), stride = sweep_stride(total);
+        txt_set(after, sizeof after, standard_snapshot(&b, &hb));
+        for (size_t i = j + 1; i < length; i++) std_key(&b, std_key_of(keys[i]));
+        txt_set(final, sizeof final, standard_snapshot(&b, &hb));
+        std_free(&b);
+        for (int onwards = 0; onwards < 2; onwards++) {
+            for (long k = 1; k <= total + 1; k += stride) {
+                Standard a;
+                History ha;
+                CHECK(standard_up_to(&a, &ha, keys, j));
+                calc_fail_allocation(k, onwards);
+                int rc = std_key(&a, std_key_of(keys[j]));
+                calc_fail_allocation(0, false);
+                checks++;
+                sweep_points++;
+                const char *now = standard_snapshot(&a, &ha);
+                if (rc == CALC_MEMORY) {
+                    if (!txt_eq(now, before)) fail_at(__LINE__, "a key that ran out of memory changed the calculator", now, before);
+                    rc = std_key(&a, std_key_of(keys[j]));       /* pressed again it works */
+                    now = standard_snapshot(&a, &ha);
+                }
+                if (rc != normal_rc || !txt_eq(now, after)) fail_at(__LINE__, "key under allocation failure", now, after);
+                for (size_t i = j + 1; i < length; i++) std_key(&a, std_key_of(keys[i]));
+                now = standard_snapshot(&a, &ha);
+                if (!txt_eq(now, final)) fail_at(__LINE__, "the rest of the script after a failed key", now, final);
+                std_free(&a);
+            }
+        }
+    }
+}
+
+static const char *scientific_snapshot(const Scientific *s, const History *h) {
+    static char out[600];
+    txt_set(out, sizeof out, s->text);
+    txt_cat(out, sizeof out, "|");
+    txt_cat(out, sizeof out, s->display);
+    txt_cat(out, sizeof out, "|ans=");
+    txt_cat(out, sizeof out, text_of(&s->ans));
+    txt_cat_char(out, sizeof out, s->finished ? 'f' : '-');
+    txt_cat_char(out, sizeof out, (char)('0' + s->error));
+    char n[24];
+    txt_from_u64(n, sizeof n, history_count(h));
+    txt_cat(out, sizeof out, n);
+    if (history_count(h)) txt_cat(out, sizeof out, history_get(h, 0)->result);
+    return out;
+}
+
+/* A script is a list of inputs; an input that is "=" evaluates. */
+static void sci_run(Scientific *s, const char *const *script, size_t from, size_t to) {
+    for (size_t i = from; i < to; i++) {
+        if (txt_eq(script[i], "=")) sci_equals(s);
+        else sci_insert(s, script[i]);
+    }
+}
+
+static void sweep_scientific(const char *const *script, size_t count) {
+    for (size_t j = 0; j < count; j++) {
+        if (!txt_eq(script[j], "=")) continue;
+        Scientific b;
+        History hb;
+        char before[600], after[600], final[600];
+        history_init(&hb);
+        CHECK(sci_init(&b, &hb));
+        sci_run(&b, script, 0, j);
+        txt_set(before, sizeof before, scientific_snapshot(&b, &hb));
+        calc_fail_allocation(0, false);
+        int normal_rc = sci_equals(&b);
+        long total = calc_allocation_count(), stride = sweep_stride(total);
+        txt_set(after, sizeof after, scientific_snapshot(&b, &hb));
+        sci_run(&b, script, j + 1, count);
+        txt_set(final, sizeof final, scientific_snapshot(&b, &hb));
+        sci_free(&b);
+        for (int onwards = 0; onwards < 2; onwards++) {
+            for (long k = 1; k <= total + 1; k += stride) {
+                Scientific a;
+                History ha;
+                history_init(&ha);
+                CHECK(sci_init(&a, &ha));
+                sci_run(&a, script, 0, j);
+                calc_fail_allocation(k, onwards);
+                int rc = sci_equals(&a);
+                calc_fail_allocation(0, false);
+                checks++;
+                sweep_points++;
+                const char *now = scientific_snapshot(&a, &ha);
+                if (rc == CALC_MEMORY) {
+                    if (!txt_eq(now, before)) fail_at(__LINE__, "an evaluation that ran out of memory changed the calculator", now, before);
+                    rc = sci_equals(&a);
+                    now = scientific_snapshot(&a, &ha);
+                }
+                if (rc != normal_rc || !txt_eq(now, after)) fail_at(__LINE__, "evaluation under allocation failure", now, after);
+                sci_run(&a, script, j + 1, count);
+                now = scientific_snapshot(&a, &ha);
+                if (!txt_eq(now, final)) fail_at(__LINE__, "the rest of the script after a failed evaluation", now, final);
+                sci_free(&a);
+            }
+        }
+    }
+}
+
+static void test_allocation_failure(void) {
+    static const Probe expressions[] = {
+        {"2+3*4", ANGLE_RAD}, {"0.1+0.2", ANGLE_RAD}, {"1/3*3", ANGLE_RAD}, {"12345678901234567890/7", ANGLE_RAD},
+        {"7 mod 3", ANGLE_RAD}, {"-7.5 mod 2", ANGLE_RAD}, {"(2^1025-1) mod 2^1025", ANGLE_RAD}, {"10!", ANGLE_RAD}, {"2^100", ANGLE_RAD},
+        {"2^-3", ANGLE_RAD}, {"(-1)^7", ANGLE_RAD}, {"1^5", ANGLE_RAD}, {"0^0", ANGLE_RAD}, {"1e300*1e300", ANGLE_RAD},
+        {"sqrt(16)", ANGLE_RAD}, {"sqrt(2)", ANGLE_RAD}, {"cbrt(-27)", ANGLE_RAD}, {"root(32,5)", ANGLE_RAD},
+        {"8^(1/3)", ANGLE_RAD}, {"2^0.5", ANGLE_RAD}, {"2^2.5", ANGLE_RAD}, {"exp(1)", ANGLE_RAD}, {"exp(-3)", ANGLE_RAD},
+        {"ln(1)", ANGLE_RAD}, {"ln(2)", ANGLE_RAD}, {"log(1000)", ANGLE_RAD}, {"log(2)", ANGLE_RAD},
+        {"sin(1)", ANGLE_RAD}, {"cos(2)", ANGLE_RAD}, {"tan(1)", ANGLE_RAD}, {"sin(pi)", ANGLE_RAD}, {"tan(pi/2)", ANGLE_RAD},
+        {"asin(0.5)", ANGLE_RAD}, {"acos(0.3)", ANGLE_RAD}, {"atan(2)", ANGLE_RAD}, {"atan(0)", ANGLE_RAD}, {"acos(1)", ANGLE_RAD},
+        {"sin(30)", ANGLE_DEG}, {"cos(60)", ANGLE_DEG}, {"tan(45)", ANGLE_DEG}, {"tan(90)", ANGLE_DEG}, {"sin(180)", ANGLE_DEG},
+        {"asin(0.5)", ANGLE_DEG}, {"atan(1)", ANGLE_GRAD}, {"sin(50)", ANGLE_GRAD}, {"tan(100)", ANGLE_GRAD},
+        {"acos(1-1e-100)", ANGLE_RAD}, {"ln(1+1e-100)", ANGLE_RAD}, {"tan(90+1e-70)", ANGLE_DEG}, {"sin(-1e-100)", ANGLE_DEG},
+        {"1/0", ANGLE_RAD}, {"sqrt(-1)", ANGLE_RAD}, {"(1+", ANGLE_RAD}, {"2^4097", ANGLE_RAD}, {"2e", ANGLE_RAD}, {"ans+1", ANGLE_RAD},
+        {"\xE2\x88\x9A(9)+\xCF\x80", ANGLE_RAD},
+    };
+    for (size_t i = 0; i < sizeof expressions / sizeof expressions[0]; i++) sweep_text(expressions[i].expression, probe_expression, &expressions[i]);
+
+    static const char *const exact[][2] = {{"8^(1/3)", "2"}, {"sqrt(16)", "4"}, {"27^(2/3)", "9"}, {"0.25^0.5", "0.5"}, {"root(-8,3)", "-2"}, {"4^-0.5", "0.5"}};
+    for (size_t i = 0; i < sizeof exact / sizeof exact[0]; i++) {
+        sweep_text(exact[i][0], probe_exactness, exact[i]);
+        CHECK_TEXT(probe_exactness(exact[i]), "exact");
+    }
+    static const uint64_t pairs[][2] = {{7, 3}, {12, 18}, {0, 5}, {1ull << 40, 1ull << 33}, {1000000007, 998244353}};
+    for (size_t i = 0; i < sizeof pairs / sizeof pairs[0]; i++) sweep_text("gcd", probe_gcd, pairs[i]);
+    static const char *const roundings[] = {"-1.5", "1.5", "7", "-0.25", "123456.789", "1e30", "0"};
+    for (size_t i = 0; i < sizeof roundings / sizeof roundings[0]; i++) sweep_text(roundings[i], probe_rounding, roundings[i]);
+    static const char *const literals[] = {"0", "7", "123.456", "1e300", "-0.5e-3", "007", "1e1234", "1.", "abc"};
+    for (size_t i = 0; i < sizeof literals / sizeof literals[0]; i++) sweep_text(literals[i], probe_parse, literals[i]);
+    static const UnitProbe units[] = {
+        {"Temperature", "C", "37", "F"}, {"Length", "km", "42.195", "mi"}, {"Data", "GiB", "1", "B"}, {"Angle", "deg", "180", "rad"},
+        {"Length", "km", "1e1233", "mi"},
+    };
+    for (size_t i = 0; i < sizeof units / sizeof units[0]; i++) sweep_text(units[i].value, probe_unit, &units[i]);
+
+    static const char *const standard_scripts[] = {
+        "12.5+3*2==", "1/3*3=", "2+3x=n", "9v+1=", "100m200+300=Rp+R=", "200+10%=", "7n+2=<", "5/0=3", "2*3=E4=", "0.1+0.2-0.3=", "4iiZ",
+    };
+    for (size_t i = 0; i < sizeof standard_scripts / sizeof standard_scripts[0]; i++) sweep_standard(standard_scripts[i]);
+    static const char *const first[] = {"2+3", "=", "*4", "=", "7", "sin(30)", "=", "1/0", "=", "\xE2\x88\x92", "2", "=", "(", "=", "ans+1", "="};
+    sweep_scientific(first, sizeof first / sizeof first[0]);
+
+    /* starting a calculator can fail at any allocation, and must then say so and leave nothing behind */
+    for (long k = 1; k <= 10; k++) {
+        for (int onwards = 0; onwards < 2; onwards++) {
+            Standard s;
+            Scientific sc;
+            History h;
+            history_init(&h);
+            calc_fail_allocation(k, onwards);
+            bool std_ok = std_init(&s, &h);
+            bool sci_ok = sci_init(&sc, &h);
+            calc_fail_allocation(0, false);
+            checks++;
+            if (std_ok) std_free(&s);
+            if (sci_ok) sci_free(&sc);
+            CHECK(!std_ok || num_err(&s.acc) == CALC_OK);
+        }
+    }
+    CHECK(sweep_points > 5000);
+}
+
 int im_main(void) {
     CHECK(engine_version() == 0);
+    calc_set_memory_limit(256u << 20);     /* nothing here needs more; a runaway fails instead of eating the machine */
     test_big();
     test_numbers();
     test_standard();
@@ -1203,6 +1720,8 @@ int im_main(void) {
     test_units();
     test_limits();
     test_state_machines_bounded();
+    test_review_regressions();
+    test_allocation_failure();
     say("engine tests: ");
     say_number((uint64_t)checks);
     say(" checks, ");

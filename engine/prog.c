@@ -122,10 +122,13 @@ size_t prog_format(const Prog *p, int base, char *out, size_t cap) {
     }
     if (negative) digits[n++] = '-';
     size_t len = 0;
-    while (n && len + 2 < cap) {
+    while (n && len + 1 < cap) {
         n--;
         out[len++] = digits[n];
-        if (base == 2 && n && n % 4 == 0 && len + 2 < cap) out[len++] = ' ';
+        if (base == 2 && n && n % 4 == 0) {
+            if (len + 2 >= cap) break;       /* no room for the space and the next digit */
+            out[len++] = ' ';
+        }
     }
     if (cap) out[len] = 0;
     return len;
@@ -153,11 +156,12 @@ void prog_init(Prog *p, History *history) {
 
 void prog_set_bits(Prog *p, int bits) {
     if (bits != 8 && bits != 16 && bits != 32 && bits != 64) return;
-    if (p->is_signed && bits > p->bits && bit_of(p->value, p->bits - 1)) p->value |= prog_mask(bits) & ~prog_mask(p->bits);
+    uint64_t *words[] = {&p->value, &p->acc, &p->last_operand};     /* the pending operands change width too */
+    for (int i = 0; i < 3; i++) {
+        if (p->is_signed && bits > p->bits && bit_of(*words[i], p->bits - 1)) *words[i] |= prog_mask(bits) & ~prog_mask(p->bits);
+        *words[i] &= prog_mask(bits);
+    }
     p->bits = bits;
-    p->value &= prog_mask(bits);
-    p->acc &= prog_mask(bits);
-    p->last_operand &= prog_mask(bits);
     p->entering = false;
     refresh(p);
 }
@@ -178,6 +182,7 @@ void prog_toggle_bit(Prog *p, int index) {
     if (index < 0 || index >= p->bits) return;
     p->value ^= (uint64_t)1 << index;
     p->entering = false;
+    p->after_op = false;                     /* the edited value is the operand now */
     refresh(p);
 }
 

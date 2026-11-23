@@ -19,6 +19,46 @@ static Big fail(int err) {
     return b;
 }
 
+/* Every block carries its size so the test limit can count bytes in use. */
+#define HEADER 16
+static long allocations, fail_number;
+static bool fail_onwards;
+static size_t live_bytes, byte_limit;
+
+void calc_fail_allocation(long number, bool onwards) {
+    allocations = 0;
+    fail_number = number;
+    fail_onwards = onwards;
+}
+
+long calc_allocation_count(void) {
+    return allocations;
+}
+
+void calc_set_memory_limit(size_t bytes) {
+    byte_limit = bytes;
+}
+
+void *calc_alloc(size_t bytes) {
+    allocations++;
+    if (fail_number > 0 && (allocations == fail_number || (fail_onwards && allocations > fail_number))) return NULL;
+    if (byte_limit && live_bytes + bytes > byte_limit) return NULL;
+    unsigned char *block = im_alloc(bytes + HEADER);
+    if (!block) return NULL;
+    memcpy(block, &bytes, sizeof bytes);
+    live_bytes += bytes;
+    return block + HEADER;
+}
+
+void calc_free(void *memory) {
+    if (!memory) return;
+    unsigned char *block = (unsigned char *)memory - HEADER;
+    size_t bytes;
+    memcpy(&bytes, block, sizeof bytes);
+    live_bytes -= bytes;
+    im_free(block);
+}
+
 Big big_error(int err) {
     return fail(err);
 }
@@ -27,14 +67,14 @@ static Big alloc(uint32_t limbs) {
     Big b = {0};
     if (limbs == 0) return b;
     if (limbs > BIG_MAX_BITS / 16 + 8) return fail(CALC_OVERFLOW);
-    b.limbs = im_alloc((size_t)limbs * sizeof(uint32_t));
+    b.limbs = calc_alloc((size_t)limbs * sizeof(uint32_t));
     if (!b.limbs) return fail(CALC_MEMORY);
     b.cap = limbs;
     return b;
 }
 
 void big_free(Big *a) {
-    im_free(a->limbs);
+    calc_free(a->limbs);
     *a = (Big){0};
 }
 
@@ -78,12 +118,21 @@ Big big_copy(const Big *a) {
     return r;
 }
 
-int big_cmp(const Big *a, const Big *b) {
-    if (a->n != b->n) return a->n < b->n ? -1 : 1;
-    for (uint32_t i = a->n; i-- > 0;) {
-        if (a->limbs[i] != b->limbs[i]) return a->limbs[i] < b->limbs[i] ? -1 : 1;
+int big_cmp(const Big *a, const Big *b, int *order) {
+    if (a->err) return a->err;
+    if (b->err) return b->err;
+    *order = 0;
+    if (a->n != b->n) {
+        *order = a->n < b->n ? -1 : 1;
+        return CALC_OK;
     }
-    return 0;
+    for (uint32_t i = a->n; i-- > 0;) {
+        if (a->limbs[i] != b->limbs[i]) {
+            *order = a->limbs[i] < b->limbs[i] ? -1 : 1;
+            return CALC_OK;
+        }
+    }
+    return CALC_OK;
 }
 
 Big big_add(const Big *a, const Big *b) {
@@ -268,14 +317,25 @@ void big_divmod(const Big *a, const Big *b, Big *quotient, Big *remainder) {
     } else if (b->n == 0) {
         q = fail(CALC_DIV_ZERO);
         r = fail(CALC_DIV_ZERO);
-    } else if (big_cmp(a, b) < 0) {
-        r = big_copy(a);
-    } else if (b->n == 1) {
-        uint32_t rem;
-        q = big_divmod_small(a, b->limbs[0], &rem);
-        r = big_from_u64(rem);
     } else {
-        divmod_knuth(a, b, &q, &r);
+        int order = 0;
+        big_cmp(a, b, &order);
+        if (order < 0) {
+            r = big_copy(a);
+        } else if (b->n == 1) {
+            uint32_t rem;
+            q = big_divmod_small(a, b->limbs[0], &rem);
+            r = big_from_u64(rem);
+        } else {
+            divmod_knuth(a, b, &q, &r);
+        }
+        if (q.err || r.err) {            /* one half failing must not leave the other looking valid */
+            int err = q.err ? q.err : r.err;
+            big_free(&q);
+            big_free(&r);
+            q = fail(err);
+            r = fail(err);
+        }
     }
     if (quotient) *quotient = q; else big_free(&q);
     if (remainder) *remainder = r; else big_free(&r);
@@ -383,8 +443,10 @@ Big big_iroot(const Big *a, uint32_t k) {
         big_free(&t);
         big_free(&u);
         big_free(&v);
-        if (y.err || x.err || big_cmp(&y, &x) >= 0) {
-            int err = y.err ? y.err : x.err;
+        int order = 0;
+        int err = y.err ? y.err : x.err;
+        if (!err) big_cmp(&y, &x, &order);
+        if (err || order >= 0) {
             big_free(&y);
             if (err) {
                 big_free(&x);
@@ -412,10 +474,10 @@ bool big_to_u64(const Big *a, uint64_t *value) {
 char *big_to_decimal(const Big *a, size_t *length) {
     if (a->err) return NULL;
     size_t cap = (size_t)a->n * 10 + 16;
-    char *out = im_alloc(cap);
+    char *out = calc_alloc(cap);
     Big t = big_copy(a);
     if (!out || t.err) {
-        im_free(out);
+        calc_free(out);
         big_free(&t);
         return NULL;
     }
@@ -479,17 +541,12 @@ Int int_neg(const Int *a) {
     return int_from_big(big_copy(&a->m), !a->neg);
 }
 
-int int_cmp(const Int *a, const Int *b) {
-    if (a->neg != b->neg) return a->neg ? -1 : 1;
-    int c = big_cmp(&a->m, &b->m);
-    return a->neg ? -c : c;
-}
-
 static Int add_signed(const Int *a, const Int *b, bool b_neg) {
     if (a->m.err) return int_from_big(fail(a->m.err), false);
     if (b->m.err) return int_from_big(fail(b->m.err), false);
     if (a->neg == b_neg) return int_from_big(big_add(&a->m, &b->m), a->neg);
-    int c = big_cmp(&a->m, &b->m);
+    int c = 0;
+    big_cmp(&a->m, &b->m, &c);
     if (c == 0) return (Int){0};
     if (c > 0) return int_from_big(big_sub(&a->m, &b->m), a->neg);
     return int_from_big(big_sub(&b->m, &a->m), b_neg);

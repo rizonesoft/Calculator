@@ -120,7 +120,9 @@ static Big pi_fx(int D) {
 static Big exp_fx(const Fx *f, const Big *v) {
     Big half = big_shr(&f->S, 1), r = big_copy(v);
     uint32_t halvings = 0;
-    while (!r.err && big_cmp(&r, &half) > 0) {
+    for (;;) {
+        int order = 0;
+        if (big_cmp(&r, &half, &order) != CALC_OK || order <= 0) break;
         replace(&r, big_shr(&r, 1));
         halvings++;
     }
@@ -175,32 +177,50 @@ static Int axis_value(const Fx *f, int sign) {
 }
 
 /* sin and cos of theta >= 0 (scaled): reduces by quarter turns, then the series.
- * pi is held to 64 digits, so a theta within 1e-62 (relative to max(1, theta)) of a nonzero
- * multiple of pi/2, up to a billion quarter turns, is that multiple: *axis is set to its number of quarter turns (1 to 4 for
- * the nearest one, mod 4) and the series is skipped. Otherwise *axis is -1. */
-static void fx_sincos(const Fx *f, const Big *theta, Int *sin_out, Int *cos_out, int *axis) {
+ * With snap set, pi is held to 64 digits, so a theta within 1e-62 (relative to max(1, theta)) of a
+ * nonzero multiple of pi/2, up to a billion quarter turns, is that multiple: *axis is then its
+ * number of quarter turns mod 4 and the series is skipped. Otherwise *axis is -1.
+ * *nearness is how many leading zero digits the distance to the nearest axis has, so the caller can
+ * repeat with more digits when the answer is a small difference of large terms. */
+static void fx_sincos(const Fx *f, const Big *theta, bool snap, Int *sin_out, Int *cos_out, int *axis, int *nearness) {
     Big pi = pi_fx(f->D), half_pi = big_shr(&pi, 1), q, r;
     big_free(&pi);
     big_divmod(theta, &half_pi, &q, &r);
     uint32_t quarter = 0;
     Big turns = big_divmod_small(&q, 4, &quarter);
-    big_free(&turns);
     *axis = -1;
+    *nearness = 0;
     Big sum = big_add(&f->S, theta), unit = big_pow10(62), tolerance = big_div(&sum, &unit);
     Big gap = big_sub(&half_pi, &r);
-    if (!q.err && !r.err && !tolerance.err && !gap.err && big_bits(&q) <= 32) {   /* not beyond a billion turns */
-        if (!big_is_zero(&q) && big_cmp(&r, &tolerance) <= 0) *axis = (int)quarter;
-        else if (big_cmp(&gap, &tolerance) <= 0) *axis = (int)((quarter + 1) % 4);
+    int err = q.err ? q.err : r.err ? r.err : turns.err ? turns.err : tolerance.err ? tolerance.err : gap.err;
+    big_free(&turns);
+    if (!err) {
+        int to_lower = 0, to_upper = 0;
+        big_cmp(&r, &tolerance, &to_lower);
+        big_cmp(&gap, &tolerance, &to_upper);
+        if (snap && big_bits(&q) <= 32) {                  /* not beyond a billion turns */
+            if (!big_is_zero(&q) && to_lower <= 0) *axis = (int)quarter;
+            else if (to_upper <= 0) *axis = (int)((quarter + 1) % 4);
+        }
+        int order = 0;
+        big_cmp(&r, &gap, &order);
+        uint32_t bits = big_bits(order <= 0 ? &r : &gap), digits = bits * 30103 / 100000;
+        *nearness = f->D - (int)digits;
     }
     big_free(&sum);
     big_free(&unit);
     big_free(&tolerance);
     big_free(&gap);
     Big s = {0}, c = {0};
-    if (*axis < 0) sincos_small(f, &r, &s, &c);
+    if (!err && *axis < 0) sincos_small(f, &r, &s, &c);
     big_free(&half_pi);
     big_free(&q);
     big_free(&r);
+    if (err) {                               /* nothing below may look like a result */
+        *sin_out = int_from_big(big_error(err), false);
+        *cos_out = int_from_big(big_error(err), false);
+        return;
+    }
     if (*axis >= 0) {
         *sin_out = axis_value(f, *axis == 1 ? 1 : *axis == 3 ? -1 : 0);
         *cos_out = axis_value(f, *axis == 0 ? 1 : *axis == 2 ? -1 : 0);
@@ -218,7 +238,9 @@ static void fx_sincos(const Fx *f, const Big *theta, Int *sin_out, Int *cos_out,
 static Int fx_atan(const Fx *f, const Int *v) {
     Big a = big_copy(&v->m), ss = big_mul(&f->S, &f->S);
     bool inverted = false;
-    if (big_cmp(&a, &f->S) > 0) {
+    int order = 0;
+    big_cmp(&a, &f->S, &order);
+    if (order > 0) {
         replace(&a, big_div(&ss, &a));
         inverted = true;
     }
@@ -262,7 +284,9 @@ static Int fx_ln(const Fx *f, const Num *x) {
     Big n = big_copy(&x->n.m), d = big_copy(&x->d);
     if (k > 0) replace(&d, big_shl(&d, (uint32_t)k));
     if (k < 0) replace(&n, big_shl(&n, (uint32_t)-k));
-    bool below = big_cmp(&n, &d) < 0;
+    int order = 0;
+    big_cmp(&n, &d, &order);
+    bool below = order < 0;
     Big diff = below ? big_sub(&d, &n) : big_sub(&n, &d), sum = big_add(&n, &d);
     Big scaled = big_mul(&diff, &f->S), z = big_div(&scaled, &sum);
     Big at = atan_series(f, &z, true);
@@ -307,14 +331,24 @@ Num num_e(void) {
     return r;
 }
 
+/* x compared with a small integer; the error when x failed or memory ran out. */
+static int compare_int(const Num *x, int64_t v, int *order) {
+    Num n = num_from_i64(v);
+    int err = num_cmp(x, &n, order);
+    num_free(&n);
+    return err;
+}
+
 /* e^t for a signed scaled t. */
 static Num exp_of(const Fx *f, const Int *t) {
     int err = int_err(t);
     if (err) return num_error(err);
     Big limit = big_mul_small(&f->S, EXP_LIMIT);
-    bool too_big = limit.err || big_cmp(&t->m, &limit) >= 0;
+    int order = 0;
+    err = big_cmp(&t->m, &limit, &order);
     big_free(&limit);
-    if (too_big) return num_error(CALC_OVERFLOW);
+    if (err) return num_error(err);
+    if (order >= 0) return num_error(CALC_OVERFLOW);
     Big e = exp_fx(f, &t->m);
     if (!t->neg) {
         Int v = int_from_big(e, false);
@@ -340,9 +374,10 @@ Num num_exp(const Num *x) {
 }
 
 /* Digits needed for ln x: the size of x and how close it is to 1. */
-static int ln_digits(const Num *x) {
+static int ln_digits(const Num *x, int *err) {
     Num o = one(), d = num_sub(x, &o);
-    int closeness = num_err(&d) ? 0 : -mag_digits(&d);
+    *err = num_err(&d);
+    int closeness = *err ? 0 : -mag_digits(&d);
     num_free(&o);
     num_free(&d);
     return clamp_digits(BASE_DIGITS + abs_int(mag_digits(x)) + (closeness > 0 ? closeness : 0));
@@ -351,11 +386,13 @@ static int ln_digits(const Num *x) {
 Num num_ln(const Num *x) {
     if (num_err(x)) return num_error(num_err(x));
     if (num_is_zero(x) || num_is_neg(x)) return num_error(CALC_INVALID);
-    Num o = one();
-    bool is_one = num_cmp(x, &o) == 0;
-    num_free(&o);
-    if (is_one) return num_zero();
-    Fx f = fx_open(ln_digits(x));
+    int order = 0, err = compare_int(x, 1, &order);
+    if (err) return num_error(err);
+    if (order == 0) return num_zero();
+    int digits_err;
+    int digits = ln_digits(x, &digits_err);
+    if (digits_err) return num_error(digits_err);
+    Fx f = fx_open(digits);
     Int v = fx_ln(&f, x);
     Num r = num_from_fixed(&v, f.D);
     int_free(&v);
@@ -367,7 +404,13 @@ Num num_log10(const Num *x) {
     if (num_err(x)) return num_error(num_err(x));
     if (num_is_zero(x) || num_is_neg(x)) return num_error(CALC_INVALID);
     Num ten = num_from_i64(10);
-    Fx f = fx_open(ln_digits(x));
+    int digits_err;
+    int digits = ln_digits(x, &digits_err);
+    if (digits_err) {
+        num_free(&ten);
+        return num_error(digits_err);
+    }
+    Fx f = fx_open(digits);
     Int a = fx_ln(&f, x), b = fx_ln(&f, &ten);
     Int scaled = int_mul(&a, &(Int){f.S, false}), q = int_div(&scaled, &b);
     Num r = num_from_fixed(&q, f.D);
@@ -380,12 +423,17 @@ Num num_log10(const Num *x) {
     return r;
 }
 
-/* Exact k-th root of a nonnegative rational, when there is one. */
-static bool exact_root(const Num *x, uint32_t k, Num *out) {
+/* Exact k-th root of a nonnegative rational: *exact says whether there is one (and *out holds it).
+ * Returns the error when memory ran out, so a failure is never taken for "not exact". */
+static int exact_root(const Num *x, uint32_t k, bool *exact, Num *out) {
     Big rn = big_iroot(&x->n.m, k), rd = big_iroot(&x->d, k);
     Big pn = big_pow(&rn, k), pd = big_pow(&rd, k);
-    bool exact = !rn.err && !rd.err && !pn.err && !pd.err && big_cmp(&pn, &x->n.m) == 0 && big_cmp(&pd, &x->d) == 0;
-    if (exact) {
+    int on = 0, od = 0;
+    int err = rn.err ? rn.err : rd.err ? rd.err : pn.err ? pn.err : pd.err;
+    if (!err) err = big_cmp(&pn, &x->n.m, &on);
+    if (!err) err = big_cmp(&pd, &x->d, &od);
+    *exact = !err && on == 0 && od == 0;
+    if (*exact) {
         *out = num_make(int_from_big(rn, false), rd);
         rn = (Big){0};
         rd = (Big){0};
@@ -394,25 +442,17 @@ static bool exact_root(const Num *x, uint32_t k, Num *out) {
     big_free(&rd);
     big_free(&pn);
     big_free(&pd);
-    return exact;
+    return err;
 }
 
 /* x^y for an integer y; x is not zero. */
 static Num pow_int(const Num *x, const Num *y) {
-    Num plus = one(), minus = num_from_i64(-1);
     bool odd = y->n.m.limbs[0] & 1;
-    Num special = {0};
-    bool is_special = false;
-    if (num_cmp(x, &plus) == 0) {
-        special = num_copy(&plus);
-        is_special = true;
-    } else if (num_cmp(x, &minus) == 0) {
-        special = odd ? num_copy(&minus) : num_copy(&plus);
-        is_special = true;
-    }
-    num_free(&plus);
-    num_free(&minus);
-    if (is_special) return special;
+    int to_plus = 0, to_minus = 0, err = compare_int(x, 1, &to_plus);
+    if (!err) err = compare_int(x, -1, &to_minus);
+    if (err) return num_error(err);
+    if (to_plus == 0) return one();
+    if (to_minus == 0) return odd ? num_from_i64(-1) : one();
     if (big_bits(&y->n.m) > 13) return num_error(CALC_OVERFLOW);   /* |y| >= 4096 and |x| is not 1 */
     uint32_t e = y->n.m.limbs[0];
     Num result = num_from_i64(1), base = num_copy(x);
@@ -429,7 +469,7 @@ static Num pow_int(const Num *x, const Num *y) {
             base = t;
         }
     }
-    int err = num_err(&result) ? num_err(&result) : num_err(&base);
+    err = num_err(&result) ? num_err(&result) : num_err(&base);
     num_free(&base);
     if (err) {
         num_free(&result);
@@ -451,13 +491,16 @@ Num num_pow(const Num *x, const Num *y) {
     if (num_is_zero(x)) return num_is_neg(y) ? num_error(CALC_DIV_ZERO) : num_zero();
     if (num_is_integer(y)) return pow_int(x, y);
     if (num_is_neg(x)) return num_error(CALC_INVALID);
-    Num o = one();
-    bool is_one = num_cmp(x, &o) == 0;
-    num_free(&o);
-    if (is_one) return one();
+    int order = 0;
+    err = compare_int(x, 1, &order);
+    if (err) return num_error(err);
+    if (order == 0) return one();
     if (y->d.n == 1 && y->d.limbs[0] <= 1024 && big_bits(&y->n.m) <= 20) {
         Num root;
-        if (exact_root(x, y->d.limbs[0], &root)) {
+        bool exact;
+        err = exact_root(x, y->d.limbs[0], &exact, &root);
+        if (err) return num_error(err);
+        if (exact) {
             Num p = {y->n, big_from_u64(1)};   /* p.n only borrows y's numerator */
             Num r = num_err(&root) ? num_error(num_err(&root)) : pow_int(&root, &p);
             big_free(&p.d);
@@ -466,7 +509,9 @@ Num num_pow(const Num *x, const Num *y) {
         }
     }
     /* x^y = e^(y ln x) */
-    int work = ln_digits(x) + abs_int(mag_digits(y));
+    int digits_err;
+    int work = ln_digits(x, &digits_err) + abs_int(mag_digits(y));
+    if (digits_err) return num_error(digits_err);
     Fx f = fx_open(clamp_digits(work));
     Int l = fx_ln(&f, x);
     Int numer = int_mul(&l, &y->n), denom = int_from_big(big_copy(&y->d), false);
@@ -485,7 +530,10 @@ Num num_sqrt(const Num *x) {
     if (num_is_neg(x)) return num_error(CALC_INVALID);
     if (num_is_zero(x)) return num_zero();
     Num exact;
-    if (exact_root(x, 2, &exact)) return exact;
+    bool is_exact;
+    int err = exact_root(x, 2, &is_exact, &exact);
+    if (err) return num_error(err);
+    if (is_exact) return exact;
     int D = clamp_digits(70 + abs_int(mag_digits(x)));
     Big scale = big_pow10((uint32_t)(2 * D)), scaled = big_mul(&x->n.m, &scale);
     Big q = big_div(&scaled, &x->d), root = big_isqrt(&q);
@@ -535,12 +583,12 @@ Num num_mod(const Num *a, const Num *b) {
     int err = num_err(a) ? num_err(a) : num_err(b);
     if (err) return num_error(err);
     if (num_is_zero(b)) return num_error(CALC_DIV_ZERO);
-    Num ratio = num_div(a, b), whole = num_trunc(&ratio), product = num_mul(b, &whole);
-    Num r = num_sub(a, &product);
-    num_free(&ratio);
-    num_free(&whole);
-    num_free(&product);
-    return r;
+    /* |a| mod |b| = ((|an| bd) mod (|bn| ad)) / (ad bd), exact; the sign is a's. */
+    Big x = big_mul(&a->n.m, &b->d), y = big_mul(&b->n.m, &a->d), den = big_mul(&a->d, &b->d), rest;
+    big_divmod(&x, &y, NULL, &rest);
+    big_free(&x);
+    big_free(&y);
+    return num_make(int_from_big(rest, a->n.neg), den);
 }
 
 /* Trigonometry */
@@ -565,16 +613,16 @@ static Num trig(Trig kind, const Num *x, Angle angle) {
         Num removed = num_mul(&count, &whole_turn);
         reduced = num_sub(x, &removed);
         Num quarter = num_from_i64(full / 4), quarters = num_div(&reduced, &quarter);
+        int err = num_err(&quarters) ? num_err(&quarters) : num_err(&reduced);
         int64_t which = 0;
-        bool exact = num_is_integer(&quarters) && num_to_i64(&quarters, &which);
+        bool exact = !err && num_is_integer(&quarters) && num_to_i64(&quarters, &which);
         num_free(&whole_turn);
         num_free(&turns);
         num_free(&count);
         num_free(&removed);
         num_free(&quarter);
         num_free(&quarters);
-        if (num_err(&reduced)) {
-            int err = num_err(&reduced);
+        if (err) {
             num_free(&reduced);
             return num_error(err);
         }
@@ -584,46 +632,60 @@ static Num trig(Trig kind, const Num *x, Angle angle) {
         }
     }
     const Num *source = angle == ANGLE_RAD ? x : &reduced;
-    Fx f = fx_open(clamp_digits(BASE_DIGITS + abs_int(mag_digits(source))));
-    Big theta;
-    bool negative = false;
-    if (angle == ANGLE_RAD) {
-        Int v = fx_from_num(&f, x);
-        theta = v.m;
-        negative = v.neg;
-    } else {                        /* theta = reduced * 2 pi / full */
-        Big pi = pi_fx(f.D), two_pi = big_shl(&pi, 1), top = big_mul(&reduced.n.m, &two_pi);
-        Big bottom = big_mul_small(&reduced.d, (uint32_t)full);
-        theta = big_div(&top, &bottom);
-        big_free(&pi);
-        big_free(&two_pi);
-        big_free(&top);
-        big_free(&bottom);
-    }
-    Int s, c;
-    int axis;
-    fx_sincos(&f, &theta, &s, &c, &axis);
-    big_free(&theta);
-    if (negative) replace_int(&s, int_neg(&s));
-    Num r;
-    if (kind == TRIG_TAN) {
-        int err = int_err(&c) ? int_err(&c) : int_err(&s);
-        if (!err && int_is_zero(&c)) err = CALC_DIV_ZERO;
-        if (err) {
-            r = num_error(err);
-        } else {
-            Int scaled = int_mul(&s, &(Int){f.S, false}), q = int_div(&scaled, &c);
-            r = num_from_fixed(&q, f.D);
-            int_free(&scaled);
-            int_free(&q);
+    int digits = clamp_digits(BASE_DIGITS + abs_int(mag_digits(source)));
+    Num r = num_error(CALC_OVERFLOW);
+    for (int pass = 0; pass < 2; pass++) {
+        Fx f = fx_open(digits);
+        Big theta;
+        bool negative = false;
+        if (angle == ANGLE_RAD) {
+            Int v = fx_from_num(&f, x);
+            theta = v.m;
+            negative = v.neg;
+        } else {                    /* theta = reduced * 2 pi / full */
+            Big pi = pi_fx(f.D), two_pi = big_shl(&pi, 1), top = big_mul(&reduced.n.m, &two_pi);
+            Big bottom = big_mul_small(&reduced.d, (uint32_t)full);
+            theta = big_div(&top, &bottom);
+            big_free(&pi);
+            big_free(&two_pi);
+            big_free(&top);
+            big_free(&bottom);
         }
-    } else {
-        r = num_from_fixed(kind == TRIG_SIN ? &s : &c, f.D);
+        Int s, c;
+        int axis, nearness;
+        fx_sincos(&f, &theta, angle == ANGLE_RAD, &s, &c, &axis, &nearness);
+        big_free(&theta);
+        if (axis < 0 && pass == 0 && nearness + 70 > f.D && digits < MAX_WORK_DIGITS) {
+            /* Close to an axis the answer is a small difference: work with more digits. */
+            digits = clamp_digits(nearness + 90 + abs_int(mag_digits(source)));
+            int_free(&s);
+            int_free(&c);
+            fx_close(&f);
+            continue;
+        }
+        if (negative) replace_int(&s, int_neg(&s));
+        if (kind == TRIG_TAN) {
+            int err = int_err(&c) ? int_err(&c) : int_err(&s);
+            if (!err && int_is_zero(&c)) err = CALC_DIV_ZERO;
+            if (err) {
+                r = num_error(err);
+            } else {
+                Int scaled = int_mul(&s, &(Int){f.S, false}), q = int_div(&scaled, &c);
+                num_free(&r);
+                r = num_from_fixed(&q, f.D);
+                int_free(&scaled);
+                int_free(&q);
+            }
+        } else {
+            num_free(&r);
+            r = num_from_fixed(kind == TRIG_SIN ? &s : &c, f.D);
+        }
+        int_free(&s);
+        int_free(&c);
+        fx_close(&f);
+        break;
     }
-    int_free(&s);
-    int_free(&c);
     num_free(&reduced);
-    fx_close(&f);
     return r;
 }
 
@@ -643,14 +705,21 @@ typedef enum { INV_SIN, INV_COS, INV_TAN } Inverse;
 
 static Num inverse(Inverse kind, const Num *x, Angle angle) {
     if (num_err(x)) return num_error(num_err(x));
+    int extra = 0;                  /* digits lost to the distance from 1, where sqrt(1 - x^2) cancels */
     if (kind != INV_TAN) {
-        Num o = one(), magnitude = num_abs(x);
-        bool outside = num_cmp(&magnitude, &o) > 0;
+        Num magnitude = num_abs(x);
+        int order = 0, err = compare_int(&magnitude, 1, &order);
+        Num o = one(), distance = num_sub(&o, &magnitude);
+        if (!err) err = num_err(&distance);
+        if (!err && order <= 0 && !num_is_zero(&distance)) extra = -mag_digits(&distance);
         num_free(&o);
+        num_free(&distance);
         num_free(&magnitude);
-        if (outside) return num_error(CALC_INVALID);
+        if (err) return num_error(err);
+        if (order > 0) return num_error(CALC_INVALID);
+        if (extra < 0) extra = 0;
     }
-    Fx f = fx_open(clamp_digits(BASE_DIGITS + abs_int(mag_digits(x))));
+    Fx f = fx_open(clamp_digits(BASE_DIGITS + abs_int(mag_digits(x)) + extra));
     Big pi = pi_fx(f.D);
     Int v = fx_from_num(&f, x), half_pi = int_from_big(big_shr(&pi, 1), false), angle_value;
     if (kind == INV_TAN) {

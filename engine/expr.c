@@ -315,11 +315,22 @@ void sci_set_angle(Scientific *s, Angle angle) {
     s->angle = angle;
 }
 
+/* True when text begins with an operator that continues from the previous result:
+ * + * / ^ % ! x and the division sign, or a lone minus (hyphen or minus sign). */
+static bool continues_result(const char *text) {
+    static const char *const operators[] = {"+", "*", "/", "^", "%", "!", "\xC3\x97", "\xC3\xB7"};
+    for (size_t i = 0; i < sizeof operators / sizeof operators[0]; i++) {
+        size_t n = 0;
+        while (operators[i][n] && text[n] == operators[i][n]) n++;
+        if (!operators[i][n]) return true;
+    }
+    return txt_eq(text, "-") || txt_eq(text, "\xE2\x88\x92");
+}
+
 void sci_insert(Scientific *s, const char *text) {
     if (s->finished) {
         /* After a result, an operator continues from it and anything else starts afresh. */
-        bool continues = text[0] == '+' || text[0] == '*' || text[0] == '/' || text[0] == '^' || text[0] == '%' ||
-                         text[0] == '!' || (text[0] == '-' && text[1] == 0) || (unsigned char)text[0] == 0xC3;
+        bool continues = continues_result(text);
         s->text[0] = 0;
         s->length = 0;
         s->finished = false;
@@ -348,20 +359,27 @@ void sci_clear(Scientific *s) {
     txt_set(s->display, sizeof s->display, "0");
 }
 
-void sci_equals(Scientific *s) {
-    if (s->length == 0) return;
+int sci_equals(Scientific *s) {
+    if (s->length == 0) return CALC_OK;
     Num r = expr_eval(s->text, s->length, s->angle, &s->ans);
     int err = num_err(&r);
+    char shown[NUM_TEXT_MAX];
+    if (!err) err = num_to_text(&r, shown, sizeof shown);
+    if (err == CALC_MEMORY) {                  /* nothing is changed when memory runs out */
+        num_free(&r);
+        return err;
+    }
     if (err) {
         s->error = err;
         txt_set(s->display, sizeof s->display, calc_error_text(err));
         num_free(&r);
-        return;
+        return err;
     }
-    num_to_text(&r, s->display, sizeof s->display);
+    txt_set(s->display, sizeof s->display, shown);
     if (s->history) history_add(s->history, s->text, s->display);
     num_free(&s->ans);
     s->ans = r;
     s->error = CALC_OK;
     s->finished = true;
+    return CALC_OK;
 }

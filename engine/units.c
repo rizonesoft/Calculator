@@ -146,26 +146,16 @@ static Num read_factor(const char *text) {
     return r;
 }
 
+/* value * (factor_from / factor_to) + (offset_from - offset_to) / factor_to. The combined factor is
+ * worked out first, so a huge value is not overflowed by the trip through the base unit. */
 Num units_convert(int category, int from, int to, const Num *value) {
     const Unit *a = find(category, from), *b = find(category, to);
     if (!a || !b) return num_error(CALC_INVALID);
     Num fa = read_factor(a->factor), fb = read_factor(b->factor);
-    Num base = num_mul(value, &fa);
-    if (a->offset) {
-        Num offset = read_factor(a->offset), shifted = num_add(&base, &offset);
-        num_free(&offset);
-        num_free(&base);
-        base = shifted;
-    }
-    if (b->offset) {
-        Num offset = read_factor(b->offset), shifted = num_sub(&base, &offset);
-        num_free(&offset);
-        num_free(&base);
-        base = shifted;
-    }
-    Num result = num_div(&base, &fb);
-    num_free(&fa);
-    num_free(&fb);
-    num_free(&base);
+    Num oa = a->offset ? read_factor(a->offset) : num_zero(), ob = b->offset ? read_factor(b->offset) : num_zero();
+    Num ratio = num_div(&fa, &fb), scaled = num_mul(value, &ratio);
+    Num gap = num_sub(&oa, &ob), shift = num_div(&gap, &fb), result = num_add(&scaled, &shift);
+    Num *parts[] = {&fa, &fb, &oa, &ob, &ratio, &scaled, &gap, &shift};
+    for (size_t i = 0; i < sizeof parts / sizeof parts[0]; i++) num_free(parts[i]);
     return result;
 }

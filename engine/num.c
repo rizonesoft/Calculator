@@ -34,7 +34,9 @@ Num num_copy(const Num *x) {
     return r;
 }
 
-/* Reduces and bounds n / d, taking both over. */
+/* Reduces and bounds n / d, taking both over. With soft set, a value whose exact form is too
+ * large (a denominator past 1024 bits, or either part past NUM_MAX_BITS) is rounded to 64
+ * significant digits first, and only an error if even that does not fit. */
 static Num make(Int n, Big d, bool soft) {
     int err = int_err(&n) ? int_err(&n) : d.err;
     if (!err && big_is_zero(&d)) err = CALC_DIV_ZERO;
@@ -56,17 +58,21 @@ static Num make(Int n, Big d, bool soft) {
         }
         big_free(&g);
     }
-    if (!err && (big_bits(&n.m) > NUM_MAX_BITS || big_bits(&d) > NUM_MAX_BITS)) err = CALC_OVERFLOW;
     if (err) {
         int_free(&n);
         big_free(&d);
         return num_error(err);
     }
+    bool too_big = big_bits(&n.m) > NUM_MAX_BITS || big_bits(&d) > NUM_MAX_BITS;
     Num x = {n, d};
-    if (soft && big_bits(&x.d) > SOFT_DEN_BITS) {
+    if (soft && (too_big || big_bits(&x.d) > SOFT_DEN_BITS)) {
         Num r = num_round_sig(&x, NUM_FUNC_DIGITS);
         num_free(&x);
         return r;
+    }
+    if (too_big) {
+        num_free(&x);
+        return num_error(CALC_OVERFLOW);
     }
     return x;
 }
@@ -89,7 +95,9 @@ static Num add_or_sub(const Num *a, const Num *b, bool subtract) {
     if (err) return num_error(err);
     Int n;
     Big d;
-    if (big_cmp(&a->d, &b->d) == 0) {
+    int same_den = 0;
+    big_cmp(&a->d, &b->d, &same_den);
+    if (same_den == 0) {
         n = subtract ? int_sub(&a->n, &b->n) : int_add(&a->n, &b->n);
         d = big_copy(&a->d);
     } else {
@@ -135,26 +143,34 @@ Num num_abs(const Num *a) {
 }
 
 bool num_is_zero(const Num *a) {
-    return int_is_zero(&a->n);
+    return !num_err(a) && int_is_zero(&a->n);
 }
 
 bool num_is_neg(const Num *a) {
-    return a->n.neg;
+    return !num_err(a) && a->n.neg;
 }
 
 bool num_is_integer(const Num *a) {
     return !num_err(a) && big_is_one(&a->d);
 }
 
-int num_cmp(const Num *a, const Num *b) {
-    if (num_err(a) || num_err(b)) return 0;
-    if (a->n.neg != b->n.neg) return a->n.neg ? -1 : 1;
-    if (num_is_zero(a) && num_is_zero(b)) return 0;
+int num_cmp(const Num *a, const Num *b, int *order) {
+    int err = err_of(a, b);
+    if (err) return err;
+    *order = 0;
+    if (a->n.neg != b->n.neg) {
+        *order = a->n.neg ? -1 : 1;
+        return CALC_OK;
+    }
+    if (num_is_zero(a) && num_is_zero(b)) return CALC_OK;
     Big x = big_mul(&a->n.m, &b->d), y = big_mul(&b->n.m, &a->d);
-    int c = (x.err || y.err) ? 0 : big_cmp(&x, &y);
+    int c = 0;
+    err = big_cmp(&x, &y, &c);
     big_free(&x);
     big_free(&y);
-    return a->n.neg ? -c : c;
+    if (err) return err;
+    *order = a->n.neg ? -c : c;
+    return CALC_OK;
 }
 
 Num num_trunc(const Num *a) {
@@ -214,7 +230,7 @@ static int scaled_digits(const Num *x, int sig, Big *q_out, int *s_out) {
             return CALC_MEMORY;
         }
         bool zero = q.n == 0;
-        im_free(text);
+        calc_free(text);
         if (!zero && digits == (size_t)sig) {
             *q_out = q;
             *s_out = s;
@@ -228,7 +244,7 @@ static int scaled_digits(const Num *x, int sig, Big *q_out, int *s_out) {
 
 Num num_round_sig(const Num *a, int digits) {
     if (num_err(a)) return num_error(num_err(a));
-    if (num_is_zero(a)) return num_copy(a);
+    if (num_is_zero(a)) return num_zero();
     Big q;
     int s;
     int err = scaled_digits(a, digits, &q, &s);
@@ -293,12 +309,17 @@ Num num_parse(const char *s, size_t len) {
     if (i != len) return num_error(CALC_SYNTAX);
     size_t total = int_len + frac_len;
     if (total > BIG_MAX_BITS * 3 / 10) return num_error(CALC_OVERFLOW);
-    char *digits = im_alloc(total);
+    char *digits = calc_alloc(total);
     if (!digits) return num_error(CALC_MEMORY);
     memcpy(digits, s + int_start, int_len);
     memcpy(digits + int_len, s + frac_start, frac_len);
     Big mantissa = big_from_decimal(digits, total);
-    im_free(digits);
+    calc_free(digits);
+    if (mantissa.err) {
+        int err = mantissa.err;
+        big_free(&mantissa);
+        return num_error(err);
+    }
     if (big_is_zero(&mantissa)) {
         big_free(&mantissa);
         return num_zero();
@@ -321,29 +342,22 @@ Num num_parse(const char *s, size_t len) {
     return make(int_from_big(mantissa, neg), den, true);
 }
 
-size_t num_to_text(const Num *x, char *out, size_t cap) {
-    if (cap == 0) return 0;
-    if (num_err(x)) {
-        txt_set(out, cap, "Error");
-        return txt_len(out);
-    }
+int num_to_text(const Num *x, char *out, size_t cap) {
+    if (cap == 0) return CALC_INVALID;
+    out[0] = 0;
+    if (num_err(x)) return num_err(x);
     if (num_is_zero(x)) {
         txt_set(out, cap, "0");
-        return 1;
+        return CALC_OK;
     }
     Big q;
     int s;
-    if (scaled_digits(x, NUM_SHOWN_DIGITS, &q, &s) != CALC_OK) {
-        txt_set(out, cap, "Error");
-        return txt_len(out);
-    }
+    int err = scaled_digits(x, NUM_SHOWN_DIGITS, &q, &s);
+    if (err) return err;
     size_t len = 0;
     char *digits = big_to_decimal(&q, &len);
     big_free(&q);
-    if (!digits) {
-        txt_set(out, cap, "Error");
-        return txt_len(out);
-    }
+    if (!digits) return CALC_MEMORY;
     while (len > 1 && digits[len - 1] == '0') {
         len--;
         s--;
@@ -373,7 +387,7 @@ size_t num_to_text(const Num *x, char *out, size_t cap) {
             txt_cat_char(text, sizeof text, i < len ? digits[i] : '0');
         }
     }
-    im_free(digits);
+    calc_free(digits);
     txt_set(out, cap, text);
-    return txt_len(out);
+    return CALC_OK;
 }
