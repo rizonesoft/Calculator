@@ -57,7 +57,7 @@ The three layouts as data: which key sits where, its label, its engine event and
 - [ ] Compute key rectangles for any size and DPI. Done when: 1,000 random sizes give no overlap and no gap beyond the spacing. Cheaper substitute: one fixed size.
 - [ ] Commit: `engine: keypad layout`
 
-**Test checkpoint:** `python3 ../ImpossibleSDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
+**Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
 
 ## 2. Display fitting
 
@@ -77,7 +77,7 @@ The number shrinks to fit, groups its digits by the user's own separators and ne
 - [ ] Read pasted text back into a number in the user's format. Done when: every shown value pastes back equal. Cheaper substitute: digits and points only.
 - [ ] Commit: `engine: display fitting`
 
-**Test checkpoint:** `python3 ../ImpossibleSDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
+**Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
 
 ## 3. Standard window
 
@@ -101,7 +101,7 @@ The standard calculator as a Windows program on Impossible UI, with the window s
 - [ ] Copy and paste with the display's format. Done when: a pasted `1,234.5` calculates. Cheaper substitute: copy only.
 - [ ] Commit: `calculator: the standard window`
 
-**Test checkpoint:** `python3 ../ImpossibleSDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
+**Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
 
 ## 4. History and memory pane
 
@@ -125,7 +125,7 @@ History beside or below the keypad, memory values, reuse of an entry, clear, and
 - [ ] Clear one entry and all. Done when: a cleared entry is gone after a restart. Cheaper substitute: hiding it.
 - [ ] Commit: `calculator: history and memory`
 
-**Test checkpoint:** `python3 ../ImpossibleSDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
+**Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
 
 ## 5. Scientific, programmer and converter windows
 
@@ -149,7 +149,7 @@ The other modes on the same shell, changed from a mode list, each remembering it
 - [ ] Show every unit category in `src/converter.c`. Done when: typing on either side converts. Cheaper substitute: one direction.
 - [ ] Commit: `calculator: the other modes`
 
-**Test checkpoint:** `python3 ../ImpossibleSDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
+**Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
 
 ## 6. Every item of the OS roadmap
 
@@ -168,7 +168,7 @@ The work moved here from the Impossible OS roadmap. Each of its items is built, 
 - [ ] Build the items that are missing and wanted. Done when: each has its own test. Cheaper substitute: noting them.
 - [ ] Commit: `calculator: every item of the OS roadmap is answered`
 
-**Test checkpoint:** `python3 ../ImpossibleSDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
+**Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
 
 ## Verification
 
