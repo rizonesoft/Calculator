@@ -114,11 +114,17 @@ Accept optional sign, decimal digits with optional single decimal mark and at le
 
 ## 3. Standard window and pixel parity
 
+> **Started:** 2026-12-16T19:19:09Z
+
 Build the approved Standard design through native Impossible UI. This section revises the earlier keypad spacing and memory geometry at their source. Keep engine behaviour and shortcut coverage.
 
 **Phase:** 2
 **Needs:** windows-host, display-session
 **Surface:** yes
+**Threat model:** Native Windows C through the pinned SDK, portable exact engine, Python 3 under WSL for tests and pixel checks. Each window owns its state on its event thread. Other applications may change or lock the clipboard. Validate untrusted text, pointer and key events, cancellation, scale, theme, sizes and capture inputs. Handle allocation and clipboard failure without losing calculations. Use isolated per-run capture and diff directories, reject links and nonregular inputs, bound PNG dimensions, never overwrite reference files or existing artifacts. No persistent settings in this section.
+
+**Corrected 2026-12-16:** The original tier 1 item covered the window alone. Clipboard text requires tier 2 per the pinned SDK's `include/impossible/clipboard.h` and `abi/tiers.json`. Use the measured tier, leaving engine tests at tier 0. Verify pointer and keyboard results through native readback, including the four reference operations, no-fit scrolling and full-value copy, malformed paste and retry, theme and focus retention, disabled memory, cancellation, repeat, clear and error recovery. Use a test clipboard for automated interaction so live clipboard contents stay untouched. History and mode destinations are owned by §4 and §5. Retain exact pixel acceptance and record discrepancies until resolved.
+
 **Requested-by:** impossible/main 1797448269344226-7a1081
 **Fidelity:** `design/SPEC.md` Standard and Pixel acceptance, `design/frames/standard-compact-dark.png` and companion frames.
 **Job:** calculate by keys or pointer without a surprise.
@@ -133,7 +139,7 @@ Build the approved Standard design through native Impossible UI. This section re
 - [ ] Draw the keypad and display in `src/standard.c` for light, dark and contrast at 100 to 300 percent. Done when: reference frames match. Cheaper substitute: one theme.
 - [ ] Press, hold, cancel and repeat keys by pointer and keyboard. Done when: leaving a pressed key cancels it. Cheaper substitute: acting on press.
 - [ ] Copy and paste with the display's format. Done when: a pasted `1,234.5` calculates. Cheaper substitute: copy only.
-- [ ] Raise the program from tier 0 to tier 1 in `app.json` and `CMakeLists.txt` with the first window call. Done when: the build's measured tier equals the declared one. The SDK refuses a program that declares more than it uses (2026-12-16).
+- [ ] Raise the program from tier 0 to tier 2 in `app.json` and `CMakeLists.txt` with window and clipboard calls. Done when: the build's measured tier equals the declared one. The SDK refuses a program that declares more than it uses (2026-12-16).
 - [ ] Update `engine/layout.c` and its independent fixtures per `design/SPEC.md` Standard. Done when: the 34 px memory band and 4 px grid gaps replace the old sizing, and scaled edges and hit tests agree. Cheaper substitute: stretching uniform rows.
 - [ ] Wire theme switching and result copy feedback in `src/standard.c` per `design/SPEC.md`. Done when: both themes retain input, disabled memory and keyboard focus work, and copy failure preserves the value. Cheaper substitute: static chrome.
 - [ ] Implement `tools/check_frames.py` per `design/SPEC.md` Pixel acceptance. Done when: both native Standard compact frames match exactly and a single changed pixel, missing image or wrong size fails with diagnostic evidence. Cheaper substitute: visual inspection.
