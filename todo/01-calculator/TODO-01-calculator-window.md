@@ -37,7 +37,7 @@ title: "TODO-01 -- Calculator Window"
 | 2 | §2 | Display fitting | -- | [x] |
 | 3 | §3 | Standard window and pixel parity | §1, §2 | [ ] |
 | 4 | §4 | History and memory pane pixel parity | §3 | [ ] |
-| 5 | §5 | Scientific pixel parity, programmer and converter | §3, §4 | [ ] |
+| 5 | §5 | Scientific, programmer and converter | §3, §4 | [ ] |
 | 6 | §6 | Every item of the OS roadmap | §5 | [ ] |
 
 ## 1. Keypad layout and key map
@@ -121,7 +121,8 @@ Accept optional sign, decimal digits with optional single decimal mark and at le
 Build the approved Standard design through native Impossible UI. This section revises the earlier keypad spacing and memory geometry at their source. Keep engine behaviour and shortcut coverage.
 
 **Phase:** 2
-**Needs:** windows-host, display-session
+**Needs:** windows-host, display-session, sdk-backspace
+**Parked 2026-12-16:** Impossible SDK owns the approved rounded CalculatorBackspace symbol (1797448269313111-8dd579), Windows accessibility bridge (1797449013595087-eab635) and shared text metrics (1797449118786867-58710d). On symbol delivery verify green SDK CI before pinning. Complete native focus loss, accessibility, typography, rounded corners and fixture evidence, then rerun both compact captures on a Windows desktop at 96 DPI. This host returned 480 × 717 at 144 DPI. Offscreen diagnostics still differ. No pixel acceptance or completion review yet.
 **Surface:** yes
 **Threat model:** Native Windows C through the pinned SDK, portable exact engine, Python 3 under WSL for tests and pixel checks. Each window owns its state on its event thread. Other applications may change or lock the clipboard. Validate untrusted text, pointer and key events, cancellation, scale, theme, sizes and capture inputs. Handle allocation and clipboard failure without losing calculations. Use isolated per-run capture and diff directories, reject links and nonregular inputs, bound PNG dimensions, never overwrite reference files or existing artifacts. A full disk, lock, interruption or failed evidence write invalidates the run. Use exclusive fresh destinations, a completion manifest published last, no reuse of incomplete output and a new directory on retry. Test interrupted and refused writes. No persistent settings in this section.
 
@@ -150,8 +151,8 @@ Build the approved Standard design through native Impossible UI. This section re
 - [ ] Draw the keypad and display in `src/standard.c` for light, dark and contrast at 100 to 300 percent. Done when: reference frames match. Cheaper substitute: one theme.
 - [ ] Press, hold, cancel and repeat keys by pointer and keyboard. Done when: leaving a pressed key cancels it. Cheaper substitute: acting on press.
 - [ ] Copy and paste with the display's format. Done when: a pasted `1,234.5` calculates. Cheaper substitute: copy only.
-- [ ] Raise the program from tier 0 to tier 2 in `app.json` and `CMakeLists.txt` with window and clipboard calls. Done when: the build's measured tier equals the declared one. The SDK refuses a program that declares more than it uses (2026-12-16).
-- [ ] Update `engine/layout.c` and its independent fixtures per `design/SPEC.md` Standard. Done when: the 34 px memory band and 4 px grid gaps replace the old sizing, and scaled edges and hit tests agree. Cheaper substitute: stretching uniform rows.
+- [x] Raise the program from tier 0 to tier 2 in `app.json` and `CMakeLists.txt` with window and clipboard calls. Done when: the build's measured tier equals the declared one. The SDK refuses a program that declares more than it uses (2026-12-16).
+- [x] Update `engine/layout.c` and its independent fixtures per `design/SPEC.md` Standard. Done when: the 34 px memory band and 4 px grid gaps replace the old sizing, and scaled edges and hit tests agree. Cheaper substitute: stretching uniform rows.
 - [ ] Wire theme switching and result copy feedback in `src/standard.c` per `design/SPEC.md`. Done when: both themes retain input, disabled memory and keyboard focus work, and copy failure preserves the value. Cheaper substitute: static chrome.
 - [ ] Implement `tools/check_frames.py` per `design/SPEC.md` Pixel acceptance. Done when: both native Standard compact frames match exactly and a single changed pixel, missing image or wrong size fails with diagnostic evidence. Cheaper substitute: visual inspection.
 - [ ] Use the pinned SDK CalculatorBackspace symbol through Impossible UI in `src/standard.c` per impossible/main request `1797448269313111-8dd579` to impossible/apps (U+E94F). Continue other work with Iodine confined to the preview until the approved symbol ships. Done when: `sdk.json` pins the symbol, the native key draws it, the Iodine path is removed from `design/calculator.html` and `design/SPEC.md`, and refreshed frames and artwork checks match the approved SDK shape even if it differs. Cheaper substitute: a shipped stand-in.
@@ -185,7 +186,7 @@ History beside or below the keypad, memory values, reuse of an entry, clear, and
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted. Run `python3 tools/check_frames.py --suite pane --actual build/native-frames` on the candidate captures and require zero mismatches per `design/SPEC.md`.
 
-## 5. Scientific pixel parity, programmer and converter
+## 5. Scientific, programmer and converter
 
 The other modes on the same shell, changed from a mode list, each remembering its own state.
 

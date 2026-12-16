@@ -41,6 +41,8 @@ void std_free(Standard *s);
 /* Returns the calculation error the key ended in (shown by the calculator, CALC_OK otherwise), or
  * CALC_MEMORY when memory ran out, in which case the calculator is exactly as it was before the key. */
 int std_key(Standard *s, StdKey key);
+/* Replace only the current operand. Pending binary work and memory survive. */
+int std_paste(Standard *s, const Num *operand);
 
 static inline const char *std_display(const Standard *s) { return s->display; }
 static inline const char *std_expression(const Standard *s) { return s->expression; }

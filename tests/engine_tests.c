@@ -9,7 +9,7 @@
 #include <impossible/thread.h>
 #include <stdatomic.h>
 #include "engine.h"
-#include "text.h"
+#include "../engine/text.h"
 
 static int checks, failures;
 
@@ -2099,6 +2099,46 @@ static void test_disabled_digit(void) {
     CHECK(!p.error && p.value == 3);
 }
 
+static void test_standard_surface(void) {
+    Standard s;
+    CHECK(std_init(&s, NULL));
+    press(&s, "5m1/0=");
+    CHECK(s.has_memory && s.error == CALC_DIV_ZERO);
+    press(&s, "Z");
+    CHECK(!s.has_memory && s.error == CALC_DIV_ZERO);
+    std_free(&s);
+    CHECK(std_init(&s, NULL));
+    press(&s, "10+");
+    Num operand = parse("1234.5");
+    calc_fail_allocation(1, true);
+    CHECK(std_paste(&s, &operand) == CALC_MEMORY);
+    calc_fail_allocation(0, false);
+    CHECK(s.pending == STD_OP_ADD && s.after_op);
+    CHECK_TEXT(s.display, "10");
+    CHECK(!std_paste(&s, &operand));
+    press(&s, "=");
+    CHECK_TEXT(s.display, "1244.5");
+    press(&s, "=");
+    CHECK_TEXT(s.display, "2479");
+    CHECK(!std_paste(&s, &operand));
+    press(&s, "=");
+    CHECK_TEXT(s.display, "1234.5");
+    num_free(&operand);
+    std_free(&s);
+    int left[] = {0, 77, 153, 230}, right[] = {73, 149, 226, 302};
+    PadRect r;
+    for (int i = 0; i < 29; i++) {
+        CHECK(pad_rect(PAD_STD, i, 302, 312, 96, &r));
+        if (i < 5)
+            CHECK(r.y == 0 && r.h == 34);
+        else {
+            int col = (i - 5) % 4;
+            CHECK(r.x == left[col] && r.x + r.w == right[col]);
+            CHECK(r.y == 34 + 47 * ((i - 5) / 4) && r.h == 43);
+        }
+    }
+}
+
 static void test_geometry(PadMode mode) {
     uint32_t seed = 37;
     int rows = pad_rows(mode);
@@ -2119,6 +2159,13 @@ static void test_geometry(PadMode mode) {
         int gap = (dpi + 24) / 48, min = (dpi * 5 + 11) / 12;
         int w = widest * (min + gap) - gap, h = rows * (min + gap) - gap;
         r = (PadRect){1, 2, 3, 4};
+        int memory = (34 * dpi + 48) / 96;
+        if (!memory) memory = 1;
+        if (mode == PAD_STD) {
+            gap = (dpi + 12) / 24;
+            w = 5 * min;
+            h = memory + 6 * min + 5 * gap;
+        }
         CHECK(!pad_rect(mode, 0, w - 1, h, dpi, &r));
         CHECK(r.x == 1 && r.y == 2 && r.w == 3 && r.h == 4);
         CHECK(!pad_rect(mode, 0, w, h - 1, dpi, &r));
@@ -2129,12 +2176,18 @@ static void test_geometry(PadMode mode) {
         if (!trial) w = h = INT32_MAX;
         int i = 0, bottom = -gap;
         for (int row = 0; row < rows; row++) {
-            int right = -gap, top = bottom + gap, height = 0;
+            bool strip = mode == PAD_STD && row == 0;
+            int spacing = strip ? 0 : gap;
+            int right = -spacing,
+                top = row == 0                      ? 0
+                      : mode == PAD_STD && row == 1 ? memory
+                                                    : bottom + gap,
+                height = 0;
             for (int col = 0; col < pad_columns(mode, row); col++, i++) {
                 CHECK(pad_rect(mode, i, w, h, dpi, &r));
                 if (!col) height = r.h;
-                CHECK(r.x == right + gap && r.y == top && r.h == height);
-                CHECK(r.w >= min && r.h >= min && r.x <= w - r.w && r.y <= h - r.h);
+                CHECK(r.x == right + spacing && r.y == top && r.h == height);
+                CHECK(r.w >= min && (strip ? r.h == memory : r.h >= min) && r.x <= w - r.w && r.y <= h - r.h);
                 right = r.x + r.w;
             }
             CHECK(right == w);
@@ -2663,6 +2716,7 @@ static void test_display_failures(void) {
 }
 
 int im_main(void) {
+    test_standard_surface();
     test_display_failures();
     test_display_threads();
     test_grouping();

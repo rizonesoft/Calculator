@@ -17,7 +17,8 @@
     "attended",
     "owner-decision",
     "third-party",
-    "operator"
+    "operator",
+    "sdk-backspace"
   ],
   "probes": {
     "windows-host": [
@@ -29,6 +30,17 @@
       "python3",
       "tools/windows_host.py",
       "desktop"
+    ],
+    "sdk-backspace": [
+      "git",
+      "-C",
+      "../SDK",
+      "grep",
+      "-qi",
+      "CalculatorBackspace",
+      "HEAD",
+      "--",
+      "icons/manifest.json"
     ]
   }
 }

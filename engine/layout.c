@@ -51,8 +51,33 @@ const PadKey *pad_key(PadMode mode, int index) {
 
 /* Split the span plus one trailing gap at exact integer boundaries. */
 static int edge(int span, int gap, int index, int count) { return (int)(((int64_t)span + gap) * index / count); }
+/* Standard has a separate memory strip. Round each shared edge, never a running width. */
+static int track(int span, int gap, int i, int count) {
+    return (int)((((int64_t)span + gap) * i + count / 2) / count);
+}
+
+static bool standard_rect(int index, int width, int height, int dpi, PadRect *out) {
+    int memory = (int)((34LL * dpi + 48) / 96);
+    int gap = (int)((4LL * dpi + 48) / 96);
+    int64_t min = (40LL * dpi + 95) / 96;
+    if (!memory) memory = 1;
+    if (width < 5 * min || width < 4 * min + 3LL * gap || height < memory + 6 * min + 5LL * gap) return false;
+    if (index < 5) {
+        int left = track(width, 0, index, 5);
+        *out = (PadRect){left, 0, track(width, 0, index + 1, 5) - left, memory};
+        return true;
+    }
+    int col = (index - 5) % 4, row = (index - 5) / 4, grid = height - memory;
+    int x = track(width, gap, col, 4), y = memory + track(grid, gap, row, 6);
+    int right = col == 3 ? width : track(width, gap, col + 1, 4) - gap;
+    int bottom = row == 5 ? height : memory + track(grid, gap, row + 1, 6) - gap;
+    *out = (PadRect){x, y, right - x, bottom - y};
+    return true;
+}
+
 bool pad_rect(PadMode mode, int index, int width, int height, int dpi, PadRect *out) {
     if (!out || !pad_key(mode, index) || dpi <= 0) return false;
+    if (mode == PAD_STD) return standard_rect(index, width, height, dpi, out);
     int gap = (int)(((int64_t)dpi * 2 + 48) / 96);
     int64_t minimum = ((int64_t)dpi * 40 + 95) / 96;
     int rows = pad_rows(mode);

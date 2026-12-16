@@ -359,12 +359,39 @@ static void refresh(Tx *t) {
     else format(t, &w->cur, w->display, sizeof w->display);
 }
 
+static int commit_key(Standard *s, Tx *t) {
+    if (!t->err) refresh(t);
+    if (t->err) {                              /* abandon the key: free what it built, change nothing */
+        for (int f = 0; f < 4; f++) {
+            if (t->replaced & (1u << f)) num_free(field(&t->n, f));
+        }
+        return t->err;
+    }
+    for (int f = 0; f < 4; f++) {
+        if (t->replaced & (1u << f)) num_free(field(s, f));
+    }
+    *s = t->n;
+    if (t->record && s->history) history_add(s->history, t->record_expression, t->record_result);
+    return t->shown_error;
+}
+
+int std_paste(Standard *s, const Num *operand) {
+    Tx t = {.n = *s};
+    if (!store(&t, F_CUR, num_copy(operand))) return commit_key(s, &t);
+    t.n.error = CALC_OK;
+    t.n.last_op = STD_OP_NONE;
+    t.n.entering = t.n.after_op = false;
+    t.n.operand_text[0] = 0;
+    show_pending(&t);
+    return commit_key(s, &t);
+}
+
 int std_key(Standard *s, StdKey key) {
     if ((int)key < STD_KEY_0 || (int)key > STD_KEY_MMINUS) return CALC_OK;     /* not a key */
     Tx t = {0};
     t.n = *s;
     bool run = true;
-    if (s->error) {
+    if (s->error && key != STD_KEY_MC) {
         if (key == STD_KEY_CE || key == STD_KEY_C || key == STD_KEY_BACKSPACE) key = STD_KEY_C;
         else if (key <= STD_KEY_POINT) run = clear_calculation(&t);    /* a digit starts afresh */
         else return CALC_OK;
@@ -393,19 +420,7 @@ int std_key(Standard *s, StdKey key) {
         default: key_digit(&t, (int)key - STD_KEY_0); break;
         }
     }
-    if (!t.err) refresh(&t);
-    if (t.err) {                              /* abandon the key: free what it built, change nothing */
-        for (int f = 0; f < 4; f++) {
-            if (t.replaced & (1u << f)) num_free(field(&t.n, f));
-        }
-        return t.err;
-    }
-    for (int f = 0; f < 4; f++) {
-        if (t.replaced & (1u << f)) num_free(field(s, f));
-    }
-    *s = t.n;
-    if (t.record && s->history) history_add(s->history, t.record_expression, t.record_result);
-    return t.shown_error;
+    return commit_key(s, &t);
 }
 
 bool std_init(Standard *s, History *history) {

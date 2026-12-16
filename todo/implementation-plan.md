@@ -19,13 +19,13 @@ Sections: 2 | Checklist items: 8
 
 Sections: 4 | Checklist items: 24
 
-| Status | Reference  | Deliverable                                       | Needs                         | Items |
-| ------ | ---------- | ------------------------------------------------- | ----------------------------- | ----- |
-| [ ]    | D01 T01 §3 | Standard window and pixel parity                  | windows-host, display-session | 9     |
-| [ ]    | D01 T01 §4 | History and memory pane pixel parity              | windows-host, display-session | 6     |
-| [ ]    | D01 T01 §5 | Scientific pixel parity, programmer and converter | windows-host, display-session | 6     |
-| [ ]    | D01 T01 §6 | Every item of the OS roadmap                      | none                          | 3     |
+| Status | Reference  | Deliverable                          | Needs                                        | Items |
+| ------ | ---------- | ------------------------------------ | -------------------------------------------- | ----- |
+| [ ]    | D01 T01 §3 | Standard window and pixel parity     | windows-host, display-session, sdk-backspace | 9     |
+| [ ]    | D01 T01 §4 | History and memory pane pixel parity | windows-host, display-session                | 6     |
+| [ ]    | D01 T01 §5 | Scientific, programmer and converter | windows-host, display-session                | 6     |
+| [ ]    | D01 T01 §6 | Every item of the OS roadmap         | none                                         | 3     |
 
 Progress: 2/6 verified sections, 1 ready to run now.
 
-Checklist: 8/32 items completed (includes Commit items).
+Checklist: 10/32 items completed (includes Commit items).
