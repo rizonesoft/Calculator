@@ -33,7 +33,7 @@ title: "TODO-01 -- Calculator Window"
 
 | Order | Section | Deliverable | Depends On | Status |
 | ----- | ------- | ----------- | ---------- | ------ |
-| 1 | §1 | Keypad layout and key map | -- | [ ] |
+| 1 | §1 | Keypad layout and key map | -- | [x] |
 | 2 | §2 | Display fitting | -- | [ ] |
 | 3 | §3 | Standard window and pixel parity | §1, §2 | [ ] |
 | 4 | §4 | History and memory pane pixel parity | §3 | [ ] |
@@ -66,9 +66,12 @@ Test each required digit, decimal, operator, both Enter sources, edit key and sh
 - [x] Describe the standard, scientific and programmer keypads in `engine/layout.c`. Done when: tests check the standard row order and labels, cover every StdKey and ProgKey in `engine/standard.h` and `engine/prog.h`, and exercise every scientific insertion and edit through `engine/expr.h` including the functions and constants in `docs/os-roadmap.md` lines 74 to 77. Cheaper substitute: positions written in the window.
 - [x] Map keyboard input to keys in `engine/keys.c`, numeric keypad included. Done when: the main keyboard, numpad and pressed keys each produce 46 from 12 + 34 Enter, all shortcuts round trip uniquely per mode, unknown codes have no effect and the editing and programmer mappings match `docs/os-roadmap.md` lines 45 and 104. Cheaper substitute: digits only.
 - [x] Compute key rectangles in `engine/layout.c` for any size and DPI. Done when: for each mode 1,000 random sizes plus boundary cases verify full coverage with no overlap and only the scaled 2 px gaps, minimum 40 px keys at 96 DPI per `docs/os-roadmap.md` line 119, and clean refusal without output changes for invalid indices, modes, nonpositive DPI or insufficient space followed by a successful resize. Cheaper substitute: one fixed size.
-- [ ] Commit: `engine: keypad layout`
+- [x] Commit: `engine: keypad layout`
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-16 | §1 | 56e4c43a44f0ada89284306fd3946872b81b41d6
+> **Review:** `docs/reviews/d01-t01-s1.json`
 
 ## 2. Display fitting
 
