@@ -241,14 +241,17 @@ The work moved here from the Impossible OS roadmap. Each of its items is built, 
 
 ## 7. Backspace key
 
-> **Started:** 2026-12-16T22:46Z
+> **Started:** 2026-12-16T22:49Z
 
-Adopt CalculatorBackspace U+E94F from the SDK manifest. Approval 1797456561920200-c5ab91 replaces B with B1 Rounded, Regular only, for SDK request 1797448269313111-8dd579. Compare the 16 and 20 px sources against `approved-B1/` in the backspace previews before adoption.
+**Corrected 2026-12-17:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-16T22:46Z; its review chain is kept as `docs/reviews/01-calculator/D01-T01-s7-chain1.md`.
+
+Adopt CalculatorBackspace U+E94F from the SDK manifest. Approval 1797456561920200-c5ab91 replaces B with B1 Rounded, Regular only, for SDK request 1797448269313111-8dd579. Read the original B1 approval with `git -C ../SDK show 9c223b540154d2752e87ba259b83eb724a3fa3cd:icons/source/approved/CalculatorBackspace.svg` and its `CalculatorBackspace.20.svg` companion. Require SHA-256 `eb3dd23fcc293ce8564092e1de11aa7bcc072a6c183f0fc594d6796671ce4a5d` (16) and `630f124e9a94422d5c9a5c41c3d1bf3fe778b00861aba60705545fe94bfada02` (20) for the pinned approval sources. Reject either missing or changed size.
 
 **Phase:** 2
 **Needs:** sdk-backspace
-**Threat model:** Native Windows Standard key and offline preview, pinned SDK artwork, WSL build and Windows interaction tests. Treat pointer and keyboard streams, cancelled holds, scale and theme changes, absent or altered references, SDK revisions and interrupted capture writes as fallible. Use isolated captures and compare before replacing approved assets. No persistent state or private glyph library.
+**Threat model:** Native Windows Standard key and offline preview, pinned SDK artwork, WSL build and Windows interaction tests. Treat pointer and keyboard streams, cancelled holds, scale and theme changes, absent or altered references, SDK revisions and interrupted capture writes as fallible. A locked file, interruption, concurrent edit or full disk must never publish a mixed baseline. Preserve the original preview and twelve frames in Git at `1f3b4c92eb3cf9d99a49eb445a178b9e577ff2cc`. Capture all twelve in fresh scratch, verify dimensions, state identities, SDK glyphs, pixel equality outside the respective key and unchanged destination hashes before publication. Publish through one Git commit after readback. Refuse incomplete sets and dirty destinations. On failure recover only this run's writes from the recorded baseline if still unchanged, retain scratch evidence, protect concurrent work and retry in fresh scratch. No persistent state or private glyph library.
 **Corrected 2026-12-17:** SDK source files under `icons/source/approved/` must match B1 exactly. Generated regular artwork can convert quadratic curves to equivalent cubics. Compare rendered geometry, both sizes and Regular style. Exercise the production key in isolation with SDK drawing at 96, 120, 144, 192 and 288 DPI on native canvases, retaining both themes for inspection. Reject an absent, misaligned, wrong-sized or substituted symbol and changes outside the preview key. Test one action on release, repeated deletion on hold, exit and cancellation without extra deletion.
+**Corrected 2026-12-17:** Test native rest, hover, focus and press in both themes and system contrast at each scale. Verify centered, unclipped artwork, contrast, focus outline and pressed offset against the SDK glyph and approved key treatment. For mouse and touch on native and preview, assert no deletion before 450 ms, one deletion at each of the first two repeat ticks 75 ms apart, no extra deletion on release or cancellation and no later deletion from stale ticks. Exercise short release, drag out, capture loss, competing contact, focus loss and keyboard input. Keep the existing accessible name.
 **Surface:** yes
 **Fidelity:** `design/SPEC.md` Standard, `design/frames/standard-compact-dark.png` and its light companion with the approved B1 revision.
 **Job:** delete one digit or hold to repeat.
@@ -261,11 +264,12 @@ Adopt CalculatorBackspace U+E94F from the SDK manifest. Approval 179745656192020
 2. Update the preview and native key. Done when: both use the same approved artwork and the interaction tests pass.
 
 - [ ] Replace the Iodine outline in `design/calculator.html` and its instructions in `design/SPEC.md` per the B1 approval. Done when: all twelve frames are refreshed from the approved preview with no unrelated changes. Cheaper substitute: native output used as a reference.
+- [ ] Implement Backspace pointer and touch repeat in `design/calculator.html` per the interaction contract above. Done when: browser tests in both modes and themes verify intermediate values, cancellation, no trailing click and keyboard activation. Cheaper substitute: click only.
 - [ ] Extend `design/check_symbols.py` per the SDK manifest. Done when: the original five checks still pass and a changed Backspace path, size or style fails. Cheaper substitute: checking the symbol name.
 - [ ] Draw the pinned symbol in `src/paint.c` per `design/SPEC.md`. Done when: native light and dark key captures match the SDK glyph, the Backspace name remains available and `tests/standard_tests.c` proves release, repeat and cancellation. Cheaper substitute: a text label or private outline.
 - [ ] Commit: `calculator: use the approved Backspace symbol`
 
-**Test checkpoint:** `python3 design/check_symbols.py` and `python3 ../SDK/tools/app_build.py .` pass. Record the native key captures at authored size and scaled sizes. A missing or substituted glyph fails independently of full-window parity in §3.
+**Test checkpoint:** `python3 design/check_symbols.py` and `python3 ../SDK/tools/app_build.py .` pass. Prove failed writes and interruption cannot publish partial references and that a clean retry succeeds. Run the browser interaction cases and native repeat timeline above. Record the native key captures at authored size and scaled sizes in all specified states. A missing or substituted glyph fails independently of full-window parity in §3.
 
 ## 8. Display typography
 
