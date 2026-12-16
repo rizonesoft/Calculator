@@ -53,6 +53,10 @@ The three layouts as data: which key sits where, its label, its engine event and
 
 **Corrected 2026-12-16:** The original checklist left spacing, minimum size and key coverage implicit. Follow the explicit seven standard rows in `docs/os-roadmap.md` lines 19 to 25 and 119 over its conflicting 5 by 4 summary. Use the current exact engine APIs for all modes. Mode selectors, angle, base, width and bit controls belong to the windows in §3 and §5.
 
+**Corrected 2026-12-16:** After plan review, use an independent row-by-row fixture for labels, actions and resulting state. Scientific keeps the numeric pad with the two function columns in roadmap order over five rows and the additional bottom keys. Scientific keys insert complete tokens or refuse without mutation, with recovery by backspace or clear. Programmer exposes LSR (the default for `>`) and ASR separately. Test 8-bit 80 hex shifted by one gives 40 and C0 respectively. Disable digits outside the base for both input paths even during errors. These layout and shortcut defaults can be changed in the tables and fixtures.
+
+Test each required digit, decimal, operator, both Enter sources, edit key and shifted symbol independently. Reject unrelated modifiers. Scale the 40 px minimum upward and round the 2 px gap to nearest (ties up) with wide arithmetic. Test just below and at minimum, negative and maximum signed dimensions and extreme DPI. Publish the API through `engine/engine.h`, register both sources in `CMakeLists.txt` and invoke tests in `tests/engine_tests.c`. Verify a compiling action swap fails assertions.
+
 **Build order:**
 
 1. Write `engine/layout.c`. Done when: every engine event is reachable from a key in some layout.
