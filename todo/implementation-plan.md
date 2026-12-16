@@ -17,15 +17,19 @@ Sections: 2 | Checklist items: 8
 
 ### Phase 2: Window
 
-Sections: 4 | Checklist items: 26
+Sections: 8 | Checklist items: 37
 
-| Status | Reference  | Deliverable                            | Needs                                        | Items |
-| ------ | ---------- | -------------------------------------- | -------------------------------------------- | ----- |
-| [ ]    | D01 T01 §3 | Standard window with Windows 11 chrome | windows-host, display-session, sdk-backspace | 11    |
-| [ ]    | D01 T01 §4 | History and memory pane pixel parity   | windows-host, display-session                | 6     |
-| [ ]    | D01 T01 §5 | Scientific, programmer and converter   | windows-host, display-session                | 6     |
-| [ ]    | D01 T01 §6 | Every item of the OS roadmap           | none                                         | 3     |
+| Status | Reference   | Deliverable        | Needs                                                            | Items |
+| ------ | ----------- | ------------------ | ---------------------------------------------------------------- | ----- |
+| [ ]    | D01 T01 §7  | Backspace key      | sdk-backspace                                                    | 4     |
+| [ ]    | D01 T01 §8  | Display typography | text                                                             | 3     |
+| [ ]    | D01 T01 §9  | Screen reader      | uia                                                              | 3     |
+| [ ]    | D01 T01 §10 | Windows 11 caption | caption                                                          | 3     |
+| [ ]    | D01 T01 §3  | Standard parity    | windows-host, display-session, sdk-backspace, text, uia, caption | 9     |
+| [ ]    | D01 T01 §4  | History and memory | windows-host, display-session                                    | 6     |
+| [ ]    | D01 T01 §5  | Other modes        | windows-host, display-session                                    | 6     |
+| [ ]    | D01 T01 §6  | OS roadmap         | none                                                             | 3     |
 
-Progress: 2/6 verified sections, 1 ready to run now.
+Progress: 2/10 verified sections, 4 ready to run now.
 
-Checklist: 10/34 items completed (includes Commit items).
+Checklist: 10/45 items completed (includes Commit items).

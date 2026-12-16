@@ -18,7 +18,10 @@
     "owner-decision",
     "third-party",
     "operator",
-    "sdk-backspace"
+    "sdk-backspace",
+    "text",
+    "uia",
+    "caption"
   ],
   "probes": {
     "windows-host": [
@@ -36,11 +39,44 @@
       "-C",
       "../SDK",
       "grep",
-      "-qi",
-      "CalculatorBackspace",
+      "-qE",
+      "\"name\"[[:space:]]*:[[:space:]]*\"CalculatorBackspace\"",
       "HEAD",
       "--",
       "icons/manifest.json"
+    ],
+    "text": [
+      "git",
+      "-C",
+      "../SDK",
+      "grep",
+      "-qE",
+      "^> [*][*]Verified:[*][*] [0-9]{4}-[0-9]{2}-[0-9]{2} [|] §10 [|] [0-9a-f]{40}$",
+      "HEAD",
+      "--",
+      "todo/01-interface/TODO-02-text.md"
+    ],
+    "uia": [
+      "git",
+      "-C",
+      "../SDK",
+      "grep",
+      "-qE",
+      "^> [*][*]Verified:[*][*] [0-9]{4}-[0-9]{2}-[0-9]{2} [|] §8 [|] [0-9a-f]{40}$",
+      "HEAD",
+      "--",
+      "todo/07-windows/TODO-01-windows-services.md"
+    ],
+    "caption": [
+      "git",
+      "-C",
+      "../SDK",
+      "grep",
+      "-qE",
+      "^> [*][*]Verified:[*][*] [0-9]{4}-[0-9]{2}-[0-9]{2} [|] §27 [|] [0-9a-f]{40}$",
+      "HEAD",
+      "--",
+      "todo/05-controls/TODO-01-controls.md"
     ]
   }
 }

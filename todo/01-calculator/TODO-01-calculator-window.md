@@ -17,6 +17,7 @@ title: "TODO-01 -- Calculator Window"
 - `engine/engine.h`: what the window drives.
 - [Approved Calculator design](../../design/SPEC.md), interactive preview and native pixel targets.
 - Impossible SDK `docs/specs/2026-11-23-interface-and-apps-design.md`.
+- For §§7 to 10 use the delivered SDK revision or a successor containing all prior adoptions. Verify green `build.yml` and a passing `python3 ../SDK/tools/app_build.py .` before committing a changed `sdk.json` separately. Verify the component independently. Full-window acceptance remains in §3.
 
 
 ## Outcome
@@ -35,10 +36,14 @@ title: "TODO-01 -- Calculator Window"
 | ----- | ------- | ----------- | ---------- | ------ |
 | 1 | §1 | Keypad layout and key map | -- | [x] |
 | 2 | §2 | Display fitting | -- | [x] |
-| 3 | §3 | Standard window with Windows 11 chrome | §1, §2 | [ ] |
-| 4 | §4 | History and memory pane pixel parity | §3 | [ ] |
-| 5 | §5 | Scientific, programmer and converter | §3, §4 | [ ] |
-| 6 | §6 | Every item of the OS roadmap | §5 | [ ] |
+| 3 | §7 | Backspace key | §1, §2 | [ ] |
+| 4 | §8 | Display typography | §1, §2 | [ ] |
+| 5 | §9 | Screen reader | §1, §2 | [ ] |
+| 6 | §10 | Windows 11 caption | §1, §2 | [ ] |
+| 7 | §3 | Standard parity | §1, §2, §7, §8, §9, §10 | [ ] |
+| 8 | §4 | History and memory | §3 | [ ] |
+| 9 | §5 | Other modes | §3, §4 | [ ] |
+| 10 | §6 | OS roadmap | §5 | [ ] |
 
 ## 1. Keypad layout and key map
 
@@ -112,7 +117,7 @@ Accept optional sign, decimal digits with optional single decimal mark and at le
 > **Verified:** 2026-12-16 | §2 | b2bceda2962d7516619dc99697514d0be4a6debc
 > **Review:** `docs/reviews/d01-t01-s2.json`
 
-## 3. Standard window with Windows 11 chrome
+## 3. Standard parity
 
 > **Started:** 2026-12-16T19:21Z
 
@@ -121,21 +126,22 @@ Accept optional sign, decimal digits with optional single decimal mark and at le
 Build the approved Standard design through native Impossible UI. This section revises the earlier keypad spacing and memory geometry at their source. Keep engine behaviour and shortcut coverage.
 
 **Phase:** 2
-**Needs:** windows-host, display-session, sdk-backspace
-**Parked 2026-12-16:** Impossible SDK owns the approved rounded CalculatorBackspace symbol (1797448269313111-8dd579), Windows accessibility bridge (1797449013595087-eab635) and shared text metrics (1797449118786867-58710d). On symbol delivery verify green SDK CI before pinning. Complete native focus loss, accessibility, typography, rounded corners and fixture evidence, then rerun both compact captures on a Windows desktop at 96 DPI. This host returned 480 × 717 at 144 DPI. Offscreen diagnostics still differ. No pixel acceptance or completion review yet.
+**Needs:** windows-host, display-session, sdk-backspace, text, uia, caption
+**Requested-by:** impossible/main 1797459548938768-2fab98
+**Parked 2026-12-17:** Integrate the four independently verified deliveries from §§7 to 10. Impossible SDK owns the approved B1 rounded CalculatorBackspace symbol (1797448269313111-8dd579), Windows accessibility bridge (1797449013595087-eab635), shared text metrics (1797449118786867-58710d) and Windows 11 title bar (1797457631408880-1b8d99). Complete native focus loss, accessibility, typography, rounded corners and fixture evidence, then rerun both compact captures on a Windows desktop at 96 DPI. This host returned 480 × 717 at 144 DPI. Offscreen diagnostics still differ. No pixel acceptance or completion review yet.
 **Surface:** yes
 **Threat model:** Native Windows C through the pinned SDK, portable exact engine, Python 3 under WSL for tests and pixel checks. Each window owns its state on its event thread. Other applications may change or lock the clipboard. Validate untrusted text, pointer and key events, cancellation, scale, theme, sizes and capture inputs. Handle allocation and clipboard failure without losing calculations. Use isolated per-run capture and diff directories, reject links and nonregular inputs, bound PNG dimensions, never overwrite reference files or existing artifacts. A full disk, lock, interruption or failed evidence write invalidates the run. Use exclusive fresh destinations, a completion manifest published last, no reuse of incomplete output and a new directory on retry. Test interrupted and refused writes. No persistent settings in this section.
 
 **Corrected 2026-12-16:** The original tier 1 item covered the window alone. Clipboard text requires tier 2 per the pinned SDK's `include/impossible/clipboard.h` and `abi/tiers.json`. Use the measured tier, leaving engine tests at tier 0. Verify pointer and keyboard results through native readback, including the four reference operations, no-fit scrolling and full-value copy, malformed paste and retry, theme and focus retention, disabled memory, cancellation, repeat, clear and error recovery. Use a test clipboard for automated interaction so live clipboard contents stay untouched. History and mode destinations are owned by §4 and §5. Retain exact pixel acceptance and record discrepancies until resolved.
 
-**Corrected 2026-12-16:** Run production Standard handlers in a native test executable and launch Calculator with an explicit test-only fixture for actual capture. Fail on missing launch, skipped cases, disconnected input or stale evidence. Bind each fresh run to the committed candidate, binary digest, unique run ID, mode, theme, scale and actual PNG digests. Read both compact surfaces back at 96 DPI. Never accept supplied references as captures. Use the SDK symbol request below as a separate approved reference migration, regenerating the twelve frames only from the reviewed preview, extending the symbol checker and keeping native proof separate.
+**Corrected 2026-12-16:** Run production Standard handlers in a native test executable and launch Calculator with an explicit test-only fixture for actual capture. Fail on missing launch, skipped cases, disconnected input or stale evidence. Bind each fresh run to the committed candidate, binary digest, unique run ID, mode, theme, scale and actual PNG digests. Read both compact surfaces back at 96 DPI. Never accept supplied references as captures. Check the §7 reference migration against the reviewed preview and keep native proof separate.
 
 - Prove atomic paste in `engine/standard.c` for signed, exponent and grouped exact operands, including 10 + 1,234.5 = 1,244.5. Paste replaces the active operand, keeps pending binary work, clears repeat history, accepts representable values beyond typed entry length, and refuses overflow or allocation failure without mutation. Test repeated equals, retry, fresh entry, memory and history.
 - Exercise the real clipboard adapter against isolated transport doubles for busy, absent, empty, changed, malformed, oversized and failed writes and subsequent retry. Test transient initialization, operation, paste and formatting allocation failures for named errors, intact calculation, cleanup and retry.
 - Drive each Standard action through available pointer, touch, keyboard, numpad, modifier and focused activation paths. Check native displayed text, unary operations, CE versus C, repeated equals, MS of zero, MR, M+, M-, MC, memory indication and disabled shortcuts. Commit pointer actions on matching release only. Only Backspace repeats after a hold. Exit, focus loss, capture cancellation or competing contact cancels repeat and release. Verify no duplicate action.
 - Verify native move, resize, minimize, maximize, close and keyboard traversal, accessible control names, roles, values, enabled state and focus. At each specified DPI and across scale changes check all key edges, hit ownership, gutters, minimum size, error recovery, hover, press, theme and system contrast. Measure the full result at each size with the same native face and metrics as drawing. Test exact fit, one pixel below, grouped long results, rounded fractions, retained operand scale, end-visible expression, both scroll ends and complete copy.
 
-**Corrected 2026-12-16:** Ctrl+C and Ctrl+V precede keypad dispatch and issue one request per press. Copy is suppressed on calculation errors. Announce success or failure briefly, then restore the expression. MC and Ctrl+L clear stored memory during errors without clearing the error. Tab focus enables Space and either Enter to invoke the focused control once. Otherwise Enter evaluates. Until §4 and §5, History and mode switching are unavailable with an accessible reason and no state change. Exercise these through the production window dispatch. Exercise an ordinary launch separately from the explicit capture fixture. Reject stale candidate and binary identities, mixed run IDs, swapped themes, reference substitution, wrong hashes and incomplete manifests. No approved SDK revision for CalculatorBackspace exists yet. Finish independent work and keep final parity pending the reviewed SDK revision and approved reference migration.
+**Corrected 2026-12-16:** Ctrl+C and Ctrl+V precede keypad dispatch and issue one request per press. Copy is suppressed on calculation errors. Announce success or failure briefly, then restore the expression. MC and Ctrl+L clear stored memory during errors without clearing the error. Tab focus enables Space and either Enter to invoke the focused control once. Otherwise Enter evaluates. Until §4 and §5, History and mode switching are unavailable with an accessible reason and no state change. Exercise these through the production window dispatch. Exercise an ordinary launch separately from the explicit capture fixture. Reject stale candidate and binary identities, mixed run IDs, swapped themes, reference substitution, wrong hashes and incomplete manifests. Verify the §7 reference migration and all four SDK integrations together before final parity.
 
 **Requested-by:** impossible/main 1797448269344226-7a1081
 **Fidelity:** `design/SPEC.md` Standard and Pixel acceptance, `design/frames/standard-compact-dark.png` and companion frames.
@@ -148,9 +154,8 @@ Build the approved Standard design through native Impossible UI. This section re
 1. Register the window and native tests in `CMakeLists.txt`, declare the measured tier, revise keypad geometry and wire `src/main.c` and `src/standard.c`. Done when: an ordinary empty-state launch accepts a real event and a recorded click script gives the engine's results on screen.
 2. Wire the keyboard and clipboard. Done when: the keyboard walk passes.
 
-3. Integrate the delivered SDK title bar. Done when: the client, caption and assembled window pass the Windows 11 window contract in `design/SPEC.md`.
+3. Verify the assembled Standard window after §§7 to 10. Done when: the client, caption and assembled window pass the Windows 11 window contract in `design/SPEC.md`.
 
-- [ ] Adopt the verified SDK D05 T01 §27 delivery in `sdk.json` and the window host per `design/SPEC.md`. Done when: one SDK caption owns every window, the approved app controls retain their design and the theme actions clear drag and system buttons at every tested DPI. Cheaper substitute: a preview title drawn inside the client.
 - [ ] Test the Windows 11 window contract in `tools/check_frames.py` per `design/SPEC.md`. Done when: independently referenced client, chrome and assembled captures pass, the old fixed 320 × 478 client assumption is retired, a shifted seam or duplicate caption fails and native resize, focus, caption commands and DPI changes work. Cheaper substitute: checking content only.
 - [ ] Draw the keypad and display in `src/standard.c` for light, dark and contrast at 100 to 300 percent. Done when: reference frames match. Cheaper substitute: one theme.
 - [ ] Press, hold, cancel and repeat keys by pointer and keyboard. Done when: leaving a pressed key cancels it. Cheaper substitute: acting on press.
@@ -159,12 +164,11 @@ Build the approved Standard design through native Impossible UI. This section re
 - [x] Update `engine/layout.c` and its independent fixtures per `design/SPEC.md` Standard. Done when: the 34 px memory band and 4 px grid gaps replace the old sizing, and scaled edges and hit tests agree. Cheaper substitute: stretching uniform rows.
 - [ ] Wire theme switching and result copy feedback in `src/standard.c` per `design/SPEC.md`. Done when: both themes retain input, disabled memory and keyboard focus work, and copy failure preserves the value. Cheaper substitute: static chrome.
 - [ ] Implement `tools/check_frames.py` per `design/SPEC.md` Pixel acceptance. Done when: both native Standard compact frames match exactly and a single changed pixel, missing image or wrong size fails with diagnostic evidence. Cheaper substitute: visual inspection.
-- [ ] Use the pinned SDK CalculatorBackspace symbol through Impossible UI in `src/standard.c` per impossible/main request `1797448269313111-8dd579` to impossible/apps (U+E94F). Continue other work with Iodine confined to the preview until the approved symbol ships. Done when: `sdk.json` pins the symbol, the native key draws it, the Iodine path is removed from `design/calculator.html` and `design/SPEC.md`, and refreshed frames and artwork checks match the approved SDK shape even if it differs. Cheaper substitute: a shipped stand-in.
 - [ ] Commit: `calculator: the standard window`
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted. Run `python3 tools/check_frames.py --suite standard --actual build/native-frames` with fresh native launch and interaction checks on the candidate captures and require zero mismatches per `design/SPEC.md`.
 
-## 4. History and memory pane pixel parity
+## 4. History and memory
 
 History beside or below the keypad, memory values, reuse of an entry, clear, and both kept between runs.
 
@@ -190,7 +194,7 @@ History beside or below the keypad, memory values, reuse of an entry, clear, and
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted. Run `python3 tools/check_frames.py --suite pane --actual build/native-frames` on the candidate captures and require zero mismatches per `design/SPEC.md`.
 
-## 5. Scientific, programmer and converter
+## 5. Other modes
 
 The other modes on the same shell, changed from a mode list, each remembering its own state.
 
@@ -216,7 +220,7 @@ The other modes on the same shell, changed from a mode list, each remembering it
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted. Run `python3 tools/check_frames.py --suite scientific --actual build/native-frames` on the candidate captures and require zero mismatches per `design/SPEC.md`.
 
-## 6. Every item of the OS roadmap
+## 6. OS roadmap
 
 The work moved here from the Impossible OS roadmap. Each of its items is built, or left out for a stated reason, so that nothing was lost in the move.
 
@@ -234,6 +238,99 @@ The work moved here from the Impossible OS roadmap. Each of its items is built, 
 - [ ] Commit: `calculator: every item of the OS roadmap is answered`
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
+
+## 7. Backspace key
+
+Adopt CalculatorBackspace U+E94F from the SDK manifest. Approval 1797456561920200-c5ab91 replaces B with B1 Rounded, Regular only, for SDK request 1797448269313111-8dd579. Compare the 16 and 20 px sources against `approved-B1/` in the backspace previews before adoption.
+
+**Phase:** 2
+**Needs:** sdk-backspace
+**Surface:** yes
+**Fidelity:** `design/SPEC.md` Standard, `design/frames/standard-compact-dark.png` and its light companion with the approved B1 revision.
+**Job:** delete one digit or hold to repeat.
+**Treatment:** SDK Regular 20 px symbol in the existing function key.
+**Chrome:** existing Calculator key, independent of the title bar.
+
+**Build order:**
+
+1. Verify SDK artwork and pin a green build separately if needed. Done when: the symbol resolves from the pin and the app builds.
+2. Update the preview and native key. Done when: both use the same approved artwork and the interaction tests pass.
+
+- [ ] Replace the Iodine outline in `design/calculator.html` and its instructions in `design/SPEC.md` per the B1 approval. Done when: all twelve frames are refreshed from the approved preview with no unrelated changes. Cheaper substitute: native output used as a reference.
+- [ ] Extend `design/check_symbols.py` per the SDK manifest. Done when: the original five checks still pass and a changed Backspace path, size or style fails. Cheaper substitute: checking the symbol name.
+- [ ] Draw the pinned symbol in `src/paint.c` per `design/SPEC.md`. Done when: native light and dark key captures match the SDK glyph, the Backspace name remains available and `tests/standard_tests.c` proves release, repeat and cancellation. Cheaper substitute: a text label or private outline.
+- [ ] Commit: `calculator: use the approved Backspace symbol`
+
+**Test checkpoint:** `python3 design/check_symbols.py` and `python3 ../SDK/tools/app_build.py .` pass. Record the native key captures at authored size and scaled sizes. A missing or substituted glyph fails independently of full-window parity in §3.
+
+## 8. Display typography
+
+Adopt SDK D01 T02 §10 for request 1797449118786867-58710d.
+
+**Phase:** 2
+**Needs:** text
+**Surface:** yes
+**Fidelity:** `design/SPEC.md` Standard and Finish, `design/frames/standard-compact-light.png` and dark companion.
+**Job:** read and copy the full result at any supported scale.
+**Treatment:** approved Lato weights, tabular digits and Liberation Sans Bold equals.
+**Chrome:** existing display and keys.
+
+**Build order:**
+
+1. Verify and pin a green SDK revision separately if needed. Done when: the app builds with the shared text features.
+2. Measure and draw with identical settings. Done when: display bounds agree with native glyph positions.
+
+- [ ] Use shared tracking, tabular digits and face metrics in `src/paint.c` per `design/SPEC.md`. Done when: the result has -1 px tracking at 96 DPI and equal digit advances without manual glyph shifts. Cheaper substitute: editing layout positions.
+- [ ] Exercise native measurement in `tests/standard_tests.c` per §2. Done when: exact fit, one pixel under, scrolling, complete copy, trailing zeros and long expressions work at 100 to 300 percent in both themes. Cheaper substitute: testing only a short result.
+- [ ] Commit: `calculator: use SDK display metrics`
+
+**Test checkpoint:** `python3 ../SDK/tools/app_build.py .` passes. Record native text captures and measured advances. Removing tracking or using the wrong weight must fail.
+
+## 9. Screen reader
+
+Adopt SDK D07 T01 §8 for request 1797449013595087-eab635.
+
+**Phase:** 2
+**Needs:** uia
+**Surface:** yes
+**Fidelity:** `design/SPEC.md` Standard and Finish, `design/frames/standard-compact-dark.png`.
+**Job:** navigate and calculate with a screen reader.
+**Treatment:** expose the live controls and result without changing the approved visuals.
+**Chrome:** the app subtree of the current SDK host.
+
+**Build order:**
+
+1. Verify and pin a green SDK revision separately if needed. Done when: the Windows bridge is available in the build.
+2. Bind the controls and inspect them through a Windows client. Done when: an external client can read and operate Standard.
+
+- [ ] Expose the real Standard controls in `src/standard.c` through SDK UI Automation per D07 T01 §8. Done when: names, roles, values, focus, bounds, disabled reasons and actions follow live state, including Backspace and unavailable destinations. Cheaper substitute: a static tree.
+- [ ] Test a Windows client in `tests/test_accessibility.py` per D07 T01 §8. Done when: keyboard and provider activation agree, errors and copy notices announce once, theme changes preserve focus and closed windows have no live elements. Cheaper substitute: inspecting internal peers alone.
+- [ ] Commit: `calculator: expose Standard through Windows UI Automation`
+
+**Test checkpoint:** `python3 ../SDK/tools/app_build.py .` passes with the external client test executed. Disconnecting a peer or duplicating an announcement fails.
+
+## 10. Windows 11 caption
+
+Adopt SDK D05 T01 §27 for request 1797457631408880-1b8d99.
+
+**Phase:** 2
+**Needs:** caption
+**Surface:** yes
+**Fidelity:** `design/SPEC.md` Windows 11 window contract, SDK `reference/cases/title_bar.json` and app actions in `design/frames/standard-compact-dark.png`.
+**Job:** move and manage the window while retaining theme and memory actions.
+**Treatment:** one SDK Windows 11 caption with approved app content.
+**Chrome:** SDK host, caption buttons, corners and backdrop.
+
+**Build order:**
+
+1. Verify and pin a green SDK revision separately if needed. Done when: the title bar and reference cases are available.
+2. Move header responsibilities into SDK slots. Done when: caption commands and app hit areas are distinct.
+
+- [ ] Adopt the SDK window host in `src/standard.c` and remove preview chrome from `src/paint.c` per `design/SPEC.md`. Done when: every window has one SDK caption, content starts below it and memory and theme actions clear drag and system buttons. Cheaper substitute: painting the preview title inside the client.
+- [ ] Verify native caption behaviour in `tests/test_window.py` per the pinned SDK title bar cases. Done when: active and inactive frames, maximize, restore, minimize, close, dragging, system menu, resizing, theme and DPI changes match the SDK, and overlap or duplicate captions fail. Cheaper substitute: checking a static title.
+- [ ] Commit: `calculator: host the Windows 11 caption`
+
+**Test checkpoint:** `python3 ../SDK/tools/app_build.py .` passes with the window tests executed. Compare native caption captures to the pinned SDK cases at their declared scales and preserve evidence for §3.
 
 ## Verification
 
