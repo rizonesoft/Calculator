@@ -119,6 +119,7 @@ Build the approved Standard design through native Impossible UI. This section re
 **Phase:** 2
 **Needs:** windows-host, display-session
 **Surface:** yes
+**Requested-by:** impossible/main 1797448269344226-7a1081
 **Fidelity:** `design/SPEC.md` Standard and Pixel acceptance, `design/frames/standard-compact-dark.png` and companion frames.
 **Job:** calculate by keys or pointer without a surprise.
 **Treatment:** Native Impossible UI with the approved Calculator geometry, palette and typography.
@@ -136,6 +137,7 @@ Build the approved Standard design through native Impossible UI. This section re
 - [ ] Update `engine/layout.c` and its independent fixtures per `design/SPEC.md` Standard. Done when: the 34 px memory band and 4 px grid gaps replace the old sizing, and scaled edges and hit tests agree. Cheaper substitute: stretching uniform rows.
 - [ ] Wire theme switching and result copy feedback in `src/standard.c` per `design/SPEC.md`. Done when: both themes retain input, disabled memory and keyboard focus work, and copy failure preserves the value. Cheaper substitute: static chrome.
 - [ ] Implement `tools/check_frames.py` per `design/SPEC.md` Pixel acceptance. Done when: both native Standard compact frames match exactly and a single changed pixel, missing image or wrong size fails with diagnostic evidence. Cheaper substitute: visual inspection.
+- [ ] Use the pinned SDK CalculatorBackspace symbol through Impossible UI in `src/standard.c` per impossible/main request `1797448269313111-8dd579` to impossible/apps (U+E94F). Continue other work with Iodine confined to the preview until the approved symbol ships. Done when: `sdk.json` pins the symbol, the native key draws it, the Iodine path is removed from `design/calculator.html` and `design/SPEC.md`, and refreshed frames and artwork checks match the approved SDK shape even if it differs. Cheaper substitute: a shipped stand-in.
 - [ ] Commit: `calculator: the standard window`
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted. Run `python3 tools/check_frames.py --suite standard --actual build/native-frames` on the candidate captures and require zero mismatches per `design/SPEC.md`.
