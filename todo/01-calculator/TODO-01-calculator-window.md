@@ -35,7 +35,7 @@ title: "TODO-01 -- Calculator Window"
 | ----- | ------- | ----------- | ---------- | ------ |
 | 1 | §1 | Keypad layout and key map | -- | [x] |
 | 2 | §2 | Display fitting | -- | [x] |
-| 3 | §3 | Standard window and pixel parity | §1, §2 | [ ] |
+| 3 | §3 | Standard window with Windows 11 chrome | §1, §2 | [ ] |
 | 4 | §4 | History and memory pane pixel parity | §3 | [ ] |
 | 5 | §5 | Scientific, programmer and converter | §3, §4 | [ ] |
 | 6 | §6 | Every item of the OS roadmap | §5 | [ ] |
@@ -112,7 +112,7 @@ Accept optional sign, decimal digits with optional single decimal mark and at le
 > **Verified:** 2026-12-16 | §2 | b2bceda2962d7516619dc99697514d0be4a6debc
 > **Review:** `docs/reviews/d01-t01-s2.json`
 
-## 3. Standard window and pixel parity
+## 3. Standard window with Windows 11 chrome
 
 > **Started:** 2026-12-16T19:21Z
 
@@ -141,13 +141,17 @@ Build the approved Standard design through native Impossible UI. This section re
 **Fidelity:** `design/SPEC.md` Standard and Pixel acceptance, `design/frames/standard-compact-dark.png` and companion frames.
 **Job:** calculate by keys or pointer without a surprise.
 **Treatment:** Native Impossible UI with the approved Calculator geometry, palette and typography.
-**Chrome:** title bar, mode list and history pane.
+**Chrome:** SDK Windows 11 window per `design/SPEC.md` Windows 11 window contract. Retain approved app controls.
 
 **Build order:**
 
 1. Register the window and native tests in `CMakeLists.txt`, declare the measured tier, revise keypad geometry and wire `src/main.c` and `src/standard.c`. Done when: an ordinary empty-state launch accepts a real event and a recorded click script gives the engine's results on screen.
 2. Wire the keyboard and clipboard. Done when: the keyboard walk passes.
 
+3. Integrate the delivered SDK title bar. Done when: the client, caption and assembled window pass the Windows 11 window contract in `design/SPEC.md`.
+
+- [ ] Adopt the verified SDK D05 T01 §27 delivery in `sdk.json` and the window host per `design/SPEC.md`. Done when: one SDK caption owns every window, the approved app controls retain their design and the theme actions clear drag and system buttons at every tested DPI. Cheaper substitute: a preview title drawn inside the client.
+- [ ] Test the Windows 11 window contract in `tools/check_frames.py` per `design/SPEC.md`. Done when: independently referenced client, chrome and assembled captures pass, the old fixed 320 × 478 client assumption is retired, a shifted seam or duplicate caption fails and native resize, focus, caption commands and DPI changes work. Cheaper substitute: checking content only.
 - [ ] Draw the keypad and display in `src/standard.c` for light, dark and contrast at 100 to 300 percent. Done when: reference frames match. Cheaper substitute: one theme.
 - [ ] Press, hold, cancel and repeat keys by pointer and keyboard. Done when: leaving a pressed key cancels it. Cheaper substitute: acting on press.
 - [ ] Copy and paste with the display's format. Done when: a pasted `1,234.5` calculates. Cheaper substitute: copy only.
@@ -170,7 +174,7 @@ History beside or below the keypad, memory values, reuse of an entry, clear, and
 **Fidelity:** `design/SPEC.md` History and memory and Pixel acceptance, `design/frames/standard-history-light.png` and companion frames.
 **Job:** calculate by keys or pointer without a surprise.
 **Treatment:** Native Impossible UI with the approved Calculator geometry, palette and typography.
-**Chrome:** title bar, mode list and history pane.
+**Chrome:** SDK Windows 11 window per `design/SPEC.md` Windows 11 window contract. Retain approved app controls.
 
 **Build order:**
 
@@ -196,7 +200,7 @@ The other modes on the same shell, changed from a mode list, each remembering it
 **Fidelity:** `design/SPEC.md` Scientific and Pixel acceptance, `design/frames/scientific-compact-dark.png` and companion frames.
 **Job:** calculate by keys or pointer without a surprise.
 **Treatment:** Native Impossible UI with the approved Calculator geometry, palette and typography.
-**Chrome:** title bar, mode list and history pane.
+**Chrome:** SDK Windows 11 window per `design/SPEC.md` Windows 11 window contract. Retain approved app controls.
 
 **Build order:**
 
