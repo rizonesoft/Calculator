@@ -2473,6 +2473,27 @@ static void test_words_and_fit(void) {
             CHECK(got == (j == 0 ? high : j == 1 ? high - 1 : high + (high - 1)));
         }
     }
+    static const struct {
+        int base;
+        const char *maximum, *malformed, *overflow;
+    } patterns[] = {
+        {2, "1111 1111", "1111 11 11", "0001 0000 0000"},
+        {8, "377", "378", "400"},
+        {10, "255", "2,55", "256"},
+        {16, "FF", "FG", "100"}
+    };
+    for (int i = 0; i < 4; i++) {
+        uint64_t unchanged = 42;
+        const char *input = patterns[i].malformed;
+        CHECK(display_word(us, input, txt_len(input), patterns[i].base, 8, false, &unchanged) == CALC_SYNTAX);
+        CHECK(unchanged == 42);
+        input = patterns[i].overflow;
+        CHECK(display_word(us, input, txt_len(input), patterns[i].base, 8, false, &unchanged) == CALC_OVERFLOW);
+        CHECK(unchanged == 42);
+        input = patterns[i].maximum;
+        CHECK(!display_word(us, input, txt_len(input), patterns[i].base, 8, false, &unchanged));
+        CHECK(unchanged == 255);
+    }
     uint64_t word = 77;
     static const char *bad[] = {"256", "-1", "1,00", "1.0", "1e2", ""};
     for (int i = 0; i < 6; i++)
@@ -2514,14 +2535,14 @@ static void test_words_and_fit(void) {
     Standard st;
     Scientific sc;
     CHECK(std_init(&st, NULL) && sci_init(&sc, NULL));
-    press(&st, "99999999999999999999999999999999");
+    press(&st, "9999999999999999999999999999999.9n");
     sci_insert(&sc, "-1.2345678901234567890123456789012e-1200");
     CHECK(!sci_equals(&sc));
     Num km = parse("-1.2345678901234567890123456789012e+1200");
     Num nm = units_convert(0, 1, 5, &km);
     char converted[NUM_TEXT_MAX];
     CHECK(!num_to_text(&nm, converted, sizeof converted));
-    CHECK_TEXT(st.display, "99999999999999999999999999999999");
+    CHECK_TEXT(st.display, "-9999999999999999999999999999999.9");
     CHECK_TEXT(sc.display, "-1.2345678901234567890123456789012e-1200");
     CHECK_TEXT(converted, "-1.2345678901234567890123456789012e+1212");
     CHECK(txt_len(buf) == 79);
@@ -2529,7 +2550,7 @@ static void test_words_and_fit(void) {
     for (int j = 0; j < 4; j++) {
         int n = (int)txt_len(longest[j]);
         DisplayMeasure widths[] = {{43, 43 * n}, {16, 16 * n}};
-        int available = (int[]){512, 640, 1264, 640}[j];
+        int available = (int[]){544, 640, 1264, 640}[j];
         CHECK(display_fit(widths, 2, available, &fit) && fit.size == 16 && !fit.overflow);
         CHECK(display_fit(widths, 2, available - 1, &fit) && fit.size == 16 && fit.overflow);
     }
