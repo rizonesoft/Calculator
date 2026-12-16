@@ -46,6 +46,8 @@ bool num_to_i64(const Num *a, int64_t *value);   /* only when it is an integer t
 Num num_round_sig(const Num *a, int digits);
 /* Reads [+-]digits[.digits][e[+-]digits]; the whole text must match. */
 Num num_parse(const char *text, size_t length);
+/* As above, but reject a reduced rational outside the exact range instead of rounding. */
+Num num_parse_exact(const char *text, size_t length);
 /* Writes at most NUM_SHOWN_DIGITS significant digits, plain or like 1.5e+40. Returns CALC_OK, or
  * the error (a failed value, or memory) with out left empty. */
 int num_to_text(const Num *a, char *out, size_t cap);

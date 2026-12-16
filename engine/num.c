@@ -298,7 +298,7 @@ static bool is_digit(char c) {
     return c >= '0' && c <= '9';
 }
 
-Num num_parse(const char *s, size_t len) {
+static Num parse_decimal(const char *s, size_t len, bool soft) {
     size_t i = 0;
     bool neg = false;
     if (i < len && (s[i] == '+' || s[i] == '-')) neg = s[i++] == '-';
@@ -359,7 +359,15 @@ Num num_parse(const char *s, size_t len) {
         big_free(&mantissa);
         mantissa = scaled;
     }
-    return make(int_from_big(mantissa, neg), den, true);
+    return make(int_from_big(mantissa, neg), den, soft);
+}
+
+Num num_parse(const char *s, size_t len) {
+    return parse_decimal(s, len, true);
+}
+
+Num num_parse_exact(const char *s, size_t len) {
+    return parse_decimal(s, len, false);
 }
 
 int num_to_text(const Num *x, char *out, size_t cap) {

@@ -6,6 +6,7 @@
  * digits and written the way the engine prints them. The generator is the short
  * Python script reproduced in the comment above reference_table. */
 #include <impossible/base.h>
+#include <impossible/thread.h>
 #include "engine.h"
 #include "text.h"
 
@@ -2351,7 +2352,208 @@ static void test_layout(void) {
     }
 }
 
+static void test_strict_decimal(void) {
+    char tiny_offset[1236] = {'1', '.'};
+    memset(tiny_offset + 2, '0', 1233);
+    tiny_offset[1235] = '1';
+    Num n = num_parse_exact(tiny_offset, sizeof tiny_offset);
+    CHECK(num_err(&n) == CALC_OVERFLOW);
+    num_free(&n);
+    n = num_parse_exact("1.25e-1232", 10);
+    CHECK_TEXT(text_of(&n), "1.25e-1232");
+    num_free(&n);
+}
+
+static const DisplayLocale us = {GROUP_COMMA, '.'};
+
+static void test_grouping(void) {
+    static const DisplayLocale locales[] = {
+        {GROUP_COMMA, '.'}, {GROUP_POINT, ','}, {GROUP_SPACE, ','}, {GROUP_NARROW, ','}, {GROUP_NONE, '.'}};
+    static const char *want[] = {"-1,234,567.80e-2", "-1.234.567,80e-2", "-1 234 567,80e-2", "-1 234 567,80e-2",
+                                 "-1234567.80e-2"};
+    const char *raw = "-1234567.80e-2";
+    char buf[256];
+    size_t shown = 0, back = 0;
+    Num value = num_zero();
+    for (int j = 0; j < 5; j++) {
+        for (size_t i = 0; i <= txt_len(raw); i++) {
+            size_t extra = j == 4 ? 0 : j == 3 ? 3 : 1;
+            CHECK(!display_group(locales[j], raw, i, buf, sizeof buf, &shown));
+            CHECK_TEXT(buf, want[j]);
+            CHECK(shown == i + (size_t)((i > 2) + (i > 5)) * extra);
+            CHECK(!display_caret(locales[j], buf, shown, &back) && back == i);
+        }
+        CHECK(!display_paste(locales[j], want[j], txt_len(want[j]), &value));
+        CHECK_TEXT(text_of(&value), "-12345.678");
+    }
+    CHECK(!display_group(locales[3], "1234.", 1, buf, sizeof buf, &shown) && shown == 1);
+    CHECK_TEXT(buf, "1 234,");
+    CHECK(!display_caret(locales[3], buf, 4, &back) && back == 1);
+    CHECK(display_caret(locales[3], buf, 3, &back) && back == 1);
+    CHECK(!display_group(locales[3], "19234.", 2, buf, sizeof buf, &shown) && shown == 2);
+    CHECK_TEXT(buf, "19 234,");
+    CHECK(!display_group(locales[3], "234.", 0, buf, sizeof buf, &shown) && !shown);
+    CHECK_TEXT(buf, "234,");
+    CHECK(display_group(us, "1234", 4, buf, 5, &shown) && !shown);
+    CHECK(display_group(us, "1234", 5, buf, sizeof buf, &shown) && !shown);
+    CHECK_TEXT(buf, "234,");
+    static const char *bad[] = {"",    "1,2",     ",123", "1,,234", "12,3456", "1234,567", "1.2,000",
+                                "1e+", "1e2,000", "1..2", "1x",     "-.",      "1\xff"};
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++)
+        CHECK(display_paste(us, bad[i], txt_len(bad[i]), &value));
+    CHECK(display_paste(us, "1\0x", 3, &value));
+    CHECK(display_paste((DisplayLocale){GROUP_POINT, '.'}, "12", 2, &value));
+    CHECK_TEXT(text_of(&value), "-12345.678");
+    CHECK(!display_paste(us, "+1,200.50", 9, &value));
+    CHECK_TEXT(text_of(&value), "1200.5");
+    Standard s;
+    CHECK(std_init(&s, NULL));
+    press(&s, "1248*1.15=");
+    CHECK(!display_number(us, &s.cur, 2, buf, sizeof buf));
+    CHECK_TEXT(buf, "1,435.20");
+    DisplayDecimal dec;
+    CHECK(!display_decimal(us, buf, txt_len(buf), &dec) && dec.power == -2);
+    CHECK_TEXT(dec.digits, "143520");
+    CHECK(!display_paste(us, buf, txt_len(buf), &value));
+    int cmp = 1;
+    CHECK(num_cmp(&value, &s.cur, &cmp) == CALC_OK && !cmp);
+    std_free(&s);
+    calc_fail_allocation(1, true);
+    CHECK(display_paste(us, "3", 1, &value) == CALC_MEMORY);
+    calc_fail_allocation(0, false);
+    CHECK_TEXT(text_of(&value), "1435.2");
+    calc_fail_allocation(1, true);
+    CHECK(display_number(us, &value, 0, buf, sizeof buf) == CALC_MEMORY);
+    calc_fail_allocation(0, false);
+    CHECK_TEXT(buf, "1,435.20");
+    CHECK(!display_number(us, &value, 0, buf, sizeof buf));
+    CHECK_TEXT(buf, "1,435.2");
+    char offset[1236] = {'1', '.'};
+    memset(offset + 2, '0', 1233);
+    offset[1235] = '1';
+    CHECK(display_paste(us, offset, sizeof offset, &value) == CALC_OVERFLOW);
+    CHECK_TEXT(text_of(&value), "1435.2");
+    CHECK(!display_paste(us, "1.25e-1232", 10, &value));
+    CHECK_TEXT(text_of(&value), "1.25e-1232");
+    num_free(&value);
+    const char *expr = "1/(3*10^1210)";
+    value = expr_eval(expr, txt_len(expr), ANGLE_DEG, NULL);
+    CHECK(!display_number(us, &value, 0, buf, sizeof buf));
+    CHECK(!display_decimal(us, buf, txt_len(buf), &dec) && dec.power == -1242);
+    CHECK_TEXT(dec.digits, "33333333333333333333333333333333");
+    CHECK(display_paste(us, buf, txt_len(buf), &value) == CALC_OVERFLOW);
+    num_free(&value);
+    for (int neg = 0; neg < 2; neg++) {
+        value = parse(neg ? "-1e1233" : "1e1233");
+        CHECK(!display_number(us, &value, 0, buf, sizeof buf));
+        CHECK(!display_decimal(us, buf, txt_len(buf), &dec) && dec.power == 1233 && dec.negative == neg);
+        CHECK_TEXT(dec.digits, "1");
+        CHECK(!display_paste(us, buf, txt_len(buf), &value));
+        num_free(&value);
+    }
+}
+
+static void test_words_and_fit(void) {
+    uint64_t word = 77;
+    static const char *bad[] = {"256", "-1", "1,00", "1.0", "1e2", ""};
+    for (int i = 0; i < 6; i++)
+        CHECK(display_word(us, bad[i], txt_len(bad[i]), 10, 8, false, &word) && word == 77);
+    CHECK(display_word(us, "-129", 4, 10, 8, true, &word) && word == 77);
+    CHECK(display_word(us, "128", 3, 10, 8, true, &word) && word == 77);
+    CHECK(display_word(us, "100", 3, 16, 8, true, &word) && word == 77);
+    CHECK(display_word(us, "10 0000", 7, 2, 8, false, &word) && word == 77);
+    CHECK(!display_word(us, "-128", 4, 10, 8, true, &word) && word == 128);
+    CHECK(!display_word(us, "127", 3, 10, 8, true, &word) && word == 127);
+    CHECK(!display_word(us, "255", 3, 10, 8, false, &word) && word == 255);
+    CHECK(!display_word(us, "1111 0000", 9, 2, 8, false, &word) && word == 240);
+    CHECK(!display_word(us, "ff", 2, 16, 8, true, &word) && word == 255);
+    CHECK(!display_word(us, "18,446,744,073,709,551,615", 26, 10, 64, false, &word) && word == UINT64_MAX);
+    Prog p;
+    prog_init(&p, NULL);
+    prog_set_bits(&p, 64);
+    p.is_signed = false;
+    p.value = UINT64_MAX;
+    char buf[96];
+    for (int i = 0; i < 4; i++) {
+        int base = (int[]){2, 8, 10, 16}[i];
+        size_t n = prog_format(&p, base, buf, sizeof buf);
+        word = 0;
+        CHECK(!display_word(us, buf, n, base, 64, false, &word) && word == UINT64_MAX);
+    }
+    DisplayFit fit = {0};
+    DisplayMeasure m[] = {{24, 120}, {43, 200}, {18, 80}, {30, 146}};
+    CHECK(display_fit(m, 4, 200, &fit) && fit.size == 43 && !fit.overflow);
+    CHECK(display_fit(m, 4, 199, &fit) && fit.size == 30 && !fit.overflow);
+    CHECK(display_fit(m, 4, 79, &fit) && fit.size == 18 && fit.overflow);
+    CHECK(display_fit(m, 4, 120, &fit) && fit.size == 24 && !fit.overflow);
+    CHECK(!display_fit(m, 0, 120, &fit));
+    m[0].width = -1;
+    CHECK(!display_fit(m, 4, 120, &fit) && fit.size == 24);
+    m[0] = (DisplayMeasure){0, 100};
+    CHECK(!display_fit(m, 4, 120, &fit));
+    prog_format(&p, 2, buf, sizeof buf);
+    const char *longest[] = {"99999999999999999999999999999999", "-1.2345678901234567890123456789012e-1233", buf,
+                             "12345678901234567890123456789012.5"};
+    for (int j = 0; j < 4; j++) {
+        int n = (int)txt_len(longest[j]);
+        DisplayMeasure widths[] = {{43, 43 * n}, {16, 16 * n}};
+        CHECK(display_fit(widths, 2, 16 * n, &fit) && fit.size == 16 && !fit.overflow);
+        CHECK(display_fit(widths, 2, 16 * n - 1, &fit) && fit.size == 16 && fit.overflow);
+    }
+}
+
+static void budget_worker(void *context) {
+    void **block = context;
+    *block = calc_alloc(64);
+}
+
+static void display_worker(void *context) {
+    bool *ok = context;
+    Num v = num_zero();
+    char buf[64];
+    *ok = !num_err(&v);
+    for (int i = 0; i < 100 && *ok; i++) {
+        *ok = !display_paste(us, "1,234.50", 8, &v) && !display_number(us, &v, 2, buf, sizeof buf) &&
+              txt_eq(buf, "1,234.50");
+    }
+    num_free(&v);
+}
+
+static void test_display_threads(void) {
+    im_thread *workers[4] = {0};
+    bool ok[4] = {false};
+    for (int i = 0; i < 4; i++)
+        CHECK(im_thread_start(&workers[i], display_worker, &ok[i]) == IM_STATUS_OK);
+    for (int i = 0; i < 4; i++) {
+        if (workers[i]) CHECK(im_thread_join(&workers[i]) == IM_STATUS_OK);
+        CHECK(ok[i]);
+    }
+    calc_set_memory_limit(64);
+    void *blocks[4] = {0};
+    calc_fail_allocation(1, false);
+    CHECK(calc_alloc(64) == NULL);
+    calc_fail_allocation(0, false);
+    for (int i = 0; i < 4; i++)
+        CHECK(im_thread_start(&workers[i], budget_worker, &blocks[i]) == IM_STATUS_OK);
+    int accepted = 0;
+    for (int i = 0; i < 4; i++) {
+        if (workers[i]) CHECK(im_thread_join(&workers[i]) == IM_STATUS_OK);
+        if (blocks[i]) accepted++;
+    }
+    CHECK(accepted == 1 && calc_allocation_count() == 4);
+    for (int i = 0; i < 4; i++)
+        calc_free(blocks[i]);
+    void *retry = calc_alloc(64);
+    CHECK(retry != NULL);
+    calc_free(retry);
+    calc_set_memory_limit(256u << 20);
+}
+
 int im_main(void) {
+    test_display_threads();
+    test_grouping();
+    test_words_and_fit();
+    test_strict_decimal();
     test_layout();
     test_disabled_digit();
     CHECK(engine_version() == 0);

@@ -102,9 +102,9 @@ Accept optional sign, decimal digits with optional single decimal mark and at le
 1. Write `engine/display.c`. Done when: grouping matches the table for four separators.
 2. Add fitting. Done when: every result has a size that fits or says it is shortened.
 
-- [ ] Group whole digits with caller-given separators in `engine/display.c`. Done when: typing inside a grouped number keeps the caret's digit. Cheaper substitute: commas always.
-- [ ] In `engine/display.c` choose the largest of a list of sizes that fits a width. Done when: the longest result of each mode fits or is marked. Cheaper substitute: clipping.
-- [ ] In `engine/display.c` read pasted text back into a number in the user's format. Done when: every shown value pastes back equal. Cheaper substitute: digits and points only.
+- [x] Group whole digits with caller-given separators in `engine/display.c`. Done when: typing inside a grouped number keeps the caret's digit. Cheaper substitute: commas always.
+- [x] In `engine/display.c` choose the largest of a list of sizes that fits a width. Done when: the longest result of each mode fits or is marked. Cheaper substitute: clipping.
+- [x] In `engine/display.c` read pasted text back into a number in the user's format. Done when: every shown value pastes back equal. Cheaper substitute: digits and points only.
 - [ ] Commit: `engine: display fitting`
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.

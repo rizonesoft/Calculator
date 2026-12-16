@@ -1,4 +1,6 @@
 #include "big.h"
+#include <stdatomic.h>
+#include <limits.h>
 #include <impossible/base.h>
 
 const char *calc_error_text(int error) {
@@ -21,33 +23,63 @@ static Big fail(int err) {
 
 /* Every block carries its size so the test limit can count bytes in use. */
 #define HEADER 16
+/* Reserve under one lock. Never call the host allocator while holding it. */
+static atomic_flag accounting = ATOMIC_FLAG_INIT;
+
+static void acquire_budget(void) {
+    while (atomic_flag_test_and_set_explicit(&accounting, memory_order_acquire)) {}
+}
+
+static void release_budget(void) {
+    atomic_flag_clear_explicit(&accounting, memory_order_release);
+}
+
 static long allocations, fail_number;
 static bool fail_onwards;
 static size_t live_bytes, byte_limit;
 
 void calc_fail_allocation(long number, bool onwards) {
+    acquire_budget();
     allocations = 0;
     fail_number = number;
     fail_onwards = onwards;
+    release_budget();
 }
 
 long calc_allocation_count(void) {
-    return allocations;
+    acquire_budget();
+    long count = allocations;
+    release_budget();
+    return count;
 }
 
 void calc_set_memory_limit(size_t bytes) {
+    acquire_budget();
     byte_limit = bytes;
+    release_budget();
+}
+
+static void return_bytes(size_t bytes) {
+    acquire_budget();
+    live_bytes -= bytes;
+    release_budget();
 }
 
 void *calc_alloc(size_t bytes) {
-    allocations++;
-    if (bytes > SIZE_MAX - HEADER) return NULL;       /* the header must not wrap the size */
-    if (fail_number > 0 && (allocations == fail_number || (fail_onwards && allocations > fail_number))) return NULL;
-    if (byte_limit && (bytes > byte_limit || live_bytes > byte_limit - bytes)) return NULL;
-    unsigned char *block = im_alloc(bytes + HEADER);
-    if (!block) return NULL;
+    acquire_budget();
+    if (allocations < LONG_MAX) allocations++;
+    size_t limit = byte_limit ? byte_limit : SIZE_MAX;
+    bool fits = bytes <= SIZE_MAX - HEADER && bytes <= limit && live_bytes <= limit - bytes;
+    bool inject = fail_number > 0 && (allocations == fail_number || (fail_onwards && allocations > fail_number));
+    if (fits) live_bytes += bytes;
+    release_budget();
+    if (!fits) return NULL;
+    unsigned char *block = inject ? NULL : im_alloc(bytes + HEADER);
+    if (!block) {
+        return_bytes(bytes);
+        return NULL;
+    }
     memcpy(block, &bytes, sizeof bytes);
-    live_bytes += bytes;
     return block + HEADER;
 }
 
@@ -56,8 +88,8 @@ void calc_free(void *memory) {
     unsigned char *block = (unsigned char *)memory - HEADER;
     size_t bytes;
     memcpy(&bytes, block, sizeof bytes);
-    live_bytes -= bytes;
     im_free(block);
+    return_bytes(bytes);
 }
 
 Big big_error(int err) {
