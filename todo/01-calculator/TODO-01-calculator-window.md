@@ -95,6 +95,8 @@ Test equality against the visible numeric value, including rounded results from 
 
 Accept optional sign, decimal digits with optional single decimal mark and at least one digit, optional e/E with signed or unsigned digits. Grouping is optional but must be complete and confined to the integer part. Nondecimal words are unsigned bit patterns in bases 2, 8 and 16, with optional complete binary nibble spacing. Decimal words obey the selected signed or unsigned range. Prove valid and invalid spellings independently, including one past each bound, without wrap or partial writes. Keep both sides of signs, decimal and exponent markers distinct. Collapse either side of an inserted group separator to one raw boundary, skip the separator for deletion and place the caret before the separator on regrouping. Reject mid-scalar offsets. Assert exact edited bytes and offsets. For an unsorted list of positive sizes and measured full widths, test multiple fits, equality, one pixel less, no fit (smallest size with explicit overflow), recovery and rejection of invalid lists and measurements. Prove a compiling mutation fails.
 
+**Corrected 2026-12-16:** Exercise a strict parser with 1 followed by a decimal point, 1233 zeros and 1 (refuse CALC_OVERFLOW without rounding or overwriting the result), then retry with 1.25e-1232 (reduce first and accept the exact value). Atomically reserve allocation capacity before allocating, return it on failure, and test concurrent contenders under one shared limit and reuse after release.
+
 **Build order:**
 
 1. Write `engine/display.c`. Done when: grouping matches the table for four separators.
