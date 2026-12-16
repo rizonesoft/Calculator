@@ -114,16 +114,25 @@ Accept optional sign, decimal digits with optional single decimal mark and at le
 
 ## 3. Standard window and pixel parity
 
-> **Started:** 2026-12-16T19:19:09Z
+> **Started:** 2026-12-16T19:21Z
+
+**Corrected 2026-12-16:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-16T19:19:09Z; its review chain is kept as `docs/reviews/01-calculator/D01-T01-s3-chain1.md`.
 
 Build the approved Standard design through native Impossible UI. This section revises the earlier keypad spacing and memory geometry at their source. Keep engine behaviour and shortcut coverage.
 
 **Phase:** 2
 **Needs:** windows-host, display-session
 **Surface:** yes
-**Threat model:** Native Windows C through the pinned SDK, portable exact engine, Python 3 under WSL for tests and pixel checks. Each window owns its state on its event thread. Other applications may change or lock the clipboard. Validate untrusted text, pointer and key events, cancellation, scale, theme, sizes and capture inputs. Handle allocation and clipboard failure without losing calculations. Use isolated per-run capture and diff directories, reject links and nonregular inputs, bound PNG dimensions, never overwrite reference files or existing artifacts. No persistent settings in this section.
+**Threat model:** Native Windows C through the pinned SDK, portable exact engine, Python 3 under WSL for tests and pixel checks. Each window owns its state on its event thread. Other applications may change or lock the clipboard. Validate untrusted text, pointer and key events, cancellation, scale, theme, sizes and capture inputs. Handle allocation and clipboard failure without losing calculations. Use isolated per-run capture and diff directories, reject links and nonregular inputs, bound PNG dimensions, never overwrite reference files or existing artifacts. A full disk, lock, interruption or failed evidence write invalidates the run. Use exclusive fresh destinations, a completion manifest published last, no reuse of incomplete output and a new directory on retry. Test interrupted and refused writes. No persistent settings in this section.
 
 **Corrected 2026-12-16:** The original tier 1 item covered the window alone. Clipboard text requires tier 2 per the pinned SDK's `include/impossible/clipboard.h` and `abi/tiers.json`. Use the measured tier, leaving engine tests at tier 0. Verify pointer and keyboard results through native readback, including the four reference operations, no-fit scrolling and full-value copy, malformed paste and retry, theme and focus retention, disabled memory, cancellation, repeat, clear and error recovery. Use a test clipboard for automated interaction so live clipboard contents stay untouched. History and mode destinations are owned by §4 and §5. Retain exact pixel acceptance and record discrepancies until resolved.
+
+**Corrected 2026-12-16:** Run production Standard handlers in a native test executable and launch Calculator with an explicit test-only fixture for actual capture. Fail on missing launch, skipped cases, disconnected input or stale evidence. Bind each fresh run to the committed candidate, binary digest, unique run ID, mode, theme, scale and actual PNG digests. Read both compact surfaces back at 96 DPI. Never accept supplied references as captures. Use the SDK symbol request below as a separate approved reference migration, regenerating the twelve frames only from the reviewed preview, extending the symbol checker and keeping native proof separate.
+
+- Prove atomic paste in `engine/standard.c` for signed, exponent and grouped exact operands, including 10 + 1,234.5 = 1,244.5. Paste replaces the active operand, keeps pending binary work, clears repeat history, accepts representable values beyond typed entry length, and refuses overflow or allocation failure without mutation. Test repeated equals, retry, fresh entry, memory and history.
+- Exercise the real clipboard adapter against isolated transport doubles for busy, absent, empty, changed, malformed, oversized and failed writes and subsequent retry. Test transient initialization, operation, paste and formatting allocation failures for named errors, intact calculation, cleanup and retry.
+- Drive each Standard action through available pointer, touch, keyboard, numpad, modifier and focused activation paths. Check native displayed text, unary operations, CE versus C, repeated equals, MS of zero, MR, M+, M-, MC, memory indication and disabled shortcuts. Commit pointer actions on matching release only. Only Backspace repeats after a hold. Exit, focus loss, capture cancellation or competing contact cancels repeat and release. Verify no duplicate action.
+- Verify native move, resize, minimize, maximize, close and keyboard traversal, accessible control names, roles, values, enabled state and focus. At each specified DPI and across scale changes check all key edges, hit ownership, gutters, minimum size, error recovery, hover, press, theme and system contrast. Measure the full result at each size with the same native face and metrics as drawing. Test exact fit, one pixel below, grouped long results, rounded fractions, retained operand scale, end-visible expression, both scroll ends and complete copy.
 
 **Requested-by:** impossible/main 1797448269344226-7a1081
 **Fidelity:** `design/SPEC.md` Standard and Pixel acceptance, `design/frames/standard-compact-dark.png` and companion frames.
@@ -146,7 +155,7 @@ Build the approved Standard design through native Impossible UI. This section re
 - [ ] Use the pinned SDK CalculatorBackspace symbol through Impossible UI in `src/standard.c` per impossible/main request `1797448269313111-8dd579` to impossible/apps (U+E94F). Continue other work with Iodine confined to the preview until the approved symbol ships. Done when: `sdk.json` pins the symbol, the native key draws it, the Iodine path is removed from `design/calculator.html` and `design/SPEC.md`, and refreshed frames and artwork checks match the approved SDK shape even if it differs. Cheaper substitute: a shipped stand-in.
 - [ ] Commit: `calculator: the standard window`
 
-**Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted. Run `python3 tools/check_frames.py --suite standard --actual build/native-frames` on the candidate captures and require zero mismatches per `design/SPEC.md`.
+**Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted. Run `python3 tools/check_frames.py --suite standard --actual build/native-frames` with fresh native launch and interaction checks on the candidate captures and require zero mismatches per `design/SPEC.md`.
 
 ## 4. History and memory pane pixel parity
 
