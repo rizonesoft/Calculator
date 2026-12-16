@@ -75,7 +75,9 @@ Test each required digit, decimal, operator, both Enter sources, edit key and sh
 
 ## 2. Display fitting
 
-> **Started:** 2026-12-16T18:56:21Z
+> **Started:** 2026-12-16T18:57Z
+
+**Corrected 2026-12-16:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-16T18:56:21Z; its review chain is kept as `docs/reviews/01-calculator/D01-T01-s2-chain1.md`.
 
 The number shrinks to fit, groups its digits by the user's own separators and never cuts a digit silently.
 
@@ -83,11 +85,15 @@ The number shrinks to fit, groups its digits by the user's own separators and ne
 **Needs:** none
 **Surface:** no
 
-**Threat model:** Native C on Windows and Impossible OS, built and tested from WSL with Python 3. Concurrent callers share no mutable formatting data and own distinct buffers. No filesystem, device or link access. Treat pasted bytes, locale data, caret offsets, size lists, measured widths and capacity as untrusted, with valid pointers for any declared buffers.
+**Threat model:** Native C on Windows and Impossible OS, built and tested from WSL with Python 3. Concurrent callers own distinct buffers. Protect shared allocator counters and limits in `engine/big.c` with C atomics. Test concurrent parse, format and release using SDK threads. Inject allocation failures separately, verifying CALC_MEMORY, no leaks or partial updates and successful retry. No filesystem, device or link access. Treat pasted bytes, locale data, caret offsets, size lists, measured widths and capacity as untrusted, with valid pointers for any declared buffers.
 
 **Corrected 2026-12-16:** The original four separators and paste equality were unspecified. Use comma, point, regular space and narrow no-break space for groups of three, with a distinct point or comma decimal mark, and support no grouping. Carets are UTF-8 byte boundaries, retaining the count of preceding digits. Test insertion and deletion across group boundaries, signs, fractions, partial entry and signed exponents. Reject invalid inputs or insufficient capacity without partial output. Preserve the original result on no fit and report shortening explicitly. Use caller measurements of the complete text at each size, independent of size order. Defaults affect the display API and fixtures only.
 
 Test equality against the visible numeric value, including rounded results from `num_to_text` in `engine/num.h`, never an unseen remainder. For programmer values preserve `prog_format` base, binary nibbles, signedness and width. Exercise maximum-length outputs from all modes, malformed groups, invalid UTF-8, embedded NUL, overflow and recovery. Expose the API in `engine/engine.h`, register `engine/display.c` in `CMakeLists.txt` and invoke independent fixtures in `tests/engine_tests.c`. Native measurement and clipboard integration belong to §3 and §5.
+
+**Corrected 2026-12-16:** Preserve every displayed decimal as a signed decimal coefficient and power of ten on paste, including the 32-digit display of 1 divided by (3 times 10^1210) and both signs at the largest magnitude. Test their exact digits and exponent. Conversion to arithmetic `Num` must be exact or explicitly refuse with CALC_OVERFLOW when a displayed rational exceeds 4096 bits. Never substitute an approximation. Exercise the calculation in `design/SPEC.md` line 60 with minimum two fractional places through grouping and paste, yielding 1,435.20. The windows in §3 and §5 supply that precision and must test scrolling and copying every digit on no fit.
+
+Accept optional sign, decimal digits with optional single decimal mark and at least one digit, optional e/E with signed or unsigned digits. Grouping is optional but must be complete and confined to the integer part. Nondecimal words are unsigned bit patterns in bases 2, 8 and 16, with optional complete binary nibble spacing. Decimal words obey the selected signed or unsigned range. Prove valid and invalid spellings independently, including one past each bound, without wrap or partial writes. Keep both sides of signs, decimal and exponent markers distinct. Collapse either side of an inserted group separator to one raw boundary, skip the separator for deletion and place the caret before the separator on regrouping. Reject mid-scalar offsets. Assert exact edited bytes and offsets. For an unsorted list of positive sizes and measured full widths, test multiple fits, equality, one pixel less, no fit (smallest size with explicit overflow), recovery and rejection of invalid lists and measurements. Prove a compiling mutation fails.
 
 **Build order:**
 
