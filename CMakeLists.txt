@@ -5,5 +5,5 @@ include_directories(engine)
 set(ENGINE engine/engine.c engine/big.c engine/text.c engine/num.c engine/func.c
     engine/history.c engine/standard.c engine/expr.c engine/prog.c engine/units.c)
 
-impossible_add_program(Calculator WINDOW TIER 1 SOURCES src/main.c ${ENGINE})
+impossible_add_program(Calculator WINDOW TIER 0 SOURCES src/main.c ${ENGINE})
 impossible_add_program(engine-tests CONSOLE TIER 0 SOURCES tests/engine_tests.c ${ENGINE})
