@@ -17,15 +17,15 @@ Sections: 2 | Checklist items: 8
 
 ### Phase 2: Window
 
-Sections: 4 | Checklist items: 16
+Sections: 4 | Checklist items: 23
 
-| Status | Reference  | Deliverable                                  | Needs                         | Items |
-| ------ | ---------- | -------------------------------------------- | ----------------------------- | ----- |
-| [ ]    | D01 T01 §3 | Standard window                              | windows-host, display-session | 5     |
-| [ ]    | D01 T01 §4 | History and memory pane                      | windows-host, display-session | 4     |
-| [ ]    | D01 T01 §5 | Scientific, programmer and converter windows | windows-host, display-session | 4     |
-| [ ]    | D01 T01 §6 | Every item of the OS roadmap                 | none                          | 3     |
+| Status | Reference  | Deliverable                                       | Needs                         | Items |
+| ------ | ---------- | ------------------------------------------------- | ----------------------------- | ----- |
+| [ ]    | D01 T01 §3 | Standard window and pixel parity                  | windows-host, display-session | 8     |
+| [ ]    | D01 T01 §4 | History and memory pane pixel parity              | windows-host, display-session | 6     |
+| [ ]    | D01 T01 §5 | Scientific pixel parity, programmer and converter | windows-host, display-session | 6     |
+| [ ]    | D01 T01 §6 | Every item of the OS roadmap                      | none                          | 3     |
 
 Progress: 0/6 verified sections, 2 ready to run now.
 
-Checklist: 3/24 items completed (includes Commit items).
+Checklist: 3/31 items completed (includes Commit items).

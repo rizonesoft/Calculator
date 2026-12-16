@@ -1,0 +1,131 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Impossible Calculator</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100svh;display:grid;place-items:center;background:linear-gradient(125deg,#cedfea,#eaf0f5 50%,#c2d5df);font:14px Lato,"Segoe UI",sans-serif;padding:10px}
+article{--ink:#edf6ff;--bg:#1e2936;--num:#384757;--sub:#293746;--edge:#ffffff18;--dim:#b3c5d6;--accent:#6be4fb;color:var(--ink);background:var(--bg);border-radius:15px;overflow:hidden;box-shadow:0 18px 38px -10px #12263950,0 2px 5px #15293920,0 0 0 1px #1324431a;max-width:calc(100vw - 20px)}
+.light{--ink:#182839;--bg:#edf2f6;--num:white;--sub:#e0e8ef;--edge:#11253e19;--dim:#54667a;--accent:#007896}
+header,nav,footer,.tabs{display:flex;align-items:center}header{height:36px;font-size:12px;padding:0 9px 0 12px;gap:8px}
+button{font:inherit;border:0;background:transparent;color:inherit;cursor:pointer;border-radius:6px;touch-action:manipulation;display:grid;place-items:center;padding:0 7px;min-height:30px}
+button:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+button:hover:not(:disabled){background-color:var(--edge)}button:disabled{opacity:.45;cursor:default}
+main{display:flex}section{width:min(320px,100vw - 20px);padding:0 9px 9px}.wide section{width:min(474px,100vw - 20px)}
+nav{height:38px;gap:6px}select{appearance:none;font:700 17px Lato,"Segoe UI",sans-serif;background:transparent;color:inherit;border:0;padding:5px 24px 5px 7px;cursor:pointer;field-sizing:content}option{color:var(--ink);background:var(--bg)}
+label{position:relative}label:after{content:'';position:absolute;right:5px;top:10px;width:7px;height:7px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);pointer-events:none}
+svg{width:19px;height:19px;stroke:currentColor;stroke-width:1.7;fill:none;stroke-linecap:round;stroke-linejoin:round}#theme,#hist,.end{margin-left:auto}#hist[aria-expanded=true],#angle,#mem{color:var(--accent)}
+#expr{text-align:right;padding:6px 9px 0;height:27px;color:var(--dim);font-size:16px;white-space:nowrap;overflow:auto;scrollbar-width:none}
+#result{width:100%;height:56px;justify-content:end;font-size:43px;font-weight:600;letter-spacing:-1px;white-space:nowrap;font-variant-numeric:tabular-nums}
+footer{height:34px;border-top:1px solid var(--edge)}footer button{flex:1;font-size:12px;font-weight:bold}
+#grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}.wide #grid{grid-template-columns:repeat(6,minmax(0,1fr))}
+#grid button{height:43px;border-radius:7px;background:var(--sub);box-shadow:inset 0 1px var(--edge),0 1px 1px #0002;font-size:17px;padding:0}
+#grid .num{background:var(--num);font-size:21px;font-weight:600}#grid .op{color:var(--accent);font-size:24px}#grid .eq{background:linear-gradient(#ffac5c,#ff9135);color:#202937;font:bold 24px Arial}
+#grid button:hover{background-image:linear-gradient(var(--edge),var(--edge))}#grid button:active,button:active{transform:translateY(1px);filter:brightness(.88)}
+aside{width:240px;border-left:1px solid var(--edge);padding:0 14px;background:#ffffff06;display:flex;flex-direction:column;height:442px}.light aside{background:#ffffff50}
+.tabs{gap:8px;height:38px;border-bottom:1px solid var(--edge)}.tabs button{color:var(--dim);height:100%;border-radius:0}.tabs .selected{color:var(--ink);font-weight:bold;border-bottom:3px solid var(--accent)}
+#list{overflow:auto;flex:1;scrollbar-width:thin}#list div{padding:10px 0;border-bottom:1px solid var(--edge)}#list button{width:100%;display:block;text-align:right;overflow-wrap:anywhere;color:var(--dim)}#list .value{font-size:22px;font-weight:bold;color:var(--ink)}p{color:var(--dim);padding:10px;line-height:1.5}
+[hidden]{display:none!important}
+@media(max-width:740px){.wide main{display:block}.wide aside{width:100%;height:245px;border-top:1px solid var(--edge)}}
+@media(max-width:585px){main{display:block}aside{width:100%;height:245px;border-top:1px solid var(--edge)}body{align-items:start;padding-top:4vh}}
+</style>
+<article><header><img src="data:image/png;base64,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" width=18 alt="">Calculator <span id=mem></span><button id=theme title="Switch theme" aria-label="Switch theme"></button></header>
+<main><section><nav><label><select id=mode aria-label="Calculator mode"><option>Standard</option><option>Scientific</option></select></label><button id=angle hidden title="Toggle degrees and radians">DEG</button><button id=hist aria-expanded=false aria-label="History and memory" title="History and memory"></button></nav>
+<div id=expr></div><button id=result aria-live=polite title="Copy result"></button>
+<footer></footer><div id=grid></div></section>
+<aside hidden><div class=tabs><button id=historyTab>History</button><button id=memoryTab>Memory</button><button id=erase class=end title="Clear entries" aria-label="Clear entries"></button></div><div id=list></div></aside></main></article>
+<script>
+const $=s=>document.querySelector(s), app=$('article'), out=$('#result'), mode=$('#mode'), panel=$('aside'), angle=$('#angle')
+const svg=d=>'<svg viewBox="0 0 24 24"><path d="'+d+'"/></svg>'
+$('#hist').innerHTML=svg('M3 4v6h6 M3 10a9 9 0 1 1 1 7 M12 7v5l3 2')
+$('#erase').innerHTML=svg('M3 6h18 M9 6V3h6v3 M6 6l1 15h10l1-15 M10 10v7 M14 10v7')
+function theme(){ $('#theme').innerHTML=svg(app.classList.contains('light')?'M21 14A9 9 0 0 1 10 3 9 9 0 1 0 21 14Z':'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0 M12 1v3M12 20v3M1 12h3M20 12h3M4 4l2 2M18 18l2 2M4 20l2-2M18 6l2-2') }
+$('#theme').onclick=()=>{app.classList.toggle('light');theme()};theme()
+let waiting=false, x='1435.20',a=null,op='',fresh=true,expr='1,248 × 1.15 =',memory=null,tab='History',error='',repeat=null
+let rows=[['1248','×','1.15',x],['960','+','288','1248'],['24','×','12','288'],['8','×','120','960']]
+const fmt=s=>String(s).replace(/^-/, '−').replace(/^([−]?)(\d+)/,(_,sign,n)=>sign+n.replace(/\B(?=(\d{3})+(?!\d))/g,','))
+const desc=r=>fmt(r[0])+' '+r[1]+' '+fmt(r[2])
+function button(parent,key,fn,cls=''){
+ const b=document.createElement('button');b.textContent=key;b.onclick=fn;b.className=cls;parent.append(b);return b
+}
+function show(){
+ out.textContent=error||fmt(x);out.style.fontSize='43px'
+ if(out.scrollWidth>out.clientWidth) out.style.fontSize=Math.floor(42*(out.clientWidth-16)/out.scrollWidth)+'px'
+ $('#expr').textContent=op?fmt(a)+' '+op:expr;$('#expr').scrollLeft=9999
+ $('#mem').textContent=memory===null?'':'M'
+ for(let b of $('footer').children)b.disabled=(['MC','MR'].includes(b.textContent)&&memory===null)||(!!error&&b.textContent!=='MC')
+ if(!panel.hidden) renderList()
+}
+function reset(value='0'){waiting=false;x=value;a=null;op='';fresh=true;expr='';repeat=null;error=''}
+function renderList(){
+ let hist=tab==='History',list=$('#list');list.replaceChildren()
+ $('#historyTab').className=hist?'selected':'';$('#memoryTab').className=hist?'':'selected'
+ $('#erase').disabled=hist?!rows.length:memory===null
+ if($('#erase').disabled){let p=document.createElement('p');p.textContent=hist?'Your calculations will appear here.':'Use MS to store the displayed number.';list.append(p);return}
+ for(let r of hist?rows:[[null,null,null,memory]]){
+ let div=document.createElement('div');list.append(div)
+ if(hist)button(div,desc(r)+' =',()=>{reset(r[2]);a=r[0];op=r[1];fresh=false;show()}).title='Edit the second number with Backspace'
+ button(div,fmt(r[3]),()=>{if(!op||error)reset();x=r[3];waiting=false;fresh=true;show()},'value').title='Use this value'
+ }
+}
+$('#hist').onclick=()=>{panel.hidden=!panel.hidden;$('#hist').setAttribute('aria-expanded',!panel.hidden);show()}
+for(let t of ['History','Memory'])$('#'+t.toLowerCase()+'Tab').onclick=()=>{tab=t;renderList()}
+$('#erase').onclick=()=>{if(tab==='History')rows=[];else memory=null;show()}
+angle.onclick=()=>angle.textContent=angle.textContent==='DEG'?'RAD':'DEG'
+const ops={'+':(a,b)=>a+b,'−':(a,b)=>a-b,'×':(a,b)=>a*b,'÷':(a,b)=>a/b,'xʸ':(a,b)=>a**b,mod:(a,b)=>a%b}
+function num(v){if(!Number.isFinite(v))throw Error('Math error');return String(+v.toPrecision(15))}
+function solve(){
+ let b=x;if((op==='÷'||op==='mod')&&+b===0)throw Error('Cannot divide by zero')
+ let value=num(ops[op](+a,+b)),r=[a,op,b,value];rows.unshift(r);rows.length=Math.min(100,rows.length);$('#list').scrollTop=0
+ reset(value);repeat=[r[1],b];expr=desc(r)+' ='
+}
+function press(k){
+ if(k==='C'){reset();return}
+ if(k==='MC'){memory=null;return}
+ if(error)reset()
+ if(k!=='=')repeat=null
+ const awaiting=waiting
+ if(!(k in ops)&&!['MC','MS','M+','M−','⌫'].includes(k))waiting=false
+ if(/^[0-9.]$/.test(k)){
+ if(fresh||x.includes('e')){x='0';fresh=false;expr=''}
+ if(k==='.'&&x.includes('.'))return
+ if(k!=='.'&&x.replace(/\D/g,'').length>=15)return
+ x=k!=='.'&&['0','-0'].includes(x)?x.slice(0,-1)+k:x+k;return
+ }
+ if(k==='CE'){x='0';fresh=false;expr='';return}
+ if(k==='⌫'){if(!fresh){if(x.includes('e')){x='0';return}x=x.slice(0,-1);if(!x||x==='-')x='0'}return}
+ if(k in ops){if(op&&!waiting)solve();a=x;op=k;waiting=true;fresh=true;expr='';return}
+ if(k==='='){if(!op&&repeat){a=x;[op,x]=repeat}if(op)solve();return}
+ if(k==='MR'){if(memory!==null){x=memory;fresh=true;expr=''}return}
+ if(k==='MS'){memory=x;return}
+ if(k==='M+'||k==='M−'){memory=num(Number(memory)+(k==='M+'?1:-1)*Number(x));return}
+ if(k==='±'){if(awaiting){x='-0';fresh=false;return}x=x.startsWith('-')?x.slice(1):'-'+x;expr='';return}
+ let f=angle.textContent==='DEG'?Math.PI/180:1,v=+x
+ const fn={'%':()=>v*((op==='+'||op==='−')?+a:1)/100,'1/x':()=>1/v,'x²':()=>v*v,'√x':()=>Math.sqrt(v),sin:()=>Math.sin(v*f),cos:()=>Math.cos(v*f),tan:()=>Math.abs(Math.cos(v*f))<1e-15?NaN:Math.tan(v*f),asin:()=>Math.asin(v)/f,acos:()=>Math.acos(v)/f,atan:()=>Math.atan(v)/f,log:()=>Math.log10(v),ln:()=>Math.log(v),'10ˣ':()=>10**v,'eˣ':()=>Math.exp(v),'π':()=>Math.PI,e:()=>Math.E,'n!':()=>{if(v<0||v>20||!Number.isInteger(v))return NaN;let n=1;for(let i=2;i<=v;i++)n*=i;return n}}
+ let next=num(fn[k]());expr=['π','e'].includes(k)?k:k+'('+fmt(x)+')';x=next;fresh=true
+}
+function run(k){try{press(k)}catch(e){reset();error=e.message}show()}
+for(let k of ['MC','MR','M+','M−','MS'])button($('footer'),k,()=>run(k))
+function layout(){
+ let wide=mode.selectedIndex===1;app.classList.toggle('wide',wide);angle.hidden=!wide
+ let grid=$('#grid');grid.replaceChildren()
+ let keys='% CE C ⌫ 1/x x² √x ÷ 7 8 9 × 4 5 6 − 1 2 3 + ± 0 . ='.split(' ')
+ let extra='sin asin cos acos tan atan log 10ˣ ln eˣ π e'.split(' ')
+ for(let i=0;i<6;i++){
+ if(wide)for(let k of extra.slice(i*2,i*2+2))button(grid,k,()=>run(k))
+ for(let k of keys.slice(i*4,i*4+4)){
+ let b=button(grid,k,()=>run(k),k==='='?'eq':k in ops?'op':i>=2?'num':'')
+ if(k==='⌫'){b.innerHTML=svg('M9 5H22V19H9L2 12Z M12 9l6 6m0-6-6 6');b.setAttribute('aria-label','Backspace')}
+ }}
+ if(wide)for(let k of ['xʸ','n!','mod'])button(grid,k,()=>run(k)).style.gridColumn='span 2'
+ show()
+}
+mode.onchange=()=>{layout();mode.blur()};layout();window.onresize=show
+let tabbed=false
+document.addEventListener('pointerdown',()=>tabbed=false)
+document.addEventListener('keydown',e=>{
+ if(e.key==='Tab'){tabbed=true;return}
+ if(e.ctrlKey||e.metaKey||e.altKey||e.target===mode)return
+ if(e.key==='Enter'&&e.target.tagName==='BUTTON'&&e.target.matches(':focus-visible')&&tabbed)return
+ tabbed=false
+ let k=({Enter:'=',Escape:'C',Delete:'CE',Backspace:'⌫','*':'×','/':'÷','-':'−',',':'.'})[e.key]||e.key
+ if(/^[0-9.+×÷−%=]$/.test(k)||['C','CE','⌫'].includes(k)){e.preventDefault();run(k)}
+})
+out.onclick=async()=>{if(error)return;try{await navigator.clipboard.writeText(x);$('#expr').textContent='Copied';setTimeout(show,900)}catch{let r=document.createRange();r.selectNodeContents(out);let s=getSelection();s.removeAllRanges();s.addRange(r)}}
+</script></html>

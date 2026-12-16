@@ -15,6 +15,7 @@ title: "TODO-01 -- Calculator Window"
 ## Inputs
 
 - `engine/engine.h`: what the window drives.
+- [Approved Calculator design](../../design/SPEC.md), interactive preview and native pixel targets.
 - Impossible SDK `docs/specs/2026-11-23-interface-and-apps-design.md`.
 
 
@@ -34,9 +35,9 @@ title: "TODO-01 -- Calculator Window"
 | ----- | ------- | ----------- | ---------- | ------ |
 | 1 | §1 | Keypad layout and key map | -- | [ ] |
 | 2 | §2 | Display fitting | -- | [ ] |
-| 3 | §3 | Standard window | §1, §2 | [ ] |
-| 4 | §4 | History and memory pane | §3 | [ ] |
-| 5 | §5 | Scientific, programmer and converter windows | §3 | [ ] |
+| 3 | §3 | Standard window and pixel parity | §1, §2 | [ ] |
+| 4 | §4 | History and memory pane pixel parity | §3 | [ ] |
+| 5 | §5 | Scientific pixel parity, programmer and converter | §3, §4 | [ ] |
 | 6 | §6 | Every item of the OS roadmap | §5 | [ ] |
 
 ## 1. Keypad layout and key map
@@ -89,16 +90,16 @@ The number shrinks to fit, groups its digits by the user's own separators and ne
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
 
-## 3. Standard window
+## 3. Standard window and pixel parity
 
-The standard calculator as a Windows program on Impossible UI, with the window sample's drawing until the controls arrive.
+Build the approved Standard design through native Impossible UI. This section revises the earlier keypad spacing and memory geometry at their source. Keep engine behaviour and shortcut coverage.
 
 **Phase:** 2
 **Needs:** windows-host, display-session
 **Surface:** yes
-**Fidelity:** WinUI's controls and spacing through Impossible UI; no drawing of its own.
+**Fidelity:** `design/SPEC.md` Standard and Pixel acceptance, `design/frames/standard-compact-dark.png` and companion frames.
 **Job:** calculate by keys or pointer without a surprise.
-**Treatment:** WinUI's controls through Impossible UI.
+**Treatment:** Native Impossible UI with the approved Calculator geometry, palette and typography.
 **Chrome:** title bar, mode list and history pane.
 
 **Build order:**
@@ -110,20 +111,23 @@ The standard calculator as a Windows program on Impossible UI, with the window s
 - [ ] Press, hold, cancel and repeat keys by pointer and keyboard. Done when: leaving a pressed key cancels it. Cheaper substitute: acting on press.
 - [ ] Copy and paste with the display's format. Done when: a pasted `1,234.5` calculates. Cheaper substitute: copy only.
 - [ ] Raise the program from tier 0 to tier 1 in `app.json` and `CMakeLists.txt` with the first window call. Done when: the build's measured tier equals the declared one. The SDK refuses a program that declares more than it uses (2026-12-16).
+- [ ] Update `engine/layout.c` and its independent fixtures per `design/SPEC.md` Standard. Done when: the 34 px memory band and 4 px grid gaps replace the old sizing, and scaled edges and hit tests agree. Cheaper substitute: stretching uniform rows.
+- [ ] Wire theme switching and result copy feedback in `src/standard.c` per `design/SPEC.md`. Done when: both themes retain input, disabled memory and keyboard focus work, and copy failure preserves the value. Cheaper substitute: static chrome.
+- [ ] Implement `tools/check_frames.py` per `design/SPEC.md` Pixel acceptance. Done when: both native Standard compact frames match exactly and a single changed pixel, missing image or wrong size fails with diagnostic evidence. Cheaper substitute: visual inspection.
 - [ ] Commit: `calculator: the standard window`
 
-**Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
+**Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted. Run `python3 tools/check_frames.py --suite standard --actual build/native-frames` on the candidate captures and require zero mismatches per `design/SPEC.md`.
 
-## 4. History and memory pane
+## 4. History and memory pane pixel parity
 
 History beside or below the keypad, memory values, reuse of an entry, clear, and both kept between runs.
 
 **Phase:** 2
 **Needs:** windows-host, display-session
 **Surface:** yes
-**Fidelity:** WinUI's controls and spacing through Impossible UI; no drawing of its own.
+**Fidelity:** `design/SPEC.md` History and memory and Pixel acceptance, `design/frames/standard-history-light.png` and companion frames.
 **Job:** calculate by keys or pointer without a surprise.
-**Treatment:** WinUI's controls through Impossible UI.
+**Treatment:** Native Impossible UI with the approved Calculator geometry, palette and typography.
 **Chrome:** title bar, mode list and history pane.
 
 **Build order:**
@@ -134,20 +138,22 @@ History beside or below the keypad, memory values, reuse of an entry, clear, and
 - [ ] List entries with virtual rows in `src/history.c`. Done when: 1,000 entries scroll. Cheaper substitute: 20 rows.
 - [ ] Save and load with a version and a checksum. Done when: a damaged file is set aside and the program starts. Cheaper substitute: ignoring errors.
 - [ ] Clear one entry and all. Done when: a cleared entry is gone after a restart. Cheaper substitute: hiding it.
+- [ ] Wire expression editing, result recall and memory actions in `src/history.c` per `design/SPEC.md` History and memory. Done when: both tabs, empty states, narrow stacking, clearing and restart work without shipping demo data. Cheaper substitute: display-only history.
+- [ ] Compare native Standard History and Memory with `tools/check_frames.py` per `design/SPEC.md`. Done when: all four expanded frames have zero pixel differences and the keypad stays fixed. Cheaper substitute: compare one theme.
 - [ ] Commit: `calculator: history and memory`
 
-**Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
+**Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted. Run `python3 tools/check_frames.py --suite pane --actual build/native-frames` on the candidate captures and require zero mismatches per `design/SPEC.md`.
 
-## 5. Scientific, programmer and converter windows
+## 5. Scientific pixel parity, programmer and converter
 
 The other modes on the same shell, changed from a mode list, each remembering its own state.
 
 **Phase:** 2
 **Needs:** windows-host, display-session
 **Surface:** yes
-**Fidelity:** WinUI's controls and spacing through Impossible UI; no drawing of its own.
+**Fidelity:** `design/SPEC.md` Scientific and Pixel acceptance, `design/frames/scientific-compact-dark.png` and companion frames.
 **Job:** calculate by keys or pointer without a surprise.
-**Treatment:** WinUI's controls through Impossible UI.
+**Treatment:** Native Impossible UI with the approved Calculator geometry, palette and typography.
 **Chrome:** title bar, mode list and history pane.
 
 **Build order:**
@@ -158,9 +164,11 @@ The other modes on the same shell, changed from a mode list, each remembering it
 - [ ] Show angle unit, second functions and brackets in `src/scientific.c`. Done when: the engine's whole function list is reachable. Cheaper substitute: the common ones.
 - [ ] Show word size, four bases and bit switches in `src/programmer.c`. Done when: toggling a bit equals the engine's result in all bases. Cheaper substitute: one base.
 - [ ] Show every unit category in `src/converter.c`. Done when: typing on either side converts. Cheaper substitute: one direction.
+- [ ] Align `engine/layout.c` and `src/scientific.c` with `design/SPEC.md` Scientific. Done when: all seven rows, the spanning bottom keys and DEG/RAD match, with extra actions still accessible. Cheaper substitute: reuse the historical grid.
+- [ ] Compare Scientific with `tools/check_frames.py` per `design/SPEC.md`. Done when: all six native frames match exactly, and Programmer and Converter use the shared shell with separate functional checks. Cheaper substitute: claiming parity from a shared shell.
 - [ ] Commit: `calculator: the other modes`
 
-**Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
+**Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted. Run `python3 tools/check_frames.py --suite scientific --actual build/native-frames` on the candidate captures and require zero mismatches per `design/SPEC.md`.
 
 ## 6. Every item of the OS roadmap
 
