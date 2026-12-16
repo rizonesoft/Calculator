@@ -13,7 +13,7 @@ Sections: 2 | Checklist items: 8
 | Status | Reference  | Deliverable               | Needs | Items |
 | ------ | ---------- | ------------------------- | ----- | ----- |
 | [x]    | D01 T01 §1 | Keypad layout and key map | none  | 4     |
-| [ ]    | D01 T01 §2 | Display fitting           | none  | 4     |
+| [x]    | D01 T01 §2 | Display fitting           | none  | 4     |
 
 ### Phase 2: Window
 
@@ -26,6 +26,6 @@ Sections: 4 | Checklist items: 23
 | [ ]    | D01 T01 §5 | Scientific pixel parity, programmer and converter | windows-host, display-session | 6     |
 | [ ]    | D01 T01 §6 | Every item of the OS roadmap                      | none                          | 3     |
 
-Progress: 1/6 verified sections, 1 ready to run now.
+Progress: 2/6 verified sections, 1 ready to run now.
 
-Checklist: 7/31 items completed (includes Commit items).
+Checklist: 8/31 items completed (includes Commit items).

@@ -34,7 +34,7 @@ title: "TODO-01 -- Calculator Window"
 | Order | Section | Deliverable | Depends On | Status |
 | ----- | ------- | ----------- | ---------- | ------ |
 | 1 | §1 | Keypad layout and key map | -- | [x] |
-| 2 | §2 | Display fitting | -- | [ ] |
+| 2 | §2 | Display fitting | -- | [x] |
 | 3 | §3 | Standard window and pixel parity | §1, §2 | [ ] |
 | 4 | §4 | History and memory pane pixel parity | §3 | [ ] |
 | 5 | §5 | Scientific pixel parity, programmer and converter | §3, §4 | [ ] |
@@ -105,9 +105,12 @@ Accept optional sign, decimal digits with optional single decimal mark and at le
 - [x] Group whole digits with caller-given separators in `engine/display.c`. Done when: typing inside a grouped number keeps the caret's digit. Cheaper substitute: commas always.
 - [x] In `engine/display.c` choose the largest of a list of sizes that fits a width. Done when: the longest result of each mode fits or is marked. Cheaper substitute: clipping.
 - [x] In `engine/display.c` read pasted text back into a number in the user's format. Done when: every shown value pastes back equal. Cheaper substitute: digits and points only.
-- [ ] Commit: `engine: display fitting`
+- [x] Commit: `engine: display fitting`
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-16 | §2 | b2bceda2962d7516619dc99697514d0be4a6debc
+> **Review:** `docs/reviews/d01-t01-s2.json`
 
 ## 3. Standard window and pixel parity
 
