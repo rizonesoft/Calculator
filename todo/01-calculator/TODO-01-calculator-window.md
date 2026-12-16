@@ -134,6 +134,8 @@ Build the approved Standard design through native Impossible UI. This section re
 - Drive each Standard action through available pointer, touch, keyboard, numpad, modifier and focused activation paths. Check native displayed text, unary operations, CE versus C, repeated equals, MS of zero, MR, M+, M-, MC, memory indication and disabled shortcuts. Commit pointer actions on matching release only. Only Backspace repeats after a hold. Exit, focus loss, capture cancellation or competing contact cancels repeat and release. Verify no duplicate action.
 - Verify native move, resize, minimize, maximize, close and keyboard traversal, accessible control names, roles, values, enabled state and focus. At each specified DPI and across scale changes check all key edges, hit ownership, gutters, minimum size, error recovery, hover, press, theme and system contrast. Measure the full result at each size with the same native face and metrics as drawing. Test exact fit, one pixel below, grouped long results, rounded fractions, retained operand scale, end-visible expression, both scroll ends and complete copy.
 
+**Corrected 2026-12-16:** Ctrl+C and Ctrl+V precede keypad dispatch and issue one request per press. Copy is suppressed on calculation errors. Announce success or failure briefly, then restore the expression. MC and Ctrl+L clear stored memory during errors without clearing the error. Tab focus enables Space and either Enter to invoke the focused control once. Otherwise Enter evaluates. Until §4 and §5, History and mode switching are unavailable with an accessible reason and no state change. Exercise these through the production window dispatch. Exercise an ordinary launch separately from the explicit capture fixture. Reject stale candidate and binary identities, mixed run IDs, swapped themes, reference substitution, wrong hashes and incomplete manifests. No approved SDK revision for CalculatorBackspace exists yet. Finish independent work and keep final parity pending the reviewed SDK revision and approved reference migration.
+
 **Requested-by:** impossible/main 1797448269344226-7a1081
 **Fidelity:** `design/SPEC.md` Standard and Pixel acceptance, `design/frames/standard-compact-dark.png` and companion frames.
 **Job:** calculate by keys or pointer without a surprise.
@@ -142,7 +144,7 @@ Build the approved Standard design through native Impossible UI. This section re
 
 **Build order:**
 
-1. Write `src/main.c` and `src/standard.c`. Done when: a recorded click script gives the engine's results on screen.
+1. Register the window and native tests in `CMakeLists.txt`, declare the measured tier, revise keypad geometry and wire `src/main.c` and `src/standard.c`. Done when: an ordinary empty-state launch accepts a real event and a recorded click script gives the engine's results on screen.
 2. Wire the keyboard and clipboard. Done when: the keyboard walk passes.
 
 - [ ] Draw the keypad and display in `src/standard.c` for light, dark and contrast at 100 to 300 percent. Done when: reference frames match. Cheaper substitute: one theme.
