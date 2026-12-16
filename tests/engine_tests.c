@@ -2102,6 +2102,9 @@ static void test_geometry(PadMode mode) {
     int rows = pad_rows(mode);
     int widest = mode == PAD_STD ? 5 : 6;
     PadRect r = {1, 2, 3, 4};
+    CHECK(!pad_rect((PadMode)3, 0, 1000, 1000, 96, &r));
+    CHECK(!pad_rect(mode, 0, 1000, -1, 96, &r));
+    CHECK(!pad_rect(mode, 0, 1000, 1000, -1, &r));
     CHECK(!pad_rect(mode, -1, 1000, 1000, 96, &r));
     CHECK(!pad_rect(mode, pad_count(mode), 1000, 1000, 96, &r));
     CHECK(!pad_rect(mode, 0, -1, 1000, 96, &r));
@@ -2113,8 +2116,11 @@ static void test_geometry(PadMode mode) {
         int dpi = 1 + (int)(seed % 480);
         int gap = (dpi + 24) / 48, min = (dpi * 5 + 11) / 12;
         int w = widest * (min + gap) - gap, h = rows * (min + gap) - gap;
+        r = (PadRect){1, 2, 3, 4};
         CHECK(!pad_rect(mode, 0, w - 1, h, dpi, &r));
+        CHECK(r.x == 1 && r.y == 2 && r.w == 3 && r.h == 4);
         CHECK(!pad_rect(mode, 0, w, h - 1, dpi, &r));
+        CHECK(r.x == 1 && r.y == 2 && r.w == 3 && r.h == 4);
         CHECK(pad_rect(mode, 0, w, h, dpi, &r));
         w += (int)(seed >> 20);
         h += (int)((seed >> 8) & 4095);
@@ -2154,6 +2160,17 @@ static void test_keyboard(PadMode mode) {
     CHECK(pad_input(mode, false, 46, 0) == pad_lookup(mode, mode == PAD_SCI ? 27 : 127));
     CHECK(pad_input(mode, true, 13, 0) < 0 && pad_input(mode, true, UINT32_MAX, 0) < 0);
     CHECK(pad_input(mode, true, '7', PAD_ALT_MOD) < 0 && pad_input(mode, false, 13, PAD_CTRL_MOD) < 0);
+    CHECK(pad_input(mode, false, 8, 0) == pad_lookup(mode, 8));
+    CHECK(pad_input(mode, false, 27, 0) == pad_lookup(mode, 27));
+    for (int i = 0; i < pad_count(mode); i++) {
+        int code = pad_key(mode, i)->shortcut;
+        if (code & PAD_CTRL) {
+            int c = code ^ PAD_CTRL;
+            uint32_t vk = c == '+' ? 0x6b : c == '-' ? 0x6d : (uint32_t)c;
+            CHECK(pad_input(mode, false, vk, PAD_CTRL_MOD) == i);
+            CHECK(pad_input(mode, true, vk, PAD_CTRL_MOD) < 0);
+        }
+    }
     static const int main_keys[] = {'1', '2', '+', '3', '4', 13};
     static const int numpad[] = {KP_0 + 1, KP_0 + 2, KP_ADD, KP_0 + 3, KP_0 + 4, KP_ENTER};
     static const int operators[] = {KP_ADD, KP_SUB, KP_MUL, KP_DIV, KP_ENTER};
@@ -2212,9 +2229,9 @@ static void test_layout(void) {
                                      30, 6,  7,  8,  10, 11, 12, 13, 14, 18, 19, 24, 25};
     static const char *tokens[] = {"sin(", "asin(", "(", ")",     "",      "",      "cos(", "acos(", "7",
                                    "8",    "9",     "/", "tan(",  "atan(", "4",     "5",    "6",     "*",
-                                   "log(", "10^(",  "1", "2",     "3",     "-",     "ln(",  "exp(",  "0",
-                                   ".",    "",      "+", "sqrt(", "cbrt(", "root(", ",",    "abs(",  "ans",
-                                   "pi",   "e",     "^", "!",     "%"};
+                                   "log(", "(10)^(",  "1", "2",     "3",     "-",     "ln(",  "exp(",  "0",
+                                   ".",    "",      "+", "sqrt(", "cbrt(", "root(", ",",    "abs(",  "(ans)",
+                                   "(pi)",   "(e)",     "^", "!",     "%"};
     static const int columns[][7] = {{5, 4, 4, 4, 4, 4, 4}, {6, 6, 6, 6, 6, 6, 5}, {6, 6, 6, 6, 6, 5, 4}};
     static const int counts[] = {29, 41, 39};
     CHECK(!pad_key((PadMode)-1, 0) && !pad_key((PadMode)3, 0));
@@ -2274,6 +2291,30 @@ static void test_layout(void) {
             CHECK_TEXT(sc.text + 2, tokens[i]);
         }
     }
+    static const int scripts[][6] = {{21,37,29,22,28,-1}, {21,19,22,3,28,-1}};
+    for (int j = 0; j < 2; j++) {
+        sci_clear(&sc);
+        for (int i = 0; scripts[j][i] >= 0; i++) CHECK(pad_scientific(&sc, scripts[j][i]));
+        CHECK_TEXT(sc.display, j ? "2000" : "8.4365636569180904707205749427053");
+    }
+    Standard st;
+    CHECK(std_init(&st, NULL));
+    CHECK(pad_standard(&st, 17));
+    calc_fail_allocation(1, true);
+    CHECK(!pad_standard(&st, 10));
+    calc_fail_allocation(0, false);
+    CHECK_TEXT(st.display, "4");
+    CHECK(pad_standard(&st, 10));
+    CHECK_TEXT(st.display, "16");
+    std_free(&st);
+    sci_clear(&sc);
+    sci_insert(&sc, "2+3");
+    calc_fail_allocation(1, true);
+    CHECK(!pad_scientific(&sc, 28));
+    calc_fail_allocation(0, false);
+    CHECK_TEXT(sc.text, "2+3");
+    CHECK(pad_scientific(&sc, 28));
+    CHECK_TEXT(sc.display, "5");
     sci_clear(&sc);
     for (int i = 0; i < SCI_MAX_EXPRESSION - 3; i++)
         sci_insert(&sc, "1");

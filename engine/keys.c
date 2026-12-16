@@ -32,8 +32,7 @@ int pad_input(PadMode mode, bool text, uint32_t value, uint32_t mods) {
 bool pad_standard(Standard *s, int index) {
     const PadKey *k = pad_key(PAD_STD, index);
     if (!s || !k) return false;
-    std_key(s, (StdKey)k->action);
-    return true;
+    return std_key(s, (StdKey)k->action) != CALC_MEMORY;
 }
 
 bool pad_scientific(Scientific *s, int index) {
@@ -47,8 +46,7 @@ bool pad_scientific(Scientific *s, int index) {
         sci_backspace(s);
         break;
     case SCI_EQUAL:
-        sci_equals(s);
-        break;
+        return sci_equals(s) != CALC_MEMORY;
     default:
         if (!s->finished && txt_len(k->token) > SCI_MAX_EXPRESSION - s->length) return false;
         sci_insert(s, k->token);

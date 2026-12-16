@@ -13,14 +13,15 @@ static const PadKey standard[] = {
 };
 #define T(l,c,t) {l,c,SCI_TEXT,t}
 #define D(n) T(#n,'0'+n,#n)
+/* Group constants and the numeric power base so adjacent operands cannot fuse. */
 static const PadKey scientific[] = {
     T("sin",'S',"sin("), T("asin",CTRL('S'),"asin("), T("(", '(', "("), T(")",')',")"), {"C",27,SCI_CLEAR,NULL}, {"⌫",8,SCI_ERASE,NULL},
     T("cos",'C',"cos("), T("acos",CTRL('O'),"acos("), D(7), D(8), D(9), T("÷",'/',"/"),
     T("tan",'T',"tan("), T("atan",CTRL('T'),"atan("), D(4), D(5), D(6), T("×",'*',"*"),
-    T("log",'L',"log("), T("10^x",CTRL('L'),"10^("), D(1), D(2), D(3), T("−",'-',"-"),
+    T("log",'L',"log("), T("10^x",CTRL('L'),"(10)^("), D(1), D(2), D(3), T("−",'-',"-"),
     T("ln",'N',"ln("), T("e^x",'X',"exp("), D(0), T(".",'.',"."), {"=",'=',SCI_EQUAL,NULL}, T("+",'+',"+"),
-    T("√x",'@',"sqrt("), T("∛x",'B',"cbrt("), T("root",'R',"root("), T(",",',',","), T("abs",'A',"abs("), T("ans",'U',"ans"),
-    T("π",'P',"pi"), T("e",'E',"e"), T("x^y",'^',"^"), T("n!",'!',"!"), T("mod",'%',"%")
+    T("√x",'@',"sqrt("), T("∛x",'B',"cbrt("), T("root",'R',"root("), T(",",',',","), T("abs",'A',"abs("), T("ans",'U',"(ans)"),
+    T("π",'P',"(pi)"), T("e",'E',"(e)"), T("x^y",'^',"^"), T("n!",'!',"!"), T("mod",'%',"%")
 };
 #define P(l,c,k) {l,c,PROG_KEY_##k,NULL}
 static const PadKey programmer[] = {

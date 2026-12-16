@@ -39,7 +39,7 @@ int pad_input(PadMode mode, bool text, uint32_t value, uint32_t mods);
 int pad_lookup(PadMode mode, int code); /* row-major index, or -1 */
 bool pad_rect(PadMode mode, int index, int width, int height, int dpi, PadRect *out);
 bool pad_enabled(const Prog *p, int index);
-/* True means dispatched. Calculation errors remain visible in the mode. */
+/* False on refusal or allocation failure, with state preserved. Calculation errors remain visible in the mode. */
 bool pad_standard(Standard *s, int index);
 bool pad_scientific(Scientific *s, int index);
 bool pad_programmer(Prog *p, int index);
