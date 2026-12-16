@@ -4,6 +4,7 @@
 #include "expr.h"
 #include "func.h"
 #include "history.h"
+#include "layout.h"
 #include "num.h"
 #include "prog.h"
 #include "standard.h"

@@ -187,7 +187,6 @@ void prog_toggle_bit(Prog *p, int index) {
 }
 
 static void key_digit(Prog *p, int digit) {
-    if (digit >= p->base) return;
     uint64_t limit = p->is_signed && p->base == 10 ? prog_mask(p->bits) >> 1 : prog_mask(p->bits);
     uint64_t current = p->entering ? p->value : 0;
     if (current > (limit - (uint64_t)digit) / (uint64_t)p->base) return;   /* would not fit the word */
@@ -272,6 +271,7 @@ static void key_equals(Prog *p) {
 
 void prog_key(Prog *p, ProgKey key) {
     if ((int)key < PROG_KEY_0 || (int)key > PROG_KEY_RCR) return;      /* not a key */
+    if (key <= PROG_KEY_F && (int)key >= p->base) return;
     if (p->error) {
         if (key == PROG_KEY_CE || key == PROG_KEY_CLEAR || key == PROG_KEY_BACKSPACE) clear_all(p);
         else if (key <= PROG_KEY_F) clear_all(p);
