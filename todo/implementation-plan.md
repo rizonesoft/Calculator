@@ -17,11 +17,11 @@ Sections: 2 | Checklist items: 8
 
 ### Phase 2: Window
 
-Sections: 8 | Checklist items: 38
+Sections: 8 | Checklist items: 41
 
 | Status | Reference   | Deliverable        | Needs                                                            | Items |
 | ------ | ----------- | ------------------ | ---------------------------------------------------------------- | ----- |
-| [ ]    | D01 T01 §7  | Backspace key      | sdk-backspace                                                    | 5     |
+| [ ]    | D01 T01 §7  | Backspace key      | sdk-backspace                                                    | 8     |
 | [ ]    | D01 T01 §8  | Display typography | text                                                             | 3     |
 | [ ]    | D01 T01 §9  | Screen reader      | uia                                                              | 3     |
 | [ ]    | D01 T01 §10 | Windows 11 caption | caption                                                          | 3     |
@@ -32,4 +32,4 @@ Sections: 8 | Checklist items: 38
 
 Progress: 2/10 verified sections, 4 ready to run now.
 
-Checklist: 10/46 items completed (includes Commit items).
+Checklist: 10/49 items completed (includes Commit items).
