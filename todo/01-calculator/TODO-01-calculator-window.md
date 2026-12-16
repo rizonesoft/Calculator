@@ -41,20 +41,26 @@ title: "TODO-01 -- Calculator Window"
 
 ## 1. Keypad layout and key map
 
+> **Started:** 2026-12-16T18:31:42Z
+
 The three layouts as data: which key sits where, its label, its engine event and its keyboard shortcut. No window.
 
 **Phase:** 1
 **Needs:** none
 **Surface:** no
 
+**Threat model:** Native C for Windows and Impossible OS with Python 3 build tests on WSL. Immutable tables serve concurrent readers and each caller owns its engine state. No files, links, devices or interpreter input are opened by the keypad. Treat all keyboard codes, modes, indices, dimensions and DPI from the host as untrusted.
+
+**Corrected 2026-12-16:** The original checklist left spacing, minimum size and key coverage implicit. Follow the explicit seven standard rows in `docs/os-roadmap.md` lines 19 to 25 and 119 over its conflicting 5 by 4 summary. Use the current exact engine APIs for all modes. Mode selectors, angle, base, width and bit controls belong to the windows in §3 and §5.
+
 **Build order:**
 
 1. Write `engine/layout.c`. Done when: every engine event is reachable from a key in some layout.
 2. Write the shortcut table. Done when: no two keys of one mode share a shortcut.
 
-- [ ] Describe the standard, scientific and programmer keypads in `engine/layout.c`. Done when: a test walks every key and the engine accepts each event. Cheaper substitute: positions written in the window.
-- [ ] Map keyboard input to keys in `engine/keys.c`, numeric keypad included. Done when: a recorded typed sum gives the same display as the pressed one. Cheaper substitute: digits only.
-- [ ] Compute key rectangles for any size and DPI. Done when: 1,000 random sizes give no overlap and no gap beyond the spacing. Cheaper substitute: one fixed size.
+- [ ] Describe the standard, scientific and programmer keypads in `engine/layout.c`. Done when: tests check the standard row order and labels, cover every StdKey and ProgKey in `engine/standard.h` and `engine/prog.h`, and exercise every scientific insertion and edit through `engine/expr.h` including the functions and constants in `docs/os-roadmap.md` lines 74 to 77. Cheaper substitute: positions written in the window.
+- [ ] Map keyboard input to keys in `engine/keys.c`, numeric keypad included. Done when: the main keyboard, numpad and pressed keys each produce 46 from 12 + 34 Enter, all shortcuts round trip uniquely per mode, unknown codes have no effect and the editing and programmer mappings match `docs/os-roadmap.md` lines 45 and 104. Cheaper substitute: digits only.
+- [ ] Compute key rectangles in `engine/layout.c` for any size and DPI. Done when: for each mode 1,000 random sizes plus boundary cases verify full coverage with no overlap and only the scaled 2 px gaps, minimum 40 px keys at 96 DPI per `docs/os-roadmap.md` line 119, and clean refusal without output changes for invalid indices, modes, nonpositive DPI or insufficient space followed by a successful resize. Cheaper substitute: one fixed size.
 - [ ] Commit: `engine: keypad layout`
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
