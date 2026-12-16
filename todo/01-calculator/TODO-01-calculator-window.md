@@ -241,10 +241,14 @@ The work moved here from the Impossible OS roadmap. Each of its items is built, 
 
 ## 7. Backspace key
 
+> **Started:** 2026-12-16T22:46Z
+
 Adopt CalculatorBackspace U+E94F from the SDK manifest. Approval 1797456561920200-c5ab91 replaces B with B1 Rounded, Regular only, for SDK request 1797448269313111-8dd579. Compare the 16 and 20 px sources against `approved-B1/` in the backspace previews before adoption.
 
 **Phase:** 2
 **Needs:** sdk-backspace
+**Threat model:** Native Windows Standard key and offline preview, pinned SDK artwork, WSL build and Windows interaction tests. Treat pointer and keyboard streams, cancelled holds, scale and theme changes, absent or altered references, SDK revisions and interrupted capture writes as fallible. Use isolated captures and compare before replacing approved assets. No persistent state or private glyph library.
+**Corrected 2026-12-17:** SDK source files under `icons/source/approved/` must match B1 exactly. Generated regular artwork can convert quadratic curves to equivalent cubics. Compare rendered geometry, both sizes and Regular style. Exercise the production key in isolation with SDK drawing at 96, 120, 144, 192 and 288 DPI on native canvases, retaining both themes for inspection. Reject an absent, misaligned, wrong-sized or substituted symbol and changes outside the preview key. Test one action on release, repeated deletion on hold, exit and cancellation without extra deletion.
 **Surface:** yes
 **Fidelity:** `design/SPEC.md` Standard, `design/frames/standard-compact-dark.png` and its light companion with the approved B1 revision.
 **Job:** delete one digit or hold to repeat.
