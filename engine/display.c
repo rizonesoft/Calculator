@@ -13,24 +13,24 @@ static bool digit(char c) { return c >= '0' && c <= '9'; }
 static bool sign(char c) { return c == '+' || c == '-'; }
 
 /* Check optional grouping before consuming any fractional or exponent digits. */
-static bool whole(const char *s, size_t n, size_t *pos, const char *mark, size_t group, DisplayDecimal *value,
+static int whole(const char *s, size_t n, size_t *pos, const char *mark, size_t group, DisplayDecimal *value,
                   size_t *count) {
     size_t width = txt_len(mark), run = 0;
     bool separated = false;
     while (*pos < n) {
         if (digit(s[*pos])) {
-            if (*count == DISPLAY_DIGITS) return false;
+            if (*count == DISPLAY_DIGITS) return CALC_OVERFLOW;
             value->digits[(*count)++] = s[(*pos)++];
             run++;
         } else if (width && n - *pos >= width && !memcmp(s + *pos, mark, width)) {
-            if (!run || run > group || (separated && run != group)) return false;
+            if (!run || run > group || (separated && run != group)) return CALC_SYNTAX;
             separated = true;
             run = 0;
             *pos += width;
         } else
             break;
     }
-    return !separated || run == group;
+    return !separated || run == group ? CALC_OK : CALC_SYNTAX;
 }
 
 static int decimal(DisplayLocale locale, const char *s, size_t n, bool entry, DisplayDecimal *value) {
@@ -39,7 +39,8 @@ static int decimal(DisplayLocale locale, const char *s, size_t n, bool entry, Di
     if (n > DISPLAY_DIGITS * 2 + 32) return CALC_OVERFLOW;
     size_t pos = n && sign(*s) ? 1 : 0, count = 0;
     value->negative = n && *s == '-';
-    if (!whole(s, n, &pos, mark, 3, value, &count)) return CALC_SYNTAX;
+    int error = whole(s, n, &pos, mark, 3, value, &count);
+    if (error) return error;
     size_t integer = count;
     if (pos < n && s[pos] == locale.decimal) {
         pos++;
@@ -80,19 +81,7 @@ int display_paste(DisplayLocale locale, const char *text, size_t len, Num *out) 
     DisplayDecimal v;
     int error = decimal(locale, text, len, false, &v);
     if (error) return error;
-    char raw[DISPLAY_DIGITS + 16];
-    size_t i = 0;
-    const char *mark = separator(locale);
-    for (size_t j = 0; j < len;) {
-        if (*mark && text[j] == *mark)
-            j += txt_len(mark);
-        else {
-            if (i == sizeof raw) return CALC_OVERFLOW;
-            raw[i++] = text[j] == locale.decimal ? '.' : text[j];
-            j++;
-        }
-    }
-    Num result = num_parse_exact(raw, i);
+    Num result = num_from_decimal_exact(v.digits, txt_len(v.digits), v.negative, v.power);
     error = num_err(&result);
     if (error)
         num_free(&result);
@@ -206,7 +195,7 @@ int display_word(DisplayLocale locale, const char *text, size_t len, int base, i
     DisplayDecimal tmp;
     if (base == 2 || base == 10) {
         size_t count = 0;
-        if (!whole(text, len, &pos, base == 2 ? " " : separator(locale), base == 2 ? 4 : 3, &tmp, &count) ||
+        if (whole(text, len, &pos, base == 2 ? " " : separator(locale), base == 2 ? 4 : 3, &tmp, &count) ||
             pos != len || (base == 2 && count < len && count % 4))
             return CALC_SYNTAX;
         text = tmp.digits;

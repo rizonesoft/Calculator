@@ -298,7 +298,38 @@ static bool is_digit(char c) {
     return c >= '0' && c <= '9';
 }
 
-static Num parse_decimal(const char *s, size_t len, bool soft) {
+static Num from_decimal(Big mantissa, bool neg, int64_t scale10, bool soft) {
+    if (mantissa.err) {
+        int err = mantissa.err;
+        big_free(&mantissa);
+        return num_error(err);
+    }
+    if (big_is_zero(&mantissa)) {
+        big_free(&mantissa);
+        return num_zero();
+    }
+    if (scale10 > 10000 || scale10 < -5000) {
+        big_free(&mantissa);
+        return num_error(CALC_OVERFLOW);
+    }
+    Big den = scale10 > 0 ? big_pow10((uint32_t)scale10) : big_from_u64(1);
+    if (scale10 < 0) {
+        Big power = big_pow10((uint32_t)-scale10), scaled = big_mul(&mantissa, &power);
+        big_free(&power);
+        big_free(&mantissa);
+        mantissa = scaled;
+    }
+    return make(int_from_big(mantissa, neg), den, soft);
+}
+
+Num num_from_decimal_exact(const char *digits, size_t count, bool neg, int power) {
+    if (!digits || !count) return num_error(CALC_SYNTAX);
+    if (count > BIG_MAX_BITS * 3 / 10) return num_error(CALC_OVERFLOW);
+    for (size_t i = 0; i < count; i++) if (!is_digit(digits[i])) return num_error(CALC_SYNTAX);
+    return from_decimal(big_from_decimal(digits, count), neg, -(int64_t)power, false);
+}
+
+Num num_parse(const char *s, size_t len) {
     size_t i = 0;
     bool neg = false;
     if (i < len && (s[i] == '+' || s[i] == '-')) neg = s[i++] == '-';
@@ -335,39 +366,11 @@ static Num parse_decimal(const char *s, size_t len, bool soft) {
     memcpy(digits + int_len, s + frac_start, frac_len);
     Big mantissa = big_from_decimal(digits, total);
     calc_free(digits);
-    if (mantissa.err) {
-        int err = mantissa.err;
-        big_free(&mantissa);
-        return num_error(err);
-    }
-    if (big_is_zero(&mantissa)) {
-        big_free(&mantissa);
-        return num_zero();
-    }
-    if (exponent_huge || exponent > 5000 || exponent < -5000) {
+    if (!mantissa.err && !big_is_zero(&mantissa) && (exponent_huge || exponent > 5000 || exponent < -5000)) {
         big_free(&mantissa);
         return num_error(CALC_OVERFLOW);
     }
-    int64_t scale10 = (int64_t)frac_len - exponent;
-    Big den = big_from_u64(1);
-    if (scale10 > 0) {
-        big_free(&den);
-        den = big_pow10((uint32_t)scale10);
-    } else if (scale10 < 0) {
-        Big power = big_pow10((uint32_t)-scale10), scaled = big_mul(&mantissa, &power);
-        big_free(&power);
-        big_free(&mantissa);
-        mantissa = scaled;
-    }
-    return make(int_from_big(mantissa, neg), den, soft);
-}
-
-Num num_parse(const char *s, size_t len) {
-    return parse_decimal(s, len, true);
-}
-
-Num num_parse_exact(const char *s, size_t len) {
-    return parse_decimal(s, len, false);
+    return from_decimal(mantissa, neg, (int64_t)frac_len - exponent, true);
 }
 
 int num_to_text(const Num *x, char *out, size_t cap) {
