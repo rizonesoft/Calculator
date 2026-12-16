@@ -75,11 +75,19 @@ Test each required digit, decimal, operator, both Enter sources, edit key and sh
 
 ## 2. Display fitting
 
+> **Started:** 2026-12-16T18:56:21Z
+
 The number shrinks to fit, groups its digits by the user's own separators and never cuts a digit silently.
 
 **Phase:** 1
 **Needs:** none
 **Surface:** no
+
+**Threat model:** Native C on Windows and Impossible OS, built and tested from WSL with Python 3. Concurrent callers share no mutable formatting data and own distinct buffers. No filesystem, device or link access. Treat pasted bytes, locale data, caret offsets, size lists, measured widths and capacity as untrusted, with valid pointers for any declared buffers.
+
+**Corrected 2026-12-16:** The original four separators and paste equality were unspecified. Use comma, point, regular space and narrow no-break space for groups of three, with a distinct point or comma decimal mark, and support no grouping. Carets are UTF-8 byte boundaries, retaining the count of preceding digits. Test insertion and deletion across group boundaries, signs, fractions, partial entry and signed exponents. Reject invalid inputs or insufficient capacity without partial output. Preserve the original result on no fit and report shortening explicitly. Use caller measurements of the complete text at each size, independent of size order. Defaults affect the display API and fixtures only.
+
+Test equality against the visible numeric value, including rounded results from `num_to_text` in `engine/num.h`, never an unseen remainder. For programmer values preserve `prog_format` base, binary nibbles, signedness and width. Exercise maximum-length outputs from all modes, malformed groups, invalid UTF-8, embedded NUL, overflow and recovery. Expose the API in `engine/engine.h`, register `engine/display.c` in `CMakeLists.txt` and invoke independent fixtures in `tests/engine_tests.c`. Native measurement and clipboard integration belong to §3 and §5.
 
 **Build order:**
 
@@ -87,8 +95,8 @@ The number shrinks to fit, groups its digits by the user's own separators and ne
 2. Add fitting. Done when: every result has a size that fits or says it is shortened.
 
 - [ ] Group whole digits with caller-given separators in `engine/display.c`. Done when: typing inside a grouped number keeps the caret's digit. Cheaper substitute: commas always.
-- [ ] Choose the largest of a list of sizes that fits a width. Done when: the longest result of each mode fits or is marked. Cheaper substitute: clipping.
-- [ ] Read pasted text back into a number in the user's format. Done when: every shown value pastes back equal. Cheaper substitute: digits and points only.
+- [ ] In `engine/display.c` choose the largest of a list of sizes that fits a width. Done when: the longest result of each mode fits or is marked. Cheaper substitute: clipping.
+- [ ] In `engine/display.c` read pasted text back into a number in the user's format. Done when: every shown value pastes back equal. Cheaper substitute: digits and points only.
 - [ ] Commit: `engine: display fitting`
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
