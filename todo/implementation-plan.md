@@ -12,7 +12,7 @@ Sections: 1 | Checklist items: 7
 
 | Status | Reference  | Deliverable                                  | Needs | Items |
 | ------ | ---------- | -------------------------------------------- | ----- | ----- |
-| [ ]    | D01 T02 §7 | Native frames and layouts against the design | none  | 7     |
+| [x]    | D01 T02 §7 | Native frames and layouts against the design | none  | 7     |
 
 ### Phase 1: Engine
 
@@ -79,6 +79,6 @@ Sections: 1 | Checklist items: 3
 | ------ | ----------- | ------------------- | -------- | ----- |
 | [ ]    | D01 T02 §28 | The operator's look | operator | 3     |
 
-Progress: 2/38 verified sections, 8 withdrawn, 6 ready to run now.
+Progress: 3/38 verified sections, 8 withdrawn, 6 ready to run now.
 
-Checklist: 16/217 items completed (includes Commit items).
+Checklist: 17/217 items completed (includes Commit items).

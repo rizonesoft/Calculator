@@ -39,7 +39,7 @@ title: "TODO-02 -- Calculator on Windows 11"
 | 4 | §4 | Dates | -- | [ ] |
 | 5 | §5 | Converter results | T01 §2 | [ ] |
 | 6 | §6 | Everything that is kept | §2, §3, §5 | [ ] |
-| 7 | §7 | Native frames and layouts against the design | -- | [ ] |
+| 7 | §7 | Native frames and layouts against the design | -- | [x] |
 | 8 | §8 | Selenium UI and the colours of the contract | §7 | [ ] |
 | 9 | §9 | Window, first row and pages | §7, §8, §1 | [ ] |
 | 10 | §10 | Windows 11 title bar | §9 | [ ] |
@@ -223,9 +223,12 @@ The design is in `design/`. This is the tool that will judge the built program. 
 - [x] Refuse what is missing or wrong. Done when: a missing state, a wrong size, an element moved by a pixel, an erased text and a colour three steps off each fail by name in `tests/test_check_native.py`. Cheaper substitute: a score.
 - [x] Write the difference picture of a failed state to the scratch folder. Done when: its path is in the output. Cheaper substitute: a plain no.
 - [x] Remove `tools/check_frames.py`, `tests/test_frames.py` and the old start `--capture-standard`, which compare with frames that are gone. Done when: no executable, active test or current usage instruction names them (excluding this retirement item and history), and what they proved about planted differences is proved by `tests/test_check_native.py`. Cheaper substitute: keeping both.
-- [ ] Commit: `tools: native frames and layouts against the design`
+- [x] Commit: `tools: native frames and layouts against the design`
 
 **Test checkpoint:** `python3 design/check_design.py` prints that all frames and layouts match, and `python3 -m unittest tests.test_check_native` passes.
+
+> **Verified:** 2026-12-17 | §7 | e5ce4e0131c5843d68482982c599bf5204c66828
+> **Review:** `docs/reviews/d01-t02-s7.json`
 
 ## 8. Selenium UI and the colours of the contract
 
