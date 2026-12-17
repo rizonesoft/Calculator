@@ -20,6 +20,7 @@
     "third-party",
     "operator",
     "sdk-backspace",
+    "sdk-activation",
     "text",
     "uia",
     "caption",
@@ -46,6 +47,13 @@
       "cd ../SDK && git grep -qE \"$1\" HEAD -- icons/manifest.json && green=$(gh run list --workflow build.yml --branch main --status success --limit 1 --json headSha --jq '.[0].headSha') && git merge-base --is-ancestor \"$green\" HEAD && git grep -qE \"$1\" \"$green\" -- icons/manifest.json",
       "sdk-backspace",
       "\"name\"[[:space:]]*:[[:space:]]*\"CalculatorBackspace\""
+    ],
+    "sdk-activation": [
+      "bash",
+      "-c",
+      "cd ../SDK && green=$(gh run list --workflow build.yml --branch main --status success --limit 1 --json headSha --jq '.[0].headSha') && git merge-base --is-ancestor \"$green\" HEAD && git grep -Eq \"$1\" \"$green\" -- include/impossible/window.h",
+      "sdk-activation",
+      "im_window_(is_)?active[ (]|bool[[:space:]]+(is_)?active[ ;]|IM_WINDOW_(ACTIV[A-Z_]*|FOCUS_GAINED)"
     ],
     "text": [
       "python3",

@@ -282,7 +282,7 @@ The design is in `design/`. This is the tool that will judge the built program. 
 One typeface and one table of colours. Lato and Liberation Sans, which `src/faces.c` embeds, go.
 
 **Phase:** 2
-**Needs:** display-session
+**Needs:** display-session, sdk-activation
 **Surface:** yes
 **Fidelity:** `design/SPEC.md` "Colours" and "Acceptance", `design/frames/`, `design/layout.json`.
 **Job:** read every word and number at a glance.
@@ -295,6 +295,8 @@ One typeface and one table of colours. Lato and Liberation Sans, which `src/face
 **Corrected 2026-12-17:** Link colours and surface into Calculator and its window tests. Check the independent contract values, alpha, stops, named resources and rendered keys including contrast and the primary action. Exercise the production event and paint paths. Request SDK Mica and verify twenty pixels per theme and state against the 160 degree gradient, premultiplied at 80 percent only with an accepted backdrop and transparency enabled. Test refusal and disabled transparency at full opacity, inactive solid base and restoration after activation. Use the SDK for native activation state. The capture producer and header replacement remain in §9.
 
 **Corrected 2026-12-17:** Default to System. Explicit Light and Dark survive system changes. Contrast temporarily overrides all three and restores the preference on exit. Refresh accent resources on each change without replacing the approved cyan and orange. Prove the next frame changes without losing input, calculation or history. Plant faults in palette, coverage, rendering and input retention. Preference storage belongs to §6 and Settings read-back to §20.
+
+**Parked 2026-12-17:** Impossible SDK request 1797479510061984-90ae35. At a097f8e, src/window.c:326 reports loss but exposes no activation state for first paint and reactivation. Wire the active flag in src/paint.c to the green SDK API and exercise real deactivation and reactivation including an owned popup. The inactive solid base currently has direct rendering tests only. The four explicit mathematical marks use Argon through SDK glyph APIs. Windows proof passed at 8627f4f. Run the section round and completion on resumption.
 
 **Build order:**
 

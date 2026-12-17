@@ -33,34 +33,34 @@ Sections: 8 | Checklist items: 41
 
 Sections: 26 | Checklist items: 156
 
-| Status | Reference   | Deliverable                                 | Needs                          | Items |
-| ------ | ----------- | ------------------------------------------- | ------------------------------ | ----- |
-| [-]    | D01 T01 §7  | Backspace key                               | none                           | 8     |
-| [-]    | D01 T01 §8  | Display typography                          | none                           | 3     |
-| [-]    | D01 T01 §9  | Screen reader                               | none                           | 3     |
-| [-]    | D01 T01 §10 | Windows 11 caption                          | none                           | 3     |
-| [-]    | D01 T01 §3  | Standard parity                             | none                           | 9     |
-| [-]    | D01 T01 §4  | History and memory                          | none                           | 6     |
-| [-]    | D01 T01 §5  | Other modes                                 | none                           | 6     |
-| [-]    | D01 T01 §6  | OS roadmap                                  | none                           | 3     |
-| [ ]    | D01 T02 §8  | Selenium UI and the colours of the contract | display-session                | 6     |
-| [ ]    | D01 T02 §9  | Window, first row and pages                 | display-session                | 8     |
-| [ ]    | D01 T02 §10 | Windows 11 title bar                        | display-session, caption       | 6     |
-| [ ]    | D01 T02 §12 | Backspace symbol                            | display-session, sdk-backspace | 6     |
-| [ ]    | D01 T02 §11 | Standard                                    | display-session, text          | 8     |
-| [ ]    | D01 T02 §13 | Copy and paste                              | display-session, menus         | 6     |
-| [ ]    | D01 T02 §14 | Navigation pane                             | display-session, nav           | 6     |
-| [ ]    | D01 T02 §15 | History and memory pane                     | display-session, scroll        | 7     |
-| [ ]    | D01 T02 §16 | Scientific                                  | display-session, text          | 7     |
-| [ ]    | D01 T02 §17 | Programmer                                  | display-session, menus         | 8     |
-| [ ]    | D01 T02 §18 | Converter                                   | display-session, menus         | 6     |
-| [ ]    | D01 T02 §19 | Date calculation                            | display-session, dates, menus  | 6     |
-| [ ]    | D01 T02 §20 | Settings                                    | display-session, settings      | 6     |
-| [ ]    | D01 T02 §21 | Keep on top                                 | display-session                | 5     |
-| [ ]    | D01 T02 §22 | What waits for the next start               | display-session                | 5     |
-| [ ]    | D01 T02 §23 | Screen reader                               | display-session, uia           | 8     |
-| [ ]    | D01 T02 §24 | Resize and maximise                         | display-session                | 4     |
-| [ ]    | D01 T02 §25 | Every scale, contrast and size              | display-session                | 7     |
+| Status | Reference   | Deliverable                                 | Needs                           | Items |
+| ------ | ----------- | ------------------------------------------- | ------------------------------- | ----- |
+| [-]    | D01 T01 §7  | Backspace key                               | none                            | 8     |
+| [-]    | D01 T01 §8  | Display typography                          | none                            | 3     |
+| [-]    | D01 T01 §9  | Screen reader                               | none                            | 3     |
+| [-]    | D01 T01 §10 | Windows 11 caption                          | none                            | 3     |
+| [-]    | D01 T01 §3  | Standard parity                             | none                            | 9     |
+| [-]    | D01 T01 §4  | History and memory                          | none                            | 6     |
+| [-]    | D01 T01 §5  | Other modes                                 | none                            | 6     |
+| [-]    | D01 T01 §6  | OS roadmap                                  | none                            | 3     |
+| [ ]    | D01 T02 §8  | Selenium UI and the colours of the contract | display-session, sdk-activation | 6     |
+| [ ]    | D01 T02 §9  | Window, first row and pages                 | display-session                 | 8     |
+| [ ]    | D01 T02 §10 | Windows 11 title bar                        | display-session, caption        | 6     |
+| [ ]    | D01 T02 §12 | Backspace symbol                            | display-session, sdk-backspace  | 6     |
+| [ ]    | D01 T02 §11 | Standard                                    | display-session, text           | 8     |
+| [ ]    | D01 T02 §13 | Copy and paste                              | display-session, menus          | 6     |
+| [ ]    | D01 T02 §14 | Navigation pane                             | display-session, nav            | 6     |
+| [ ]    | D01 T02 §15 | History and memory pane                     | display-session, scroll         | 7     |
+| [ ]    | D01 T02 §16 | Scientific                                  | display-session, text           | 7     |
+| [ ]    | D01 T02 §17 | Programmer                                  | display-session, menus          | 8     |
+| [ ]    | D01 T02 §18 | Converter                                   | display-session, menus          | 6     |
+| [ ]    | D01 T02 §19 | Date calculation                            | display-session, dates, menus   | 6     |
+| [ ]    | D01 T02 §20 | Settings                                    | display-session, settings       | 6     |
+| [ ]    | D01 T02 §21 | Keep on top                                 | display-session                 | 5     |
+| [ ]    | D01 T02 §22 | What waits for the next start               | display-session                 | 5     |
+| [ ]    | D01 T02 §23 | Screen reader                               | display-session, uia            | 8     |
+| [ ]    | D01 T02 §24 | Resize and maximise                         | display-session                 | 4     |
+| [ ]    | D01 T02 §25 | Every scale, contrast and size              | display-session                 | 7     |
 
 ### Phase 3: Endurance and release
 
