@@ -64,12 +64,18 @@ title: "TODO-02 -- Calculator on Windows 11"
 
 ## 1. Keypads of the approved design
 
+> **Started:** 2026-12-17T02:29Z
+
 `engine/layout.c` has the keypads of the design before this one. The measures, two bottom rows and the programmer's keys changed.
 
 **Phase:** 1
 **Needs:** none
 **Surface:** no
 **Threat model:** the engine runs in a program and in a kernel: no system call, no floating point, no unbounded loop; every input, seed and stored byte is untrusted; one thread per game or calculation.
+
+**Corrected 2026-12-17:** Start with `engine/layout.h` and `engine/keys.c`. Expose Converter and small-window key actions, Scientific editing actions and literal expression input. Keep the Standard consumer working, moving new pages and window-level commands to their existing sections. Test percentage versus remainder, reciprocal, square, sign, CE within expressions, clear and Backspace with evaluated results. Independently verify the shortcuts in the contract including F9, memory chords, typed Scientific letters, modifiers, keypad aliases, Programmer percent and all four hidden small-window actions.
+
+**Corrected 2026-12-17:** Compare all five keypad identities and boxes against `design/layout.json` after translating local coordinates to the client origin. Keep fractional edges to the contract's half-pixel tolerance before rasterization. Include both fixed memory strips and the vacant Converter cell. Prove scaled gaps, full bounds, even growth within pixel rounding, fixed small dimensions and below-minimum rejection. Retain invalid input coverage. Prove independent failures for placement, action and shortcut substitutions, accepting a disabled digit and uneven resizing.
 
 **Build order:**
 
