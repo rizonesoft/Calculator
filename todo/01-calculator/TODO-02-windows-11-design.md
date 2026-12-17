@@ -232,7 +232,7 @@ One format for mode, values, history, memory and settings.
 1. Write `engine/store.c`. Done when: every broken file is survived.
 2. Write `src/store_file.c`. Done when: a kill leaves the old or the new file.
 
-- [ ] Write the format with a version and a checksum in `engine/store.c`. Done when: mode, current value, history, memory, all twelve validated Converter pairs including swaps, angle, settings, both dates, date calculation mode, Add or Subtract and three offsets read back equal. Reject damaged dates and offsets. Cheaper substitute: plain text with no check.
+- [ ] Write the format with a version and a checksum in `engine/store.c`. Done when: mode, current value, history, memory, all twelve validated Converter pairs including swaps, angle, settings including System, Light or Dark preference, both dates, date calculation mode, Add or Subtract and three offsets read back equal. Reject damaged dates and offsets. Cheaper substitute: plain text with no check.
 - [ ] Read any bytes in `engine/store.c`. Done when: each cut-off prefix and 100,000 random files give a clean start or the data and never a crash. Cheaper substitute: trusting the file.
 - [ ] Keep what a newer version wrote and this one does not know. Done when: an unknown field is still there after a save. Cheaper substitute: dropping it.
 - [ ] Replace the file in one step in `src/store_file.c`. Done when: killing the program at 200 random moments leaves the old or the new file. Cheaper substitute: writing in place.
@@ -277,6 +277,8 @@ The design is in `design/`. This is the tool that will judge the built program. 
 
 ## 8. Selenium UI and the colours of the contract
 
+> **Started:** 2026-12-17T03:52Z
+
 One typeface and one table of colours. Lato and Liberation Sans, which `src/faces.c` embeds, go.
 
 **Phase:** 2
@@ -288,6 +290,12 @@ One typeface and one table of colours. Lato and Liberation Sans, which `src/face
 **Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
 **Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
 
+**Corrected 2026-12-17:** Measure the actual Selenium UI faces at every distinct character, size and weight in the layout against Chromium canvas advances from the approved page. Verify native ink, weight and coverage as well as the quarter-pixel limit. Selenium UI omits √, π, ˣ and ʸ. Use SDK font fallback for those runs and reject missing glyphs. Replace the old faces and notices in the shipped assets, code and README, keeping historical records. Compare the same release build against 3,607,552 bytes at fd5a37f.
+
+**Corrected 2026-12-17:** Link colours and surface into Calculator and its window tests. Check the independent contract values, alpha, stops, named resources and rendered keys including contrast and the primary action. Exercise the production event and paint paths. Request SDK Mica and verify twenty pixels per theme and state against the 160 degree gradient, premultiplied at 80 percent only with an accepted backdrop and transparency enabled. Test refusal and disabled transparency at full opacity, inactive solid base and restoration after activation. Use the SDK for native activation state. The capture producer and header replacement remain in §9.
+
+**Corrected 2026-12-17:** Default to System. Explicit Light and Dark survive system changes. Contrast temporarily overrides all three and restores the preference on exit. Refresh accent resources on each change without replacing the approved cyan and orange. Prove the next frame changes without losing input, calculation or history. Plant faults in palette, coverage, rendering and input retention. Preference storage belongs to §6 and Settings read-back to §20.
+
 **Build order:**
 
 1. Embed the faces. Done when: each weight measures as in the design.
@@ -297,7 +305,7 @@ One typeface and one table of colours. Lato and Liberation Sans, which `src/face
 - [ ] Write the colours and gradients of `design/SPEC.md` "Colours" for dark, light and contrast in `src/colours.c`. Done when: a test finds no colour value in any other file of `src/`. Cheaper substitute: a colour where it is used.
 - [ ] Draw the window's surface over Mica, and whole when transparency is off or the window is inactive, in `src/surface.c`. Done when: both forms equal the contract's fill at 20 points. Cheaper substitute: a flat grey.
 - [ ] Follow the system's theme, contrast and accent while running in `src/colours.c`. Done when: each change is in the next frame and nothing typed or played is lost. Cheaper substitute: a restart.
-- [ ] Remove Lato, Liberation Sans and their notices from `assets/fonts/` and `src/faces.c`. Done when: no file names them and the program is smaller. Cheaper substitute: leaving them.
+- [ ] Remove Lato, Liberation Sans and their notices from `assets/fonts/` and `src/faces.c`. Done when: no shipped file or active README names them and the program is smaller. Cheaper substitute: leaving them.
 - [ ] Commit: `window: typeface, colours and surface`
 
 **Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.
@@ -626,7 +634,7 @@ Each setting acts at once and is kept.
 2. Turn each one both ways. Done when: each is read back.
 
 - [ ] Build with an SDK that has switches, menus and the content dialog, by moving `sdk.json` to a green commit in a commit of its own when the pinned one lacks it. Done when: `python3 tools/sdk_ready.py --pinned settings` exits 0 and the build passes. Cheaper substitute: an unpinned copy.
-- [ ] Show theme, digit grouping, angle, history and About in `src/settings.c`. Done when: the state Settings passes. Cheaper substitute: a dialog.
+- [ ] Read back the stored System, Light or Dark preference and show theme, digit grouping, angle, history and About in `src/settings.c`. Done when: the state Settings passes. Cheaper substitute: a dialog.
 - [ ] Apply each at once on every page. Done when: result, history and converter group digits, or do not, in the next frame. Cheaper substitute: a restart.
 - [ ] Ask before turning history off removes what is there. Done when: Cancel keeps it. Cheaper substitute: removing it in silence.
 - [ ] Show version, licence and notices in About. Done when: each equals the files in the archive. Cheaper substitute: a link.
