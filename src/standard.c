@@ -128,6 +128,7 @@ static void activate(im_window *window, int control) {
     }
     if (control == THEME) {
         app->light = !app->light;
+        app->theme = app->light ? FORCE_LIGHT : FORCE_DARK;
         return;
     }
     if (control == RESULT) {
@@ -180,6 +181,8 @@ bool calculator_event(im_window *window, const im_event *e) {
     Calculator *a = window->user;
     int target = hit(a, e->x, e->y);
     switch (e->kind) {
+    case IM_THEME_CHANGED:
+        return true;
     case IM_TOUCH_DOWN:
     case IM_POINTER_DOWN:
         a->focus = NO_CONTROL;
@@ -271,6 +274,7 @@ bool calculator_init(Calculator *a, im_window *window) {
                           .min_height = 481,
                           .user = a,
                           .paint = calculator_paint,
+                          .backdrop = IM_BACKDROP_MICA,
                           .event = calculator_event,
                           .tick = calculator_tick};
     im_win_host_init(&a->host, window);

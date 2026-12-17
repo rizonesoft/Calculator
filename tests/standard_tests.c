@@ -1,15 +1,17 @@
-#include "../src/standard.h"
 #include "../engine/text.h"
+#include "../src/standard.h"
+#include "../src/surface.h"
+#include <impossible/file.h>
 
 static int failures, reads, writes;
 static char clipboard[256];
 static bool busy;
-#define TEST(x)                                                                                                   \
-    do {                                                                                                          \
-        if (!(x)) {                                                                                               \
-            im_print("Failed: " #x "\n");                                                                         \
-            failures++;                                                                                           \
-        }                                                                                                         \
+#define TEST(x)                                                                                              \
+    do {                                                                                                     \
+        if (!(x)) {                                                                                          \
+            im_print("Failed: " #x "\n");                                                                    \
+            failures++;                                                                                      \
+        }                                                                                                    \
     } while (0)
 
 static im_host_result read_text(void *ctx, char *buf, size_t cap, size_t *len) {
@@ -90,6 +92,173 @@ static void test_paint(im_window *w) {
         TEST(r.y == (194 * dpi + 48) / 96);
         im_free(canvas.pixels);
     }
+}
+
+static void test_advances(Calculator *a) {
+    static const struct {
+        int cp, size, weight, advance;
+    } cases[] = {
+#include "advances.inc"
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        const im_font *face = calculator_face(a, cases[i].weight, cases[i].cp);
+        uint16_t id = im_font_glyph_index(face, cases[i].cp);
+        im_glyph_metrics metrics;
+        TEST(id && im_font_glyph_metrics(face, id, &metrics));
+        if (!id) continue;
+        int size = cases[i].size * IM_ONE;
+        int diff = im_font_scale_units(face, metrics.advance_width, size) - cases[i].advance;
+        TEST(diff >= -IM_ONE / 4 && diff <= IM_ONE / 4);
+        uint32_t pixels[64 * 64] = {0};
+        im_surface surface = {.pixels = pixels, .width = 64, .height = 64, .stride = 64, .scale = IM_ONE};
+        TEST(im_font_draw_glyph(&surface, im_host_allocator(&a->host), face, id, 6 * IM_ONE, 48 * IM_ONE,
+                                size, 0xffffffff));
+        int ink = 0;
+        for (int j = 0; j < 64 * 64; j++)
+            if (pixels[j]) ink++;
+        TEST((ink != 0) == (cases[i].cp != 32));
+    }
+}
+
+static im_appearance system_style;
+
+static im_host_result appearance(void *ctx, im_appearance *style) {
+    (void)ctx;
+    *style = system_style;
+    return IM_HOST_OK;
+}
+
+static bool near_colour(uint32_t got, uint32_t want) {
+    for (int shift = 0; shift < 24; shift += 8) {
+        int difference = (int)((got >> shift) & 255) - (int)((want >> shift) & 255);
+        if (difference < -1 || difference > 1) return false;
+    }
+    return true;
+}
+
+static void check_background(im_canvas *canvas, bool light, bool mica, bool backdrop) {
+    /* Project pixel centres directly on the gradient axis. Sample both margins. */
+    static const int rgb[2][3][3] = {{{31, 41, 54}, {27, 35, 47}, {26, 36, 52}},
+                                     {{238, 244, 250}, {234, 240, 247}, {230, 238, 248}}};
+    for (int j = 0; j < 20; j++) {
+        int x = j % 2 ? 318 : 1, y = 12 + j * 24;
+        double t =
+            ((x + .5) * .3420201433 + (y + .5) * .9396926208) / (320 * .3420201433 + 481 * .9396926208);
+        int k = t < .55 ? 0 : 1;
+        double part = k ? (t - .55) / .45 : t / .55;
+        uint32_t expected = 0;
+        for (int i = 0; i < 3; i++) {
+            double value = rgb[light][k][i] * (1 - part) + rgb[light][k + 1][i] * part;
+            expected = expected * 256 + (uint32_t)(value * (mica ? .8 : 1) + .5);
+        }
+        uint32_t got = canvas->pixels[y * 320 + x];
+        TEST(near_colour(got, expected));
+        if (backdrop) TEST((got >> 24) == (mica ? 204 : 255));
+    }
+}
+
+static void test_appearance(im_window *w) {
+    Calculator *a = w->user;
+    a->host.appearance = appearance;
+    a->theme = FOLLOW_SYSTEM;
+    im_appearance_defaults(&system_style);
+    key(w, 27, 0);
+    type(w, "12+3=45");
+    size_t count = history_count(&a->history);
+    TEST(count > 0 && txt_eq(a->shown, "45"));
+    im_canvas canvas = {.width = 320, .height = 481, .scale = 1, .pixels = im_alloc(320 * 481 * 4)};
+    if (!canvas.pixels) {
+        TEST(false);
+        return;
+    }
+    for (int light = 0; light < 2; light++) {
+        system_style.palette.theme = light ? IM_LIGHT : IM_DARK;
+        im_palette palette = system_style.palette;
+        Colors c = calculator_colours(&palette, FOLLOW_SYSTEM);
+        TEST(c.ink == (light ? 0xe4000000 : 0xffffffff) && c.dim == (light ? 0x9e000000 : 0xc5ffffff));
+        TEST(c.disabled == (light ? 0x5c000000 : 0x5dffffff));
+        TEST(c.num == (light ? 0xe6ffffff : 0x14ffffff) && c.sub == (light ? 0x8cffffff : 0x0bffffff));
+        TEST(c.accent == (light ? 0xff006a86 : 0xff6be4fb) && c.orange == (light ? 0xffb64d00 : 0xffffa95c));
+        TEST(c.rule == (light ? 0x170b2540 : 0x17ffffff) && c.hot == (light ? 0x66ffffff : 0x1cffffff));
+        TEST(c.dialogtop == (light ? 0xffffffff : 0x0dffffff) &&
+             c.flyout == (light ? 0xfaf9fbfd : 0xf72b323c));
+        TEST(c.frame == (light ? 0x4d1c3a5c : 0x804a545f) && c.action_text == 0xff231504);
+        for (int state = 0; state < 3; state++) {
+            w->backdrop_active = state != 0;
+            system_style.transparency_enabled = state != 2;
+            TEST(w->event(w, &(im_event){.kind = IM_THEME_CHANGED}));
+            w->paint(w, &canvas);
+            TEST(!a->failed && a->light == light);
+            check_background(&canvas, light, state == 1, w->backdrop_active);
+            PadRect r;
+            if (state != 1) {
+                /* CSS gradient at the pixel centre, then source-over key or key2 in straight sRGB. */
+                TEST(near_colour(canvas.pixels[306 * 320 + 18], light ? 0xfdfefe : 0x2d3540));
+                TEST(near_colour(canvas.pixels[260 * 320 + 18], light ? 0xf6f9fc : 0x262e39));
+            }
+            TEST(calculator_bounds(a, 28, &r));
+            TEST(near_colour(canvas.pixels[(r.y + 2) * 320 + r.x + 10], 0xffb165));
+            TEST(near_colour(canvas.pixels[(r.y + r.h - 3) * 320 + r.x + 10], 0xff9b3f));
+            TEST(txt_eq(a->shown, "45") && count == history_count(&a->history));
+            if (im_has_argument(L"--frames")) {
+                const char *names[2][3] = {{"dark.raw", "dark-mica.raw", "dark-off.raw"},
+                                           {"light.raw", "light-mica.raw", "light-off.raw"}};
+                TEST(im_write(names[light][state], canvas.pixels, 320 * 481 * 4, false, "frame") == IM_OK);
+            }
+        }
+        im_surface surface = {.pixels = canvas.pixels,
+                              .width = 320,
+                              .height = 481,
+                              .stride = 320,
+                              .palette = palette,
+                              .scale = IM_ONE};
+        im_layer_ctx layer;
+        TEST(calculator_surface(&surface, &layer, im_host_allocator(&a->host), &c, true, true, false));
+        calculator_present(&layer);
+        for (int j = 0; j < 20; j++)
+            TEST(canvas.pixels[320 * 24 * j] == (light ? 0xfff3f3f3 : 0xff202020));
+    }
+    w->backdrop_active = false;
+    a->theme = FORCE_DARK;
+    system_style.palette.theme = IM_LIGHT;
+    w->paint(w, &canvas);
+    check_background(&canvas, false, false, false);
+    a->theme = FORCE_LIGHT;
+    system_style.palette.theme = IM_DARK;
+    w->paint(w, &canvas);
+    check_background(&canvas, true, false, false);
+    system_style.palette.theme = IM_CONTRAST;
+    system_style.palette.slot[IM_SLOT_COLOR_WINDOW] = 0xff111111;
+    system_style.palette.slot[IM_SLOT_COLOR_BUTTON_FACE] = 0xff112233;
+    system_style.palette.slot[IM_SLOT_COLOR_HIGHLIGHT] = 0xffffff00;
+    system_style.palette.slot[IM_SLOT_COLOR_HIGHLIGHT_TEXT] = 0xff000000;
+    w->paint(w, &canvas);
+    TEST((canvas.pixels[0] & 0xffffff) == 0x111111);
+    TEST((canvas.pixels[306 * 320 + 18] & 0xffffff) == 0x112233);
+    TEST((canvas.pixels[450 * 320 + 250] & 0xffffff) == 0x112233);
+    TEST((canvas.pixels[120 * 320 + 28] & 0xffffff) == 0x111111);
+    int equals_ink = 0;
+    for (int y = 440; y < 460; y++)
+        for (int x = 265; x < 285; x++)
+            if ((canvas.pixels[320 * y + x] & 0xffffff) == 0xffffff) equals_ink++;
+    TEST(equals_ink > 10);
+    if (im_has_argument(L"--frames"))
+        TEST(im_write("contrast.raw", canvas.pixels, 320 * 481 * 4, false, "frame") == IM_OK);
+    system_style.palette.theme = IM_DARK;
+    a->focus = 13;
+    for (int i = 0; i < 2; i++) {
+        uint32_t accent = i ? 0xffff0011 : 0xff00ff11;
+        system_style.palette.slot[IM_SLOT_ACCENT] = accent;
+        TEST(w->event(w, &(im_event){.kind = IM_THEME_CHANGED}));
+        w->paint(w, &canvas);
+        check_background(&canvas, true, false, false);
+        int hits = 0;
+        for (int j = 0; j < 320 * 481; j++)
+            if ((canvas.pixels[j] & 0xffffff) == (accent & 0xffffff)) hits++;
+        TEST(hits > 30);
+        TEST(!a->failed && txt_eq(a->shown, "45") && count == history_count(&a->history));
+    }
+    im_free(canvas.pixels);
 }
 
 int im_main(void) {
@@ -183,6 +352,14 @@ int im_main(void) {
     int focus = a.focus;
     key(&w, 13, 0);
     TEST(a.focus == focus && std_has_memory(&a.calc));
+    TEST(w.backdrop == IM_BACKDROP_MICA);
+    TEST(w.event(&w, &(im_event){.kind = IM_THEME_CHANGED}));
+    TEST(im_font_glyph_index(&a.regular, '1') != 0);
+    im_glyph_metrics glyph;
+    TEST(im_font_glyph_metrics(&a.regular, im_font_glyph_index(&a.regular, '1'), &glyph));
+    TEST(im_font_scale_units(&a.regular, glyph.advance_width, 16 * IM_ONE) == 565248);
+    test_advances(&a);
+    test_appearance(&w);
     test_paint(&w);
     calculator_free(&a);
     return failures ? 1 : 0;

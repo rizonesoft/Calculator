@@ -28,4 +28,4 @@ Each invocation gets `--design-state <slug> --theme <dark|light> --out <empty fo
 
 GPL-3.0-only. See [LICENSE](LICENSE).
 
-The unmodified Lato and Liberation Sans fonts in `assets/fonts/` are distributed under the [SIL Open Font License 1.1](assets/fonts/OFL.txt).
+[Selenium UI](assets/fonts/OFL.txt) and [Argon Regular](assets/fonts/Argon-OFL.txt) from Impossible Fonts are distributed under the SIL Open Font License 1.1. Argon supplies the mathematical symbols absent from Selenium UI.

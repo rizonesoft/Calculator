@@ -290,7 +290,7 @@ One typeface and one table of colours. Lato and Liberation Sans, which `src/face
 **Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
 **Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
 
-**Corrected 2026-12-17:** Measure the actual Selenium UI faces at every distinct character, size and weight in the layout against Chromium canvas advances from the approved page. Verify native ink, weight and coverage as well as the quarter-pixel limit. Selenium UI omits √, π, ˣ and ʸ. Use SDK font fallback for those runs and reject missing glyphs. Replace the old faces and notices in the shipped assets, code and README, keeping historical records. Compare the same release build against 3,607,552 bytes at fd5a37f.
+**Corrected 2026-12-17:** Measure the actual Selenium UI faces at every distinct character, size and weight in the layout against Chromium canvas advances from the approved page. Verify native ink, weight and coverage as well as the quarter-pixel limit. Selenium UI omits √, π, ˣ and ʸ. Use Impossible Fonts Argon Regular explicitly for those four mathematical marks and the SDK for font measurement, shaping and drawing. Its advances match the browser. Reject missing glyphs. General font fallback belongs to the SDK. Replace the old faces and notices in the shipped assets, code and README, keeping historical records. Compare the same release build against 3,607,552 bytes at fd5a37f.
 
 **Corrected 2026-12-17:** Link colours and surface into Calculator and its window tests. Check the independent contract values, alpha, stops, named resources and rendered keys including contrast and the primary action. Exercise the production event and paint paths. Request SDK Mica and verify twenty pixels per theme and state against the 160 degree gradient, premultiplied at 80 percent only with an accepted backdrop and transparency enabled. Test refusal and disabled transparency at full opacity, inactive solid base and restoration after activation. Use the SDK for native activation state. The capture producer and header replacement remain in §9.
 
@@ -301,11 +301,11 @@ One typeface and one table of colours. Lato and Liberation Sans, which `src/face
 1. Embed the faces. Done when: each weight measures as in the design.
 2. Write the colour table. Done when: no other file names a colour.
 
-- [ ] Embed Selenium UI Light, Regular, Semibold and Bold from Impossible Fonts with its licence in `assets/fonts/`. Done when: the advance of every character in `design/layout.json` is within a quarter pixel of the page's. Cheaper substitute: a system font.
-- [ ] Write the colours and gradients of `design/SPEC.md` "Colours" for dark, light and contrast in `src/colours.c`. Done when: a test finds no colour value in any other file of `src/`. Cheaper substitute: a colour where it is used.
+- [x] Embed Selenium UI Light, Regular, Semibold and Bold from Impossible Fonts with its licence in `assets/fonts/`. Done when: the advance of every character in `design/layout.json` is within a quarter pixel of the page's. Cheaper substitute: a system font.
+- [x] Write the colours and gradients of `design/SPEC.md` "Colours" for dark, light and contrast in `src/colours.c`. Done when: a test finds no colour value in any other file of `src/`. Cheaper substitute: a colour where it is used.
 - [ ] Draw the window's surface over Mica, and whole when transparency is off or the window is inactive, in `src/surface.c`. Done when: both forms equal the contract's fill at 20 points. Cheaper substitute: a flat grey.
-- [ ] Follow the system's theme, contrast and accent while running in `src/colours.c`. Done when: each change is in the next frame and nothing typed or played is lost. Cheaper substitute: a restart.
-- [ ] Remove Lato, Liberation Sans and their notices from `assets/fonts/` and `src/faces.c`. Done when: no shipped file or active README names them and the program is smaller. Cheaper substitute: leaving them.
+- [x] Follow the system's theme, contrast and accent while running in `src/colours.c`. Done when: each change is in the next frame and nothing typed or played is lost. Cheaper substitute: a restart.
+- [x] Remove Lato, Liberation Sans and their notices from `assets/fonts/` and `src/faces.c`. Done when: no shipped file or active README names them and the program is smaller. Cheaper substitute: leaving them.
 - [ ] Commit: `window: typeface, colours and surface`
 
 **Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.

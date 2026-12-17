@@ -1,16 +1,12 @@
-#include "standard.h"
-#include "identity.h"
-#include "icon.h"
-#include "gradient.h"
-#include "button.h"
-#include "ui/text.h"
 #include "../engine/text.h"
+#include "button.h"
+#include "gradient.h"
+#include "icon.h"
+#include "identity.h"
+#include "standard.h"
+#include "ui/text.h"
 
-typedef struct {
-    uint32_t bg, ink, dim, num, sub, accent, rule;
-} Colors;
-static const Colors dark = {0xff1e2936, 0xffedf6ff, 0xffb3c5d6, 0xff384757, 0xff293746, 0xff6be4fb, 0x18ffffff};
-static const Colors light = {0xffedf2f6, 0xff182839, 0xff54667a, 0xffffffff, 0xffe0e8ef, 0xff007896, 0x1911253e};
+#include "surface.h"
 
 typedef struct {
     im_surface surface;
@@ -29,20 +25,40 @@ static im_radii corners(int radius) {
     return (im_radii){v, v, v, v};
 }
 
-static void label(Paint *p, PadRect box, const char *text, const im_font *face, int size, uint32_t color, bool end,
+static void label(Paint *p, PadRect box, const char *text, int weight, int size, uint32_t color, bool end,
                   bool fit) {
     if (!*text) return;
-    im_text_style style = {.font = face, .color = color, .kerning = true};
+    im_text_style style = {.font = calculator_face(p->app, weight, 0), .color = color, .kerning = true};
+    size_t bytes = txt_len(text);
     int minimum = fit ? 12 : size;
     int inset = end ? px(p, fit ? 7 : 9) : 0;
     int space = box.w - inset;
     im_text_layout layout;
     for (int i = size; i >= minimum; i--) {
         style.font_size = px(p, i) * IM_ONE;
-        if (!im_text_layout_build(&layout, p->alloc, text, txt_len(text), &style)) {
+        if (!im_text_layout_build(&layout, p->alloc, text, bytes, &style)) {
             p->app->failed = true;
             return;
         }
+        /* Keep the SDK baseline and kerning for the label. Math marks have their own face and advance. */
+        im_fixed shift = 0;
+        for (uint32_t g = 0; g < layout.glyph_count; g++) {
+            im_text_glyph *item = &layout.glyphs[g];
+            item->x += shift;
+            if (item->glyph_id) continue;
+            uint32_t cp;
+            im_utf8_decode(text + item->byte_offset, bytes - item->byte_offset, &cp);
+            const im_font *math = calculator_face(p->app, weight, cp);
+            im_glyph_metrics metrics;
+            uint16_t id = im_font_glyph_index(math, cp);
+            if (!id || !im_font_glyph_metrics(math, id, &metrics)) {
+                im_text_layout_destroy(&layout);
+                p->app->failed = true;
+                return;
+            }
+            shift += im_font_scale_units(math, metrics.advance_width, style.font_size) - item->advance;
+        }
+        layout.width += shift;
         if (fit && layout.glyph_count > 1) {
             im_fixed tracking = p->surface.scale;
             for (uint32_t g = 1; g < layout.glyph_count; g++)
@@ -54,7 +70,14 @@ static void label(Paint *p, PadRect box, const char *text, const im_font *face, 
     }
     im_surface viewport = p->surface;
     int left = box.x * IM_ONE;
-    if (end && box.x >= 0 && space > 0 && box.x + space <= viewport.width) {
+    bool clipped = end && box.x >= 0 && space > 0 && box.x + space <= viewport.width;
+    if (clipped && viewport.layers) {
+        if (!im_layer_push_clip_irect(viewport.layers, box.x, 0, box.x + space, viewport.height)) {
+            im_text_layout_destroy(&layout);
+            p->app->failed = true;
+            return;
+        }
+    } else if (clipped) {
         viewport.pixels += box.x;
         viewport.width = space;
         left = 0;
@@ -63,7 +86,23 @@ static void label(Paint *p, PadRect box, const char *text, const im_font *face, 
     int x = left + (end ? spare : spare / 2);
     if (fit && spare < 0 && p->app->scroll_start) x = left;
     int y = box.y * IM_ONE + (box.h * IM_ONE - layout.height) / 2;
-    if (!im_text_layout_draw(&viewport, p->alloc, &layout, &style, x, y)) p->app->failed = true;
+    for (uint32_t g = 0; g < layout.glyph_count; g++) {
+        const im_text_glyph *item = &layout.glyphs[g];
+        const im_font *font = style.font;
+        uint16_t id = item->glyph_id;
+        if (!id) {
+            uint32_t cp;
+            im_utf8_decode(text + item->byte_offset, bytes - item->byte_offset, &cp);
+            font = calculator_face(p->app, weight, cp);
+            id = im_font_glyph_index(font, cp);
+        }
+        int64_t gx = (int64_t)x + item->x;
+        if (gx < INT32_MIN || gx > INT32_MAX) continue;
+        if (!im_font_draw_glyph(&viewport, p->alloc, font, id, (im_fixed)gx, y + item->y, style.font_size,
+                                color))
+            p->app->failed = true;
+    }
+    if (clipped && viewport.layers) im_layer_pop_clip(viewport.layers);
     im_text_layout_destroy(&layout);
 }
 
@@ -74,7 +113,8 @@ static void symbol(Paint *p, PadRect box, im_icon_id icon) {
      * The hit rectangle above is already in device pixels. */
     im_surface pixels = p->surface;
     pixels.scale = IM_ONE;
-    if (!im_icon_draw(&pixels, p->alloc, icon, IM_ICON_REGULAR, bounds(r), p->colors.ink, p->colors.accent, false))
+    if (!im_icon_draw(&pixels, p->alloc, icon, IM_ICON_REGULAR, bounds(r), p->colors.ink, p->colors.accent,
+                      false))
         p->app->failed = true;
 }
 
@@ -91,7 +131,8 @@ static void identity(Paint *p) {
         for (int x = 0; x < n; x++) {
             uint32_t color = art[(y * source / n) * source + x * source / n];
             if (color >> 24)
-                im_fill_argb(&p->surface, bounds((PadRect){px(p, 12) + x, px(p, 9) + y, 1, 1}), corners(0), color);
+                im_fill_argb(&p->surface, bounds((PadRect){px(p, 12) + x, px(p, 9) + y, 1, 1}), corners(0),
+                             color);
         }
 }
 
@@ -105,13 +146,13 @@ static void control(Paint *p, int i) {
     Colors c = p->colors;
     if (pressed) r.y += px(p, 1);
     im_rect rect = bounds(r);
-    im_radii radius = corners(px(p, 7));
+    im_radii radius = corners(px(p, 6));
     const PadKey *k = pad_key(PAD_STD, i);
     bool equals = k && k->action == STD_KEY_EQUALS;
     bool number = k && k->action <= STD_KEY_NEGATE;
     bool op = k && k->action >= STD_KEY_ADD && k->action <= STD_KEY_DIVIDE;
-    if (contrast) {
-        im_draw_button(&p->surface, rect, equals ? IM_BUTTON_ACCENT : IM_BUTTON,
+    if (contrast && i != RESULT) {
+        im_draw_button(&p->surface, rect, IM_BUTTON,
                        !enabled        ? IM_DISABLED
                        : pressed       ? IM_PRESSED
                        : a->hover == i ? IM_HOVER
@@ -119,36 +160,41 @@ static void control(Paint *p, int i) {
     } else if (k && i >= 5) {
         PadRect shadow = r;
         shadow.y += px(p, 1);
-        im_fill_argb(&p->surface, bounds(shadow), radius, 0x22000000);
+        im_stroke_edges_argb(&p->surface, bounds(shadow), radius, 0, 0, 0, IM_ONE, c.shadow);
         if (equals) {
-            static const im_gradient_stop stops[] = {{0, 0xffffac5c}, {IM_ONE, 0xffff9135}};
-            im_linear_gradient gradient = {.end_y = IM_ONE, .stops = stops, .stop_count = 2};
+            im_linear_gradient gradient = {.end_y = IM_ONE, .stops = c.action, .stop_count = 2};
             im_gradient_fill_rect_linear(&p->surface, rect, radius, &gradient);
         } else
-            im_fill_argb(&p->surface, rect, radius, number ? c.num : c.sub);
+            im_fill_argb(&p->surface, rect, radius,
+                         a->hover == i && enabled ? c.hot
+                         : number                 ? c.num
+                                                  : c.sub);
         im_stroke_edges_argb(&p->surface, rect, radius, 0, IM_ONE, 0, 0, c.rule);
     }
-    if (!contrast && enabled && a->hover == i) im_fill_argb(&p->surface, rect, radius, c.rule);
+    if (!contrast && enabled && a->hover == i && (!k || i < 5))
+        im_fill_argb(&p->surface, rect, radius,
+                     im_brush_over(&p->surface.palette, IM_BRUSH_SubtleFillColorSecondary, 0, 0, IM_ONE));
     if (i == THEME)
         symbol(p, r, a->light ? IM_ICON_QUIET_HOURS : IM_ICON_BRIGHTNESS);
     else if (i == HISTORY)
         symbol(p, r, IM_ICON_HISTORY);
     else if (i == MODE) {
-        label(p, (PadRect){r.x, r.y, px(p, 82), r.h}, "Standard", &a->bold, 17, c.ink, false, false);
+        label(p, (PadRect){r.x, r.y, px(p, 82), r.h}, "Standard", 600, 18, c.ink, false, false);
         symbol(p, (PadRect){r.x + px(p, 78), r.y, px(p, 20), r.h}, IM_ICON_CHEVRON_DOWN_SMALL);
     } else if (i == RESULT)
-        label(p, r, a->shown, &a->semibold, 43, c.ink, true, true);
+        label(p, r, a->shown, 600, 43, c.ink, true, true);
     else if (k) {
         const char *name = k->action == STD_KEY_BACKSPACE ? "Backspace" : k->label;
-        int size = k->action == STD_KEY_BACKSPACE ? 12 : i < 5 ? 12 : number ? 21 : op || equals ? 24 : 17;
-        uint32_t color = op ? c.accent : equals && !contrast ? 0xff202937 : c.ink;
-        if (!enabled)
-            color = contrast ? p->surface.palette.slot[IM_SLOT_COLOR_GRAY_TEXT] : (color & 0xffffff) | 0x73000000;
-        const im_font *face = equals ? &a->equals : number ? &a->semibold : size == 12 ? &a->bold : &a->regular;
-        label(p, r, name, face, size, color, false, false);
+        int size = k->action == STD_KEY_BACKSPACE || i < 5 ? 12 : number ? 21 : equals ? 25 : op ? 23 : 16;
+        bool selected = contrast ? enabled && (a->hover == i || pressed) : equals;
+        uint32_t color = !enabled          ? c.disabled
+                         : selected        ? c.action_text
+                         : op && !contrast ? c.accent
+                                           : c.button_text;
+        label(p, r, name, number || equals || i < 5 ? 600 : 400, size, color, false, false);
     }
-    if (pressed && !contrast) im_fill_argb(&p->surface, rect, radius, 0x1f000000);
-    if (i == a->focus) im_stroke_argb(&p->surface, rect, radius, px(p, 2) * IM_ONE, c.accent);
+    if (pressed && !contrast) im_fill_argb(&p->surface, rect, radius, c.shadow);
+    if (i == a->focus) im_stroke_argb(&p->surface, rect, radius, px(p, 2) * IM_ONE, c.focus);
 }
 
 void calculator_paint(im_window *window, im_canvas *canvas) {
@@ -161,16 +207,11 @@ void calculator_paint(im_window *window, im_canvas *canvas) {
     a->width = canvas->width;
     a->height = canvas->height;
     a->dpi = dpi;
-    im_appearance appearance = {0};
-    im_host_appearance(&a->host, &appearance);
+    im_appearance appearance;
+    if (im_host_appearance(&a->host, &appearance) != IM_HOST_OK) im_appearance_defaults(&appearance);
     im_palette palette = appearance.palette;
-    Colors c = a->light ? light : dark;
-    if (palette.theme == IM_CONTRAST) {
-        c.bg = palette.slot[IM_SLOT_COLOR_WINDOW];
-        c.ink = c.dim = palette.slot[IM_SLOT_COLOR_WINDOW_TEXT];
-        c.accent = c.rule = palette.slot[IM_SLOT_COLOR_HIGHLIGHT];
-    } else
-        palette.theme = a->light ? IM_LIGHT : IM_DARK;
+    Colors c = calculator_colours(&palette, a->theme);
+    if (palette.theme != IM_CONTRAST) a->light = palette.theme == IM_LIGHT;
     Paint p = {.app = a,
                .colors = c,
                .dpi = dpi,
@@ -181,18 +222,22 @@ void calculator_paint(im_window *window, im_canvas *canvas) {
                            .stride = a->width,
                            .palette = palette,
                            .scale = (im_fixed)((int64_t)dpi * IM_ONE / 96)}};
-    im_rect full = bounds((PadRect){0, 0, a->width, a->height});
-    im_fill_argb(&p.surface, full, corners(0), c.bg);
+    im_layer_ctx layer;
+    if (!calculator_surface(&p.surface, &layer, p.alloc, &c, window->backdrop_active,
+                            appearance.transparency_enabled, true)) {
+        a->failed = true;
+        return;
+    }
     if (!window->painted) im_window_set_icon_rgba(window, identity_64, 64, 64);
     identity(&p);
-    label(&p, (PadRect){px(&p, 34), 0, px(&p, 62), px(&p, 36)}, "Calculator", &a->regular, 12, c.ink, false,
-          false);
+    label(&p, (PadRect){px(&p, 34), 0, px(&p, 62), px(&p, 36)}, "Calculator", 400, 12, c.ink, false, false);
     if (std_has_memory(&a->calc))
-        label(&p, (PadRect){px(&p, 100), 0, px(&p, 24), px(&p, 36)}, "M", &a->bold, 12, c.accent, false, false);
+        label(&p, (PadRect){px(&p, 100), 0, px(&p, 24), px(&p, 36)}, "M", 700, 12, c.accent, false, false);
     label(&p, (PadRect){px(&p, 9), px(&p, 77), a->width - 2 * px(&p, 9), px(&p, 27)},
-          a->notice ? a->notice : a->expression, &a->regular, 16, c.dim, true, false);
+          a->notice ? a->notice : a->expression, 400, 15, c.dim, true, false);
     im_fill_argb(&p.surface, bounds((PadRect){px(&p, 9), px(&p, 156), a->width - 2 * px(&p, 9), px(&p, 1)}),
                  corners(0), c.rule);
     for (int i = 0; i <= HISTORY; i++)
         control(&p, i);
+    if (window->backdrop_active) calculator_present(&layer);
 }
