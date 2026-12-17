@@ -220,12 +220,24 @@ The units are there. This decides how results are rounded and which others are s
 
 ## 6. Everything that is kept
 
+> **Started:** 2026-12-17T04:10Z
+
+**Corrected 2026-12-17:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-17T04:10Z; its review chain is kept as `docs/reviews/01-calculator/D01-T02-s6-chain1.md`.
+
 One format for mode, values, history, memory and settings.
 
 **Phase:** 1
 **Needs:** none
 **Surface:** no
-**Threat model:** the file can be missing, cut short, damaged, read-only or written by a newer version; two copies of the program can run; the program can be killed during a write.
+**Threat model:** the file can be missing, cut short, damaged, read-only or written by a newer version; two copies of the program can run; the program can be killed during a write. Denial, sharing violations, allocation failure, short writes, exhausted storage and failed flush or replacement can occur at any step.
+
+**Corrected 2026-12-17:** Use a bounded little-endian versioned envelope with checksum and length-delimited fields. Validate framing before decoding, then every count, tag, string, enum, date, unit and numeric bound. Decode into an independent object and publish only on success. Test valid-checksum damage, each prefix and 100,000 random files as well as allocation failure. Preserve multiple unknown compatible fields byte-for-byte through edits. Reject incompatible versions without quarantine or write.
+
+**Corrected 2026-12-17:** Include Standard entry, pending and repeated operations, Scientific expression, byte caret and answer, Programmer word, base, width, carry, signedness and view, Converter category, authoritative side and exact input. Continue calculations after decoding. Exercise wrapped history, Scientific replay, Programmer words, full memory, history disable and re-enable, grouping, theme and angle. Test both directions for settings and exact rational values including fractions.
+
+**Corrected 2026-12-17:** Use the SDK for the current user's local Calculator folder, independent of working directory. Prove isolated user roots and first creation. Serialise version check, quarantine and replacement across processes with crash release. Protect valid replacements and earlier damaged copies. Report recovered damage once and distinguish missing, inaccessible, incompatible, unsavable and memory failures. Keep the last good bytes through access, short write, flush and replacement failures, and test retry. SDK request 1797480648103685-307e5f covers missing shared services.
+
+**Corrected 2026-12-17:** Exercise actual file replacement, including first save and full read-back, concurrent writers in both close orders and termination of either. Compare against independently saved whole snapshots at 200 random interruptions and deterministic boundaries around temporary creation, writing, flushing and replacement. Prove progress and that the final close wins even after another writer's later edit. Plant faults independently. Section 22 owns the visible recovery and failure notices and invokes the file service after edits and at final close.
 
 **Build order:**
 
@@ -688,7 +700,7 @@ Close it and find it as it was.
 1. Keep it in `src/store_file.c`. Done when: each page comes back.
 2. Break the file. Done when: the program starts.
 
-- [ ] Save after each change, at most once a second, in `src/store_file.c`. Done when: a killed program loses no more than a second. Cheaper substitute: on closing only.
+- [ ] Save after each change, at most once a second, and on final close in `src/store_file.c`. Done when: a killed program loses no more than a second, the last close wins, damage is announced once and failed saves stay visible until retry succeeds. Cheaper substitute: on closing only.
 - [ ] Come back to page, value, history, memory, units and window. Done when: each is read back for each page. Restore both dates, calculation mode, Add or Subtract and all three offsets and recalculate the result. Cheaper substitute: the page.
 - [ ] Start a new user with Standard and 0. Done when: no demo entry is ever there. Cheaper substitute: the fixture.
 - [ ] Bring the window back inside a screen that is still there. Done when: a removed monitor never hides it. Cheaper substitute: the old place.
