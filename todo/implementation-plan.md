@@ -22,7 +22,7 @@ Sections: 8 | Checklist items: 41
 | ------ | ---------- | ------------------------------ | ----- | ----- |
 | [x]    | D01 T01 §1 | Keypad layout and key map      | none  | 4     |
 | [x]    | D01 T01 §2 | Display fitting                | none  | 4     |
-| [ ]    | D01 T02 §1 | Keypads of the approved design | none  | 6     |
+| [x]    | D01 T02 §1 | Keypads of the approved design | none  | 6     |
 | [ ]    | D01 T02 §2 | Several values in memory       | none  | 4     |
 | [ ]    | D01 T02 §3 | History of a thousand          | none  | 5     |
 | [ ]    | D01 T02 §4 | Dates                          | none  | 5     |
@@ -79,6 +79,6 @@ Sections: 1 | Checklist items: 3
 | ------ | ----------- | ------------------- | -------- | ----- |
 | [ ]    | D01 T02 §28 | The operator's look | operator | 3     |
 
-Progress: 3/38 verified sections, 8 withdrawn, 6 ready to run now.
+Progress: 4/38 verified sections, 8 withdrawn, 5 ready to run now.
 
-Checklist: 22/217 items completed (includes Commit items).
+Checklist: 23/217 items completed (includes Commit items).

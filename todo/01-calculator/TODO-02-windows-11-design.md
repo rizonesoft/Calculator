@@ -33,7 +33,7 @@ title: "TODO-02 -- Calculator on Windows 11"
 
 | Order | Section | Deliverable | Depends On | Status |
 | ----- | ------- | ----------- | ---------- | ------ |
-| 1 | §1 | Keypads of the approved design | T01 §1 | [ ] |
+| 1 | §1 | Keypads of the approved design | T01 §1 | [x] |
 | 2 | §2 | Several values in memory | T01 §1 | [ ] |
 | 3 | §3 | History of a thousand | T01 §1 | [ ] |
 | 4 | §4 | Dates | -- | [ ] |
@@ -87,9 +87,12 @@ title: "TODO-02 -- Calculator on Windows 11"
 - [x] Give Programmer its 36 keys, digits of a smaller base disabled. Done when: the table of four bases passes. Cheaper substitute: hiding them.
 - [x] Grow all keys evenly in a larger window. Done when: 1,000 sizes from 100 to 300 percent have no gap but four pixels, three in the small window, and no key under its least size. Cheaper substitute: a fixed size.
 - [x] Keep the key map whole in `engine/keys.c`. Done when: each mode's keys and shortcuts round trip, with & | ^ ~ < > in Programmer. Cheaper substitute: digits only.
-- [ ] Commit: `engine: keypads of the approved design`
+- [x] Commit: `engine: keypads of the approved design`
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-17 | §1 | 556ef248f0d6a77adf31c7cf9f93bc4448c8e8b1
+> **Review:** `docs/reviews/d01-t02-s1.json`
 
 ## 2. Several values in memory
 
