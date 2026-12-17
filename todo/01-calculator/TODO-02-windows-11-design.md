@@ -34,7 +34,7 @@ title: "TODO-02 -- Calculator on Windows 11"
 | Order | Section | Deliverable | Depends On | Status |
 | ----- | ------- | ----------- | ---------- | ------ |
 | 1 | §1 | Keypads of the approved design | T01 §1 | [x] |
-| 2 | §2 | Several values in memory | T01 §1 | [ ] |
+| 2 | §2 | Several values in memory | T01 §1 | [x] |
 | 3 | §3 | History of a thousand | T01 §1 | [ ] |
 | 4 | §4 | Dates | -- | [ ] |
 | 5 | §5 | Converter results | T01 §2 | [ ] |
@@ -117,9 +117,12 @@ Memory becomes a list, newest first. Standard and Scientific share it.
 - [x] Store up to 100 values exactly in `engine/memory.c`. Done when: MS adds one, and M+ and M- act on the newest without rounding. Cheaper substitute: one value.
 - [x] Recall, change, remove one and clear. Done when: each acts on the chosen entry and an empty memory disables MC and MR. Cheaper substitute: the newest only.
 - [x] Refuse an error value. Done when: a shown error never reaches memory. Cheaper substitute: storing zero.
-- [ ] Commit: `engine: several values in memory`
+- [x] Commit: `engine: several values in memory`
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-17 | §2 | f4a081fa832b8a66f22cd5d1ed704ca1f47fd988
+> **Review:** `docs/reviews/d01-t02-s2.json`
 
 ## 3. History of a thousand
 
