@@ -1,0 +1,790 @@
+---
+schema_version: 1
+id: windows-11-design
+domain: 01-calculator
+status: active
+title: "TODO-02 -- Calculator on Windows 11"
+---
+
+# TODO-02 -- Calculator on Windows 11
+
+> **Goal:** Every page of the approved design runs on the finished engine, in the real Windows 11 window, and nothing the design shows is missing.
+
+> **Current state:** Measured 2026-12-17 at `7f05ad4`. The engine is finished but for dates, a list of memory values and removing one history entry. `src/standard.c` and `src/paint.c` draw the Standard page of the design before this one, with Lato, a painted header and a private Backspace outline; pressing, holding, cancelling and repeating work and are tested. Scientific, Programmer, Converter, dates, settings and the small window have no page. T01 §1 and §2 are shipped; its other sections were withdrawn for these.
+
+## Inputs
+
+- [Design contract](../../design/SPEC.md), [live design](../../design/calculator.html), [frames](../../design/frames/) and [every element](../../design/layout.json).
+- `engine/*.h`: what the pages drive. `docs/os-roadmap.md`: what Impossible OS asked for.
+- `tools/sdk_needs.json` and `tools/sdk_ready.py`: the SDK controls each window section waits for. Such a row becomes ready by itself when the SDK stamps them.
+- -> XREF: D01 T01 §1 -- the keypad and key map this builds on
+
+## Outcome
+
+- Every state of `design/` passes against the built program in both themes.
+- Four calculators and twelve converters work by pointer, touch, keyboard and screen reader.
+- What was typed, kept and set survives a restart and a damaged file.
+
+**Adjacency:** list=applicable @ D01 T02 §15; document=not-applicable (a result is copied, not printed); settings=applicable @ D01 T02 §20; reporting=not-applicable (nothing is counted for a person); notifications=not-applicable (it never interrupts); permissions=not-applicable (it reads and writes only its own file in the user's folder); audit=not-applicable (no shared record exists); exchange=applicable @ D01 T02 §13; reverse=applicable @ D01 T02 §12
+
+**Adjacency rationale:** History is the list. Copy and paste is the exchange. Backspace, CE and using an entry again are the ways back.
+
+## Implementation Order
+
+| Order | Section | Deliverable | Depends On | Status |
+| ----- | ------- | ----------- | ---------- | ------ |
+| 1 | §1 | Keypads of the approved design | T01 §1 | [ ] |
+| 2 | §2 | Several values in memory | T01 §1 | [ ] |
+| 3 | §3 | History of a thousand | T01 §1 | [ ] |
+| 4 | §4 | Dates | -- | [ ] |
+| 5 | §5 | Converter results | T01 §2 | [ ] |
+| 6 | §6 | Everything that is kept | §2, §3, §5 | [ ] |
+| 7 | §7 | Native frames and layouts against the design | -- | [ ] |
+| 8 | §8 | Selenium UI and the colours of the contract | §7 | [ ] |
+| 9 | §9 | Window, first row and pages | §7, §8, §1 | [ ] |
+| 10 | §10 | Windows 11 title bar | §9 | [ ] |
+| 11 | §11 | Standard | §9, §2, §12 | [ ] |
+| 12 | §12 | Backspace symbol | §9 | [ ] |
+| 13 | §13 | Copy and paste | §11, T01 §2 | [ ] |
+| 14 | §14 | Navigation pane | §11, §5 | [ ] |
+| 15 | §15 | History and memory pane | §11, §3, §2 | [ ] |
+| 16 | §16 | Scientific | §13, §15 | [ ] |
+| 17 | §17 | Programmer | §13, §15 | [ ] |
+| 18 | §18 | Converter | §14, §5 | [ ] |
+| 19 | §19 | Date calculation | §14, §4 | [ ] |
+| 20 | §20 | Settings | §14, §6 | [ ] |
+| 21 | §21 | Keep on top | §11, §10 | [ ] |
+| 22 | §22 | What waits for the next start | §6, §20, §21, §19, §17, §16 | [ ] |
+| 23 | §23 | Screen reader | §14, §15, §16, §17, §18, §19, §20 | [ ] |
+| 24 | §24 | Resize and maximise | §22 | [ ] |
+| 25 | §25 | Every scale, contrast and size | §24, §10, §13, §18 | [ ] |
+| 26 | §26 | Answers to the OS roadmap | §25 | [ ] |
+| 27 | §27 | Endurance, notices and the archive | §23, §26 | [ ] |
+| 28 | §28 | The operator's look | §27 | [ ] |
+
+## 1. Keypads of the approved design
+
+`engine/layout.c` has the keypads of the design before this one. The measures, two bottom rows and the programmer's keys changed.
+
+**Phase:** 1
+**Needs:** none
+**Surface:** no
+**Threat model:** the engine runs in a program and in a kernel: no system call, no floating point, no unbounded loop; every input, seed and stored byte is untrusted; one thread per game or calculation.
+
+**Build order:**
+
+1. Change `engine/layout.c`. Done when: every key is where `design/layout.json` has it.
+2. Cover it in `tests/engine_tests.c`. Done when: the checks fail on a planted fault.
+
+- [ ] Set Standard, Scientific, Programmer, Converter and the small window by `design/SPEC.md` "Keypads" in `engine/layout.c`. Done when: every key box equals `design/layout.json` at 96 DPI. Cheaper substitute: stretching one grid.
+- [ ] Give Scientific its last row of brackets, power, factorial, absolute value and remainder. Done when: each key inserts what the engine evaluates. Cheaper substitute: three wide keys.
+- [ ] Give Programmer its 36 keys, digits of a smaller base disabled. Done when: the table of four bases passes. Cheaper substitute: hiding them.
+- [ ] Grow all keys evenly in a larger window. Done when: 1,000 sizes from 100 to 300 percent have no gap but four pixels, three in the small window, and no key under its least size. Cheaper substitute: a fixed size.
+- [ ] Keep the key map whole in `engine/keys.c`. Done when: each mode's keys and shortcuts round trip, with & | ^ ~ < > in Programmer. Cheaper substitute: digits only.
+- [ ] Commit: `engine: keypads of the approved design`
+
+**Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
+
+## 2. Several values in memory
+
+Memory becomes a list, newest first. Standard and Scientific share it.
+
+**Phase:** 1
+**Needs:** none
+**Surface:** no
+**Threat model:** the engine runs in a program and in a kernel: no system call, no floating point, no unbounded loop; every input, seed and stored byte is untrusted; one thread per game or calculation.
+
+**Build order:**
+
+1. Write `engine/memory.c`. Done when: a random script equals a plain model.
+2. Move Standard and Scientific to it. Done when: their tests still pass.
+
+- [ ] Store up to 100 values exactly in `engine/memory.c`. Done when: MS adds one, and M+ and M- act on the newest without rounding. Cheaper substitute: one value.
+- [ ] Recall, change, remove one and clear. Done when: each acts on the chosen entry and an empty memory disables MC and MR. Cheaper substitute: the newest only.
+- [ ] Refuse an error value. Done when: a shown error never reaches memory. Cheaper substitute: storing zero.
+- [ ] Commit: `engine: several values in memory`
+
+**Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
+
+## 3. History of a thousand
+
+`engine/history.h` holds 50 entries and cannot lose one of them.
+
+**Phase:** 1
+**Needs:** none
+**Surface:** no
+**Threat model:** the engine runs in a program and in a kernel: no system call, no floating point, no unbounded loop; every input, seed and stored byte is untrusted; one thread per game or calculation.
+
+**Build order:**
+
+1. Extend `engine/history.c`. Done when: a thousand entries act as fifty.
+2. Cover it in `tests/engine_tests.c`. Done when: the checks fail on a planted fault.
+
+- [ ] Hold 1,000 entries with the mode they came from in `engine/history.c`. Done when: the 1,001st drops the oldest and adding stays as fast. Cheaper substitute: a larger array copied each time.
+- [ ] Remove one entry. Done when: 1,000 random removals equal a plain model. Cheaper substitute: clearing all.
+- [ ] Keep what is needed to use an entry again. Done when: its expression and its exact value both come back, and a programmer entry keeps its base. Cheaper substitute: the shown text.
+- [ ] Keep none when history is off. Done when: nothing is added, and turning it on again starts empty. Cheaper substitute: hiding them.
+- [ ] Commit: `engine: history of a thousand`
+
+**Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
+
+## 4. Dates
+
+The engine has no dates. It gets the two calculations of the design.
+
+**Phase:** 1
+**Needs:** none
+**Surface:** no
+**Threat model:** the engine runs in a program and in a kernel: no system call, no floating point, no unbounded loop; every input, seed and stored byte is untrusted; one thread per game or calculation.
+
+**Build order:**
+
+1. Write `engine/dates.c`. Done when: every day of 400 years is right.
+2. Cover it in `tests/engine_tests.c`. Done when: the checks fail on a planted fault.
+
+- [ ] Count the days between two dates from 1 January 1601 to 31 December 9999 in `engine/dates.c`. Done when: every day of 400 years agrees with a day by day count. Cheaper substitute: the system's functions.
+- [ ] Give the difference in years, months, weeks and days. Done when: adding it to the first date gives the second for 100,000 pairs, and 31 January to 1 March 2025 is 1 month and 1 day. Cheaper substitute: days divided by 30.
+- [ ] Add and subtract years, months and days. Done when: 31 January and a month is the last of February, and 29 February 2024 and a year and a month is 28 March 2025. Cheaper substitute: an overflow into March.
+- [ ] Refuse a date out of range. Done when: the table of limits passes and the last right value stays. Cheaper substitute: wrapping.
+- [ ] Commit: `engine: dates`
+
+**Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
+
+## 5. Converter results
+
+The units are there. This decides how results are rounded and which others are shown.
+
+**Phase:** 1
+**Needs:** none
+**Surface:** no
+**Threat model:** the engine runs in a program and in a kernel: no system call, no floating point, no unbounded loop; every input, seed and stored byte is untrusted; one thread per game or calculation.
+
+**Build order:**
+
+1. Write `engine/convert.c`. Done when: the Converter state's numbers come out.
+2. Cover it in `tests/engine_tests.c`. Done when: the checks fail on a planted fault.
+
+- [ ] Round a result to what the input can bear, at most 15 digits, in `engine/convert.c`. Done when: 0 degrees Celsius is 32 Fahrenheit and not 31.999, and 26.2 miles is 42.1648128 kilometres. Cheaper substitute: binary floating point.
+- [ ] Choose three more units of a handy size. Done when: the first three between 0.01 and a million that are not the two shown, in the table's order. Cheaper substitute: all.
+- [ ] Remember the two units of each of the 12 categories. Done when: each comes back with its own pair. Cheaper substitute: the first two.
+- [ ] Put the proper signs on units, such as m² and µm. Done when: each of the 101 units has its name and sign in the contract's form. Cheaper substitute: m2.
+- [ ] Swap the two. Done when: value and units change places and back again without loss. Cheaper substitute: typing again.
+- [ ] Commit: `engine: converter results`
+
+**Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
+
+## 6. Everything that is kept
+
+One format for mode, values, history, memory and settings.
+
+**Phase:** 1
+**Needs:** none
+**Surface:** no
+**Threat model:** the file can be missing, cut short, damaged, read-only or written by a newer version; two copies of the program can run; the program can be killed during a write.
+
+**Build order:**
+
+1. Write `engine/store.c`. Done when: every broken file is survived.
+2. Write `src/store_file.c`. Done when: a kill leaves the old or the new file.
+
+- [ ] Write the format with a version and a checksum in `engine/store.c`. Done when: mode, current value, history, memory, units, angle and settings read back equal. Cheaper substitute: plain text with no check.
+- [ ] Read any bytes in `engine/store.c`. Done when: each cut-off prefix and 100,000 random files give a clean start or the data and never a crash. Cheaper substitute: trusting the file.
+- [ ] Keep what a newer version wrote and this one does not know. Done when: an unknown field is still there after a save. Cheaper substitute: dropping it.
+- [ ] Replace the file in one step in `src/store_file.c`. Done when: killing the program at 200 random moments leaves the old or the new file. Cheaper substitute: writing in place.
+- [ ] Set a damaged file aside as `.damaged` and say so once. Done when: the program starts clean and the old bytes are kept. Cheaper substitute: deleting it.
+- [ ] Let two copies of the program share the file. Done when: the last one closed wins whole, and no mixture is ever read. Cheaper substitute: a lock that stops the second.
+- [ ] Commit: `engine: everything that is kept`
+
+**Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
+
+## 7. Native frames and layouts against the design
+
+The design is in `design/`. This is the tool that will judge the built program. The program's own side, the start that shows one state, comes with its window.
+
+**Phase:** 0
+**Needs:** none
+**Surface:** no
+**Threat model:** frames come from our own program; the checker runs in WSL and drives Windows; another Chromium may be installed.
+
+**Build order:**
+
+1. Write `tools/check_native.py`. Done when: it refuses a wrong frame.
+2. Run the design's own check. Done when: every state matches.
+
+- [ ] Run `python3 design/check_design.py` and `--symbols` from a clean checkout. Done when: all 30 frames and their layouts match and every symbol is the SDK's. Cheaper substitute: one screenshot.
+- [ ] Write `tools/check_native.py <state...>`, which runs the program once for each state and theme with `--design-state <state> --theme <theme> --out <folder>`, joins what it wrote and calls `design/check_design.py --candidate`, with `--below-title` and `--within` passed on. Done when: a stand-in program that copies the design's own frames and layout passes. Cheaper substitute: comparing with its own last frame.
+- [ ] Stop a run that hangs, with its children, after 30 seconds. Done when: a stand-in that sleeps is reported by state and leaves no process. Cheaper substitute: waiting.
+- [ ] Refuse what is missing or wrong. Done when: a missing state, a wrong size, an element moved by a pixel, an erased text and a colour three steps off each fail by name in `tests/test_check_native.py`. Cheaper substitute: a score.
+- [ ] Write the difference picture of a failed state to the scratch folder. Done when: its path is in the output. Cheaper substitute: a plain no.
+- [ ] Remove `tools/check_frames.py`, `tests/test_frames.py` and the old start `--capture-standard`, which compare with frames that are gone. Done when: no file names them, and what they proved about planted differences is proved by `tests/test_check_native.py`. Cheaper substitute: keeping both.
+- [ ] Commit: `tools: native frames and layouts against the design`
+
+**Test checkpoint:** `python3 design/check_design.py` prints that all frames and layouts match, and `python3 -m unittest tests.test_check_native` passes.
+
+## 8. Selenium UI and the colours of the contract
+
+One typeface and one table of colours. Lato and Liberation Sans, which `src/faces.c` embeds, go.
+
+**Phase:** 2
+**Needs:** display-session
+**Surface:** yes
+**Fidelity:** `design/SPEC.md` "Colours" and "Acceptance", `design/frames/`, `design/layout.json`.
+**Job:** read every word and number at a glance.
+**Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
+**Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
+
+**Build order:**
+
+1. Embed the faces. Done when: each weight measures as in the design.
+2. Write the colour table. Done when: no other file names a colour.
+
+- [ ] Embed Selenium UI Light, Regular, Semibold and Bold from Impossible Fonts with its licence in `assets/fonts/`. Done when: the advance of every character in `design/layout.json` is within a quarter pixel of the page's. Cheaper substitute: a system font.
+- [ ] Write the colours and gradients of `design/SPEC.md` "Colours" for dark, light and contrast in `src/colours.c`. Done when: a test finds no colour value in any other file of `src/`. Cheaper substitute: a colour where it is used.
+- [ ] Draw the window's surface over Mica, and whole when transparency is off or the window is inactive, in `src/surface.c`. Done when: both forms equal the contract's fill at 20 points. Cheaper substitute: a flat grey.
+- [ ] Follow the system's theme, contrast and accent while running in `src/colours.c`. Done when: each change is in the next frame and nothing typed or played is lost. Cheaper substitute: a restart.
+- [ ] Remove Lato, Liberation Sans and their notices from `assets/fonts/` and `src/faces.c`. Done when: no file names them and the program is smaller. Cheaper substitute: leaving them.
+- [ ] Commit: `window: typeface, colours and surface`
+
+**Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.
+
+## 9. Window, first row and pages
+
+The window that `src/standard.c` opens draws its own header. It gets the frame all pages share.
+
+**Phase:** 2
+**Needs:** display-session
+**Surface:** yes
+**Fidelity:** `design/SPEC.md` "Layout" and "Acceptance", `design/frames/`, `design/layout.json`.
+**Job:** know the mode and change it.
+**Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
+**Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
+
+**Build order:**
+
+1. Write `src/window.c`. Done when: each page has its size and first row.
+2. Change pages 1,000 times. Done when: nothing leaks.
+
+- [ ] Open each page at its size by `design/SPEC.md` "Layout" in `src/window.c`. Done when: each size equals `design/layout.json`. Cheaper substitute: one size.
+- [ ] Draw the first row with menu, name and the page's own buttons. Done when: the row of the states Standard, Scientific and Converter passes. Cheaper substitute: the old picker.
+- [ ] Start in one state with `--design-state` and `--theme`, with the clock stopped, no motion and transparency off, and leave its frame and element list in `--out`. Done when: a release build refuses it, two runs give the same bytes, and name, box, text, type, radius, ink and fill come from the live element tree in the notation of `design/layout.json`. Cheaper substitute: a list written by hand.
+- [ ] Draw that window at 96 DPI whatever the scale of the desktop, with its client area from y = 32 until the title bar is hosted. Done when: a desktop at 150 percent gives the same frames. Cheaper substitute: refusing to run.
+- [ ] Remove the painted header and theme button from `src/paint.c`. Done when: nothing is drawn above the first row. Cheaper substitute: covering it.
+- [ ] Hand keys, focus and repaints to the page that is shown. Done when: a key never reaches a hidden page. Cheaper substitute: one large switch.
+- [ ] Keep the value when the page changes between Standard and Scientific. Done when: a test of both pages' engines passes it through, and other pages keep their own. Cheaper substitute: zero.
+- [ ] Commit: `window: first row and pages`
+
+**Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.
+
+## 10. Windows 11 title bar
+
+The SDK's title bar, with the program's icon and name, and nothing drawn in its place.
+
+**Phase:** 2
+**Needs:** display-session, caption
+**Surface:** yes
+**Fidelity:** `design/SPEC.md` "Window" and "Acceptance", `design/frames/`, `design/layout.json`.
+**Job:** know the window, move it and close it.
+**Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
+**Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
+
+**Build order:**
+
+1. Adopt the SDK commit that meets the Need. Done when: the build passes on it.
+2. Host the title bar. Done when: the window behaves as any other.
+
+- [ ] Build with an SDK that has the Windows 11 title bar, by moving `sdk.json` to a green commit in a commit of its own when the pinned one lacks it. Done when: `python3 tools/sdk_ready.py --pinned caption` exits 0 and the build passes. Cheaper substitute: an unpinned copy.
+- [ ] Host the title bar with the icon from `identity/` and the title Calculator in `src/window.c`. Done when: icon, title and the first row of the page are where `design/layout.json` has them. Cheaper substitute: a painted strip.
+- [ ] Leave minimise, maximise, restore, close, snap choices, system menu and drag to the host. Done when: the walk over each passes by pointer, touch and keyboard. Cheaper substitute: a button of our own.
+- [ ] Show the inactive window as the contract does. Done when: an inactive window has the plain surface and the paler title. Cheaper substitute: one look.
+- [ ] Compare the states that are built with the title bar in them. Done when: `python3 tools/check_native.py` passes for each of them without `--below-title`. Cheaper substitute: the rest of the window.
+- [ ] Commit: `window: the Windows 11 title bar`
+
+**Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.
+
+## 11. Standard
+
+The approved page. Press, hold, cancel and repeat are in `src/standard.c` already and are kept.
+
+**Phase:** 2
+**Needs:** display-session, text
+**Surface:** yes
+**Fidelity:** `design/SPEC.md` "Pages" and "Acceptance", `design/frames/`, `design/layout.json`.
+**Job:** calculate without thinking about the program.
+**Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
+**Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
+
+**Build order:**
+
+1. Move `src/standard.c` to the new layout. Done when: the state passes.
+2. Walk it by keyboard. Done when: the walk passes.
+
+- [ ] Build with an SDK that has digits of one width and tracking, by moving `sdk.json` to a green commit in a commit of its own when the pinned one lacks it. Done when: `python3 tools/sdk_ready.py --pinned text` exits 0 and the build passes. Cheaper substitute: an unpinned copy.
+- [ ] Draw expression, result, memory row and keys in `src/standard.c`. Done when: the state Standard passes in both themes. Cheaper substitute: the old measures.
+- [ ] Fit a long result by smaller type, then by scrolling. Done when: exact fit, one pixel under it, trailing zeros and the longest result of the engine pass at 100 to 300 percent in both themes. Cheaper substitute: cutting it.
+- [ ] Set digits of one width with -1 px tracking from the face's own metrics. Done when: every digit of a result advances equally and no glyph is moved by hand. Cheaper substitute: shifting glyphs.
+- [ ] Mark the operator that waits for a number. Done when: it is marked until the next digit. Cheaper substitute: nothing.
+- [ ] Show each error in the engine's words and go on with the next key. Done when: division by zero, undefined and overflow each recover. Cheaper substitute: a message box.
+- [ ] Act on release, not after leaving, and repeat held digits and Backspace. Done when: a Windows test receives three real timer callbacks, first at 450 ms and then each 75, and a timer that cannot be set is tried again. Cheaper substitute: acting on press.
+- [ ] Commit: `calculator: standard`
+
+**Test checkpoint:** `python3 tools/check_native.py "Standard" --below-title` exits 0 on frames and layouts of the built program in both themes, and fails when one element is moved by a pixel.
+
+## 12. Backspace symbol
+
+The SDK has drawn the operator's B1. `src/paint.c` still draws an outline of its own. This takes the place of T01 §7.
+
+**Phase:** 2
+**Needs:** display-session, sdk-backspace
+**Surface:** yes
+**Fidelity:** `design/SPEC.md` "Symbols" and "Acceptance", `design/frames/`, `design/layout.json`.
+**Job:** take back the last digit, or hold to take back more.
+**Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
+**Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
+
+**Build order:**
+
+1. Use the SDK's symbol in `src/paint.c`. Done when: no outline is left.
+2. Test its states. Done when: each passes.
+
+- [ ] Move `sdk.json` to a green SDK commit that has `CalculatorBackspace`, in a commit of its own. Done when: `python3 design/check_design.py --symbols --pinned` passes. Cheaper substitute: an unpinned copy.
+- [ ] Draw it with the SDK's icon control in `src/paint.c`. Done when: a captured key equals the glyph of the SDK in both themes. Cheaper substitute: a copy of the outline.
+- [ ] Remove the private outline from `src/paint.c`. Done when: a test finds no symbol path in `src/`. Cheaper substitute: leaving it.
+- [ ] Repeat while it is held and stop on release, leaving, another key, a lost focus and a changed theme or scale. Done when: each stops it, and no digit is taken away after it. Cheaper substitute: release only.
+- [ ] Name the key Backspace. Done when: the element list has the name. Cheaper substitute: the sign.
+- [ ] Commit: `calculator: the SDK's backspace symbol`
+
+**Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.
+
+## 13. Copy and paste
+
+Numbers go in and out in the system's own form. `engine/display.c` reads and writes it.
+
+**Phase:** 2
+**Needs:** display-session, menus
+**Surface:** yes
+**Fidelity:** `design/SPEC.md` "Pages" and "Acceptance", `design/frames/`, `design/layout.json`.
+**Job:** carry a number over.
+**Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
+**Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
+
+**Build order:**
+
+1. Write `src/clipboard.c`. Done when: every shown value pastes back equal.
+2. Lock the clipboard. Done when: nothing is lost.
+
+- [ ] Build with an SDK that has flyouts and menus, by moving `sdk.json` to a green commit in a commit of its own when the pinned one lacks it. Done when: `python3 tools/sdk_ready.py --pinned menus` exits 0 and the build passes. Cheaper substitute: an unpinned copy.
+- [ ] Copy the result with Ctrl+C, a click on it and its menu in `src/clipboard.c`. Done when: the exact value in the system's form is there and the row says Copied. Cheaper substitute: the shown, rounded text.
+- [ ] Paste with Ctrl+V into the page that is shown, each page saying what it takes. Done when: Standard takes a number and a page that takes nothing leaves its value alone. Cheaper substitute: Standard only.
+- [ ] Refuse other text. Done when: the value is unchanged and the reason is told. Cheaper substitute: reading the digits in it.
+- [ ] Try again when another program holds the clipboard, and say when it fails. Done when: a test that holds it for a second passes. Cheaper substitute: silence.
+- [ ] Commit: `calculator: copy and paste`
+
+**Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.
+
+## 14. Navigation pane
+
+Windows' own pane with four calculators, twelve converters and the settings.
+
+**Phase:** 2
+**Needs:** display-session, nav
+**Surface:** yes
+**Fidelity:** `design/SPEC.md` "Navigation" and "Acceptance", `design/frames/`, `design/layout.json`.
+**Job:** find the right calculator.
+**Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
+**Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
+
+**Build order:**
+
+1. Write `src/navigation.c`. Done when: the state passes.
+2. Walk it by keyboard. Done when: the walk passes.
+
+- [ ] Build with an SDK that has the navigation view, by moving `sdk.json` to a green commit in a commit of its own when the pinned one lacks it. Done when: `python3 tools/sdk_ready.py --pinned nav` exits 0 and the build passes. Cheaper substitute: an unpinned copy.
+- [ ] Open the pane over the page from the menu button in `src/navigation.c`. Done when: the state Navigation passes in both themes. Cheaper substitute: a menu.
+- [ ] Go to each of the 17 places. Done when: a test receives the name of each and it is marked when the pane opens again; its page is proved where it is built. Cheaper substitute: some.
+- [ ] Close by Escape, a click beside it and a choice. Done when: the focus is on the page's first control, or back on the button. Cheaper substitute: staying open.
+- [ ] Reach the pages by Alt+1 to Alt+4. Done when: a test receives the name of each from every page there is. Cheaper substitute: the pane only.
+- [ ] Commit: `calculator: navigation pane`
+
+**Test checkpoint:** `python3 tools/check_native.py "Navigation" --below-title` exits 0 on frames and layouts of the built program in both themes, and fails when one element is moved by a pixel.
+
+## 15. History and memory pane
+
+Beside the keys where there is room, over them where there is not.
+
+**Phase:** 2
+**Needs:** display-session, scroll
+**Surface:** yes
+**Fidelity:** `design/SPEC.md` "History and memory" and "Acceptance", `design/frames/`, `design/layout.json`.
+**Job:** go back to a number.
+**Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
+**Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
+
+**Build order:**
+
+1. Write `src/side_pane.c`. Done when: three states pass.
+2. Scroll a thousand. Done when: each frame is in time.
+
+- [ ] Build with an SDK that has the scroll view, by moving `sdk.json` to a green commit in a commit of its own when the pinned one lacks it. Done when: `python3 tools/sdk_ready.py --pinned scroll` exits 0 and the build passes. Cheaper substitute: an unpinned copy.
+- [ ] Show both lists beside the keys where the contract's rule gives them room, in `src/side_pane.c`. Done when: the states History pane and Memory pane pass, the window is as wide as before after closing, and no key moves. Cheaper substitute: moving the keys.
+- [ ] Show them over the lower part where the screen has no room. Done when: the state Narrow history passes. Cheaper substitute: a wider window.
+- [ ] Use an entry again by its value. Done when: the exact value arrives in Standard and the next key goes on with it. Cheaper substitute: copying.
+- [ ] Copy or remove one entry, and clear all. Done when: pointer, keyboard and touch reach each, and an empty list has the contract's words. Cheaper substitute: clear all only.
+- [ ] Draw only the rows in view. Done when: 1,000 entries scroll at the screen's rate. Cheaper substitute: drawing all.
+- [ ] Commit: `calculator: history and memory`
+
+**Test checkpoint:** `python3 tools/check_native.py "History pane" "Memory pane" "Narrow history" --below-title` exits 0 on frames and layouts of the built program in both themes, and fails when one element is moved by a pixel.
+
+## 16. Scientific
+
+A whole expression, as one writes it.
+
+**Phase:** 2
+**Needs:** display-session, text
+**Surface:** yes
+**Fidelity:** `design/SPEC.md` "Pages" and "Acceptance", `design/frames/`, `design/layout.json`.
+**Job:** write it down and have it worked out.
+**Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
+**Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
+
+**Build order:**
+
+1. Write `src/scientific.c`. Done when: the state passes.
+2. Try every function. Done when: each is reached.
+
+- [ ] Build with an SDK that has digits of one width and tracking, by moving `sdk.json` to a green commit in a commit of its own when the pinned one lacks it. Done when: `python3 tools/sdk_ready.py --pinned text` exits 0 and the build passes. Cheaper substitute: an unpinned copy.
+- [ ] Show and edit the whole expression in `src/scientific.c`. Done when: the state Scientific passes and the caret goes to any place in it. Cheaper substitute: the last number.
+- [ ] Insert each function, constant and bracket by key and by keyboard. Done when: the engine's whole function list is reached, cube root, n-th root and Ans by typing. Cheaper substitute: the keys only.
+- [ ] Switch degrees and radians. Done when: the same expression gives both results and the choice is kept. Cheaper substitute: degrees.
+- [ ] Take an expression from history and from the clipboard and edit it. Done when: a recalled expression is changed in its middle and worked out anew, and pasted text that is no expression is refused. Cheaper substitute: the result only.
+- [ ] Close open brackets at equals and show where an error is. Done when: a table of 40 unfinished expressions passes and the text stays. Cheaper substitute: clearing it.
+- [ ] Commit: `calculator: scientific`
+
+**Test checkpoint:** `python3 tools/check_native.py "Scientific" --below-title` exits 0 on frames and layouts of the built program in both themes, and fails when one element is moved by a pixel.
+
+## 17. Programmer
+
+Four bases at once, four word sizes, every bit within reach. It had no design before.
+
+**Phase:** 2
+**Needs:** display-session, menus
+**Surface:** yes
+**Fidelity:** `design/SPEC.md` "Pages" and "Acceptance", `design/frames/`, `design/layout.json`.
+**Job:** see a number as the machine does.
+**Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
+**Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
+
+**Build order:**
+
+1. Write `src/programmer.c`. Done when: both states pass.
+2. Compare with the engine. Done when: all bases agree.
+
+- [ ] Build with an SDK that has flyouts and menus, by moving `sdk.json` to a green commit in a commit of its own when the pinned one lacks it. Done when: `python3 tools/sdk_ready.py --pinned menus` exits 0 and the build passes. Cheaper substitute: an unpinned copy.
+- [ ] Show the value in four bases and choose the one to type in, in `src/programmer.c`. Done when: the state Programmer passes and 64 ones fit in BIN. Cheaper substitute: one base.
+- [ ] Show the keypad with every operation of `engine/prog.h`. Done when: SHL, SHR_LOGICAL, SHR_ARITHMETIC, ROL, ROR, RCL and RCR each give the engine's result, the arithmetic shift and both rotations through carry from the keys' menu. Cheaper substitute: the visible ones.
+- [ ] Flip single bits in the bit view. Done when: the state Programmer bits passes and each of 64 bits equals the engine's result. Cheaper substitute: a picture of the bits.
+- [ ] Change word size and sign. Done when: a narrower word cuts and a wider one keeps the sign, as the engine does. Cheaper substitute: a message.
+- [ ] Take an entry from history and a number from the clipboard. Done when: an entry opens in its base and word size, and pasted 0xFF and FF arrive in HEX. Cheaper substitute: decimal only.
+- [ ] Work it by keyboard, A to F included. Done when: a walk through all keys passes. Cheaper substitute: the digits.
+- [ ] Commit: `calculator: programmer`
+
+**Test checkpoint:** `python3 tools/check_native.py "Programmer" "Programmer bits" --below-title` exits 0 on frames and layouts of the built program in both themes, and fails when one element is moved by a pixel.
+
+## 18. Converter
+
+Twelve categories, one page.
+
+**Phase:** 2
+**Needs:** display-session, menus
+**Surface:** yes
+**Fidelity:** `design/SPEC.md` "Pages" and "Acceptance", `design/frames/`, `design/layout.json`.
+**Job:** know what it is in the other unit.
+**Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
+**Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
+
+**Build order:**
+
+1. Write `src/converter.c`. Done when: the state passes.
+2. Convert in all units. Done when: each equals the engine.
+
+- [ ] Build with an SDK that has flyouts and menus, by moving `sdk.json` to a green commit in a commit of its own when the pinned one lacks it. Done when: `python3 tools/sdk_ready.py --pinned menus` exits 0 and the build passes. Cheaper substitute: an unpinned copy.
+- [ ] Show both values, their units and three more results in `src/converter.c`. Done when: the state Converter passes. Cheaper substitute: two fields.
+- [ ] Type on either side. Done when: the side that is typed on is bold and the other follows. Cheaper substitute: one direction.
+- [ ] Choose units from a menu with names and signs. Done when: each of the 101 units is reached by keyboard and by its first letters. Cheaper substitute: arrows.
+- [ ] Swap with one key. Done when: the two change places. Cheaper substitute: choosing again.
+- [ ] Commit: `calculator: converter`
+
+**Test checkpoint:** `python3 tools/check_native.py "Converter" --below-title` exits 0 on frames and layouts of the built program in both themes, and fails when one element is moved by a pixel.
+
+## 19. Date calculation
+
+The difference between two dates, and a date some time away.
+
+**Phase:** 2
+**Needs:** display-session, dates, menus
+**Surface:** yes
+**Fidelity:** `design/SPEC.md` "Pages" and "Acceptance", `design/frames/`, `design/layout.json`.
+**Job:** count the days.
+**Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
+**Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
+
+**Build order:**
+
+1. Write `src/dates_page.c`. Done when: three states pass.
+2. Type dates. Done when: the system's form is understood.
+
+- [ ] Build with an SDK that has the calendar view, the date picker and the number box and flyouts and menus, by moving `sdk.json` to a green commit in a commit of its own when the pinned one lacks it. Done when: `python3 tools/sdk_ready.py --pinned dates` and `python3 tools/sdk_ready.py --pinned menus` exit 0 and the build passes. Cheaper substitute: an unpinned copy.
+- [ ] Show the difference in `src/dates_page.c`. Done when: the state Date calculation passes and the order of the two dates does not matter. Cheaper substitute: days only.
+- [ ] Add and subtract years, months and days. Done when: the state Add to a date passes and each box takes 0 to 999. Cheaper substitute: days only.
+- [ ] Choose a date from the calendar or by typing. Done when: the state Calendar passes, and typed dates in the system's order are read. Cheaper substitute: the calendar only.
+- [ ] Write dates and the first day of the week as the system does. Done when: a table of 20 languages passes. Cheaper substitute: English.
+- [ ] Commit: `calculator: dates`
+
+**Test checkpoint:** `python3 tools/check_native.py "Date calculation" "Add to a date" "Calendar" --below-title` exits 0 on frames and layouts of the built program in both themes, and fails when one element is moved by a pixel.
+
+## 20. Settings
+
+Each setting acts at once and is kept.
+
+**Phase:** 2
+**Needs:** display-session, settings
+**Surface:** yes
+**Fidelity:** `design/SPEC.md` "Pages" and "Acceptance", `design/frames/`, `design/layout.json`.
+**Job:** make it one's own.
+**Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
+**Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
+
+**Build order:**
+
+1. Write `src/settings.c`. Done when: the state passes.
+2. Turn each one both ways. Done when: each is read back.
+
+- [ ] Build with an SDK that has switches, menus and the content dialog, by moving `sdk.json` to a green commit in a commit of its own when the pinned one lacks it. Done when: `python3 tools/sdk_ready.py --pinned settings` exits 0 and the build passes. Cheaper substitute: an unpinned copy.
+- [ ] Show theme, digit grouping, angle, history and About in `src/settings.c`. Done when: the state Settings passes. Cheaper substitute: a dialog.
+- [ ] Apply each at once on every page. Done when: result, history and converter group digits, or do not, in the next frame. Cheaper substitute: a restart.
+- [ ] Ask before turning history off removes what is there. Done when: Cancel keeps it. Cheaper substitute: removing it in silence.
+- [ ] Show version, licence and notices in About. Done when: each equals the files in the archive. Cheaper substitute: a link.
+- [ ] Commit: `calculator: settings`
+
+**Test checkpoint:** `python3 tools/check_native.py "Settings" --below-title` exits 0 on frames and layouts of the built program in both themes, and fails when one element is moved by a pixel.
+
+## 21. Keep on top
+
+A small Standard calculator that stays in front of other windows.
+
+**Phase:** 2
+**Needs:** display-session
+**Surface:** yes
+**Fidelity:** `design/SPEC.md` "Layout" and "Acceptance", `design/frames/`, `design/layout.json`.
+**Job:** have it at hand while working elsewhere.
+**Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
+**Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
+
+**Build order:**
+
+1. Write `src/small.c`. Done when: the state passes.
+2. Work in another window. Done when: it stays in front.
+
+- [ ] Change to the small window and stay in front in `src/small.c`. Done when: the state Keep on top passes and a window opened later is behind it; a call the SDK lacks goes there with `contribute.py`. Cheaper substitute: a small window.
+- [ ] Go back with its button and with Escape. Done when: size and place are those from before. Cheaper substitute: the first size.
+- [ ] Remember its own size and place. Done when: each of the two windows comes back where it was. Cheaper substitute: one place.
+- [ ] Keep the value through both changes. Done when: typing can go on in the middle of a number. Cheaper substitute: a new start.
+- [ ] Commit: `calculator: keep on top`
+
+**Test checkpoint:** `python3 tools/check_native.py "Keep on top"` exits 0 on frames and layouts of the built program in both themes, and fails when one element is moved by a pixel.
+
+## 22. What waits for the next start
+
+Close it and find it as it was.
+
+**Phase:** 2
+**Needs:** display-session
+**Surface:** yes
+**Fidelity:** `design/SPEC.md` "Layout" and "Acceptance", `design/frames/`, `design/layout.json`.
+**Job:** go on where one stopped.
+**Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
+**Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
+**Threat model:** the file can be missing, cut short, damaged, read-only or written by a newer version; two copies of the program can run; the program can be killed during a write.
+
+**Build order:**
+
+1. Keep it in `src/store_file.c`. Done when: each page comes back.
+2. Break the file. Done when: the program starts.
+
+- [ ] Save after each change, at most once a second, in `src/store_file.c`. Done when: a killed program loses no more than a second. Cheaper substitute: on closing only.
+- [ ] Come back to page, value, history, memory, units and window. Done when: each is read back for each page. Cheaper substitute: the page.
+- [ ] Start a new user with Standard and 0. Done when: no demo entry is ever there. Cheaper substitute: the fixture.
+- [ ] Bring the window back inside a screen that is still there. Done when: a removed monitor never hides it. Cheaper substitute: the old place.
+- [ ] Commit: `calculator: what waits for the next start`
+
+**Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.
+
+## 23. Screen reader
+
+Everything that can be done by eye can be done by ear.
+
+**Phase:** 2
+**Needs:** display-session, uia
+**Surface:** yes
+**Fidelity:** `design/SPEC.md` "Keyboard, touch and screen reader" and "Acceptance", `design/frames/`, `design/layout.json`.
+**Job:** use all of it without seeing it.
+**Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
+**Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
+
+**Build order:**
+
+1. Expose the live elements. Done when: a Windows client reads them.
+2. Walk the program by ear. Done when: the walk passes.
+
+- [ ] Build with an SDK that has the screen reader bridge, by moving `sdk.json` to a green commit in a commit of its own when the pinned one lacks it. Done when: `python3 tools/sdk_ready.py --pinned uia` exits 0 and the build passes. Cheaper substitute: an unpinned copy.
+- [ ] Give every control its name, role, state and action through the SDK's bridge in `src/accessible.c`. Done when: a Windows client finds each element of `design/layout.json` that can be used, under the same name. Cheaper substitute: a static list.
+- [ ] Read results as numbers and operators by name. Done when: the recorded speech for 50 results and keys passes, "times" for the sign and the base in Programmer. Cheaper substitute: reading the whole window again.
+- [ ] Say why a disabled key is disabled and that a result was copied. Done when: each is told once and a Windows client reads it. Cheaper substitute: silence.
+- [ ] Let nothing of a closed window live on. Done when: a client that holds an element gets the answer Windows defines, and memory is given back. Cheaper substitute: leaving it to the end.
+- [ ] Say a result and an error once, when it happens. Done when: the recorded announcements equal the script. Cheaper substitute: silence.
+- [ ] Keep the focus where it was after a menu, a dialog and a change of theme. Done when: the walk passes 100 times. Cheaper substitute: the first control.
+- [ ] Commit: `window: screen reader`
+
+**Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.
+
+## 24. Resize and maximise
+
+The keys grow, the type with them, and the pane comes when there is room.
+
+**Phase:** 2
+**Needs:** display-session
+**Surface:** yes
+**Fidelity:** `design/SPEC.md` "Layout" and "Acceptance", `design/frames/`, `design/layout.json`.
+**Job:** have it as large as one likes.
+**Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
+**Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
+
+**Build order:**
+
+1. Extend `src/window.c`. Done when: every size passes.
+2. Maximise. Done when: each page uses the room.
+
+- [ ] Keep each page usable at its least size in `src/window.c`. Done when: no window can be made smaller than the contract says and none is cut at it. Cheaper substitute: any size.
+- [ ] Grow keys and type evenly. Done when: the engine's boxes are drawn at 30 sizes and the type follows in steps. Cheaper substitute: small signs on large keys.
+- [ ] Open and close the pane as room comes and goes, when it was asked for. Done when: the sizes around 560, 714 and 640 pixels pass both ways without flicker. Cheaper substitute: once.
+- [ ] Commit: `calculator: resize and maximise`
+
+**Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.
+
+## 25. Every scale, contrast and size
+
+The frames are proved at 96 DPI, some of them without the title bar. This proves the rest, whole.
+
+**Phase:** 2
+**Needs:** display-session
+**Surface:** yes
+**Fidelity:** `design/SPEC.md` "Scale and contrast" and "Acceptance", `design/frames/`, `design/layout.json`.
+**Job:** see it well on any screen.
+**Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
+**Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
+
+**Build order:**
+
+1. Run every state whole. Done when: `python3 tools/check_native.py` passes for all of them.
+2. Run every state at six scales. Done when: nothing is cut or blurred.
+3. Run high contrast. Done when: every state can be read.
+
+- [ ] Compare every state of the design with nothing left out. Done when: `python3 tools/check_native.py` without a state or an option passes. Cheaper substitute: the states that are new.
+- [ ] Walk every entry of every menu and pane. Done when: each opens its place or does its work, and every state can be reached without `--design-state`. Cheaper substitute: the entries that are new.
+- [ ] Draw every state at 100, 125, 150, 200, 250 and 300 percent. Done when: each element's box is the 96 DPI box times the scale, rounded once, and no text is cut. Cheaper substitute: stretching the picture.
+- [ ] Move the window between two monitors of unlike scale. Done when: the next frame is sharp and nothing typed or played is lost. Cheaper substitute: a restart.
+- [ ] Draw every state in the four Windows contrast themes with system colours. Done when: each state can be read without colour, and focus is always visible. Cheaper substitute: the dark theme.
+- [ ] Honour reduced animation, larger text and right-to-left order. Done when: each setting has a test that reads it back from the frame. Cheaper substitute: ignoring it.
+- [ ] Commit: `window: every scale and contrast`
+
+**Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.
+
+## 26. Answers to the OS roadmap
+
+`docs/os-roadmap.md` is what Impossible OS asked for. This takes the place of T01 §6.
+
+**Phase:** 3
+**Needs:** none
+**Surface:** no
+**Threat model:** the engine runs in a program and in a kernel: no system call, no floating point, no unbounded loop; every input, seed and stored byte is untrusted; one thread per game or calculation.
+
+**Build order:**
+
+1. Write `docs/os-roadmap-answers.md`. Done when: every item has its answer.
+2. Build what is wanted and missing. Done when: each has its test.
+
+- [ ] Answer each item with the test that shows it, or why it is left out. Done when: `tests/test_roadmap.py` finds an answer for every item and fails on a removed one. Cheaper substitute: a summary.
+- [ ] Build the items that are missing and wanted. Done when: each has its own test. Cheaper substitute: noting them.
+- [ ] Commit: `calculator: every item of the OS roadmap is answered`
+
+**Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.
+
+## 27. Endurance, notices and the archive
+
+What a person downloads, proved over time.
+
+**Phase:** 3
+**Needs:** display-session
+**Surface:** no
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
+
+**Build order:**
+
+1. Run it long. Done when: the record is committed.
+2. Pack it. Done when: a clean Windows runs it.
+
+- [ ] Drive the program with random input for 20 real minutes in `tools/soak.py`, apart from `prove.py`. Done when: memory, handles and frame time at the end are within 2 percent of those after five minutes, and a planted leak is found. Cheaper substitute: a minute.
+- [ ] Start it in under 300 ms and use under 40 MB, measured by `tools/measure.py`. Done when: both are in `docs/performance.md` with commit and machine. Cheaper substitute: a guess.
+- [ ] Pack program, licence and the notices of Selenium UI and Impossible Symbols in `tools/package.py`. Done when: two runs give the same bytes, and leaving out a notice fails. Cheaper substitute: a link.
+- [ ] Install, run and remove it on a clean Windows. Done when: nothing is left but what the person made. Cheaper substitute: the developer's machine.
+- [ ] Tell what Calculator does in `README.md` with pictures made by the program. Done when: each picture equals its state and no feature is named that is not there. Cheaper substitute: pictures of the page.
+- [ ] Set the version in `app.json` and write `CHANGELOG.md`. Done when: the program's own version equals it. Cheaper substitute: 0.0.0.
+- [ ] Commit: `release: endurance, notices and archive`
+
+**Test checkpoint:** `python3 ../SDK/tools/prove.py .`, `python3 tools/soak.py` and `python3 tools/package.py` exit 0 on one commit.
+
+## 28. The operator's look
+
+The design was approved by eye, so the program is looked at too. No other section waits for this one.
+
+**Phase:** 99
+**Needs:** operator
+**Surface:** yes
+**Fidelity:** `design/SPEC.md` "What is decided" and "Acceptance", `design/frames/`, `design/layout.json`.
+**Job:** judge it as its user will.
+**Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
+**Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
+
+**Build order:**
+
+1. Show every state from the archive. Done when: the operator has used it.
+2. File what comes of it. Done when: each remark has an owner.
+
+- [ ] Show the program from the archive on the operator's own screen. Done when: `docs/operator-look.md` has Approved or a remark for each state, in the operator's words. Cheaper substitute: a recording.
+- [ ] File each remark as a section with `add-todo`. Done when: `docs/operator-look.md` names the section beside each. Cheaper substitute: a note.
+- [ ] Commit: `docs: the operator's look`
+
+**Test checkpoint:** `python3 scripts/todo-graph.py validate` exits 0 with each remark of `docs/operator-look.md` owned by a section.
+
+## Verification
+
+- The walk through every page passes by pointer, by touch and by keyboard.
+- `python3 tools/check_native.py` passes for every state.
+- `python3 scripts/todo-graph.py validate` and `python3 scripts/todo-graph.py plan --check` pass.

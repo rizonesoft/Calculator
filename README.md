@@ -12,11 +12,11 @@ python ../SDK/tools/app_build.py .
 
 `engine/` has no window and calls no Windows function. `src/` is the program around it.
 
-## Standard window
+## Design
 
-The native Standard window uses SDK tier 2 for clipboard access. The engine remains at tier 0. The mode picker and history pane await their own sections.
+[design/SPEC.md](design/SPEC.md) is the contract and `design/calculator.html` the working design. `python3 design/check_design.py` compares the page with its frames; it needs Playwright with Chromium, Pillow and NumPy.
 
-After building, run `python3 tools/check_frames.py --suite standard --actual build/native-frames` on a 96 DPI Windows desktop. It runs native interaction tests, opens an ordinary window, then captures both themes with the explicit `--capture-standard` fixture. Each invocation writes a fresh directory. A different desktop scale fails acceptance even when the separate 96 DPI diagnostic is available. Pixel parity remains open.
+The window that is built today is the Standard page of the design before this one. `todo/01-calculator/TODO-02-windows-11-design.md` replaces it.
 
 ## License
 

@@ -1,73 +1,179 @@
-# Impossible Calculator visual contract
+# Calculator design contract
 
-Approved interactive design, 2026-12-16. [Open the offline preview](calculator.html). [Original concept](calculator.png) shows both themes. The interactive preview supersedes the illustration wherever they differ, for app content. The twelve [reference frames](frames/) record the approved preview states. Use this contract over historical sizes and spacing in docs/os-roadmap.md. Preserve the exact C engine, native Impossible UI, accessibility and OS integration. Never ship the demo history, JavaScript arithmetic, page background or a screenshot as the application.
+[Live design](calculator.html) · [Frames](frames/) · [Every element](layout.json) · [Checker](check_design.py)
 
-## Windows 11 window contract
+Approved by the operator on 2026-12-17: "approve all 3 designs, import the designs for a pixel-perfect 1:1 implementation". It replaces the design of 2026-12-16 whole. It also replaces its demand for zero different pixels, for the reason given under Acceptance.
 
-Every primary window, secondary window and dialog uses the Impossible SDK Windows 11 host and Impossible UI title bar appropriate to its role. Use one caption with SDK icon and title placement, reserved system button bounds, border, corners, backdrop and active, inactive, maximized, restored, theme and DPI states. Follow the host for drag, double-click, resize, system menu, Alt+Space, minimize, maximize, restore and close where supported. Place app actions in SDK title content slots clear of drag and caption hit areas. Preserve their focus order, glyphs, interaction and accessible names. New controls follow the SDK Windows 11 templates. The existing approved Calculator controls retain their custom appearance and behaviour.
+`calculator.html` is the design and works: open it and use it. This file says what in it is binding and what a page cannot show. Where the two disagree about the look, the page wins; about behaviour, this file wins. Either way the other is corrected in the same commit. All measures are pixels at 96 DPI.
 
-The preview header occupies y=[0,36). Keep the cyan M indicator for stored memory and the theme toggle. Standard content measures 320 × 442 or 560 × 442 with the pane. Scientific content measures 474 × 489 or 714 × 489. Preserve the mode picker, display, keypad and panes. Coordinates elsewhere in this document refer to the original preview. Map each content point (x,y) to (x,y−36) relative to the first row below the SDK caption at 96 DPI. Scale edges once. Add the measured SDK insets to size the outer window. Preview decoration, title measurements and desktop shadows are illustrative.
+## Window
 
-The import pin `a5ddf3e5de0a97b91c9dbed7552184d213d7b8f1` lacks the SDK TitleBar from SDK D05 T01 §27. Use the delivered, verified SDK pin and its `tools/winui/pin.json`, WinUI reference cases and gallery metrics when available. Record the revision and state. Continue client work independently. Never draw a substitute caption.
+The window is the Windows 11 window that Impossible SDK gives every program. Nothing of it is drawn here.
 
-Keep the original PNGs intact. Build deterministic targets from the approved content layer before outer clipping, the approved app actions in their SDK slots and the independently measured SDK window reference. Compare the complete client, SDK chrome and assembled window at native size. Check both seams, corners, caption buttons and hit tests across scales. A one-pixel shift, duplicate title, overlapped action, missing target or stale candidate fails. Require zero differing pixels at 96 DPI for deterministic targets. No masking, scaling or accepting native output as its own reference. Until the SDK references exist, full-window parity stays open.
+- Title bar 32 px high; icon 16 x 16 at x = 16; title at x = 48 in 12/16 Regular; at least 48 px of free space to drag by. Values are those of the SDK's `TitleBar`.
+- Minimise, maximise, restore and close are Windows' own, 46 x 32 each, with snap choices on the maximise button. The red of close, the rounded corners of 8 px, the border and the shadow are Windows' too.
+- In an inactive window the title is `TextFillColorTertiary`, the icon half as strong and the surface `SolidBackgroundFillColorBase`.
+- The surface runs at 160 degrees, dark `#1f2936`, `#1b232f` at 55 percent, `#1a2434`; light `#eef4fa`, `#eaf0f7` at 55 percent, `#e6eef8`. With Windows' transparency on, the SDK's Mica lies under it and it covers 80 percent; with transparency off it covers all. Frames are taken with transparency off.
+- Flyouts are acrylic where the SDK has it. In a frame they have a plain fill, `#2b323c` in dark and `#f9fbfd` in light.
 
-## Standard
+## Colours
 
-![Standard dark](frames/standard-compact-dark.png)
+| Name        | Where                              | Dark        | Light       |
+| ----------- | ---------------------------------- | ----------- | ----------- |
+| `dialogtop` | Dialog, upper part                 | `#ffffff0d` | `#ffffffff` |
+| `flyout`    | Flyout, over acrylic               | `#2b323cf7` | `#f9fbfdfa` |
+| `frame`     | Window border, drawn by Windows    | `#4a545f80` | `#1c3a5c4d` |
+| `cyan`      | Accent: chosen, on, operators      | `#6be4fb`   | `#006a86`   |
+| `orange`    | Second accent: the one thing to do | `#ffa95c`   | `#b64d00`   |
+| `key`       | Key, number                        | `#ffffff14` | `#ffffffe6` |
+| `key2`      | Key, other                         | `#ffffff0b` | `#ffffff8c` |
+| `hot`       | Key under the pointer              | `#ffffff1c` | `#ffffff66` |
+| `line`      | Hair line                          | `#ffffff17` | `#0b254017` |
 
-The compact Standard preview is 320 × 478 including its illustrative header. Apply the Windows 11 window contract above.
+The button that matters most runs from `#ffb267` to `#ff9a3d`, its text is `#231504`. There is at most one in a view. Colours that Windows names are taken from the SDK by name:
 
-Use half-open coordinates from the top left. The 38 px navigation strip starts at y=36 with a 17 px bold mode picker, chevron and right history toggle. Right align the 16 px expression at y=74 in 27 px and the 43 px semibold result at y=101 in 56 px with tabular digits and -1 px tracking. Inset 9 px inside the column gutter for the expression and 7 px for the result. Fit long values without losing digits and keep the expression end visible. Activate the result to copy, confirm briefly and preserve the value on failure.
+| Windows resource                  | Dark        | Light       |
+| --------------------------------- | ----------- | ----------- |
+| `TextFillColorPrimary`            | `#ffffffff` | `#000000e4` |
+| `TextFillColorSecondary`          | `#ffffffc5` | `#0000009e` |
+| `TextFillColorTertiary`           | `#ffffff87` | `#00000072` |
+| `TextFillColorDisabled`           | `#ffffff5d` | `#0000005c` |
+| `SubtleFillColorSecondary`        | `#ffffff0f` | `#00000009` |
+| `SubtleFillColorTertiary`         | `#ffffff0a` | `#00000006` |
+| `ControlFillColorDefault`         | `#ffffff0f` | `#ffffffb3` |
+| `ControlFillColorSecondary`       | `#ffffff15` | `#f9f9f980` |
+| `ControlFillColorTertiary`        | `#ffffff08` | `#f9f9f94d` |
+| `ControlStrokeColorDefault`       | `#ffffff12` | `#0000000f` |
+| `ControlStrokeColorSecondary`     | `#ffffff18` | `#00000029` |
+| `ControlStrongStrokeColorDefault` | `#ffffff8b` | `#00000072` |
+| `ControlAltFillColorSecondary`    | `#00000019` | `#00000006` |
+| `SolidBackgroundFillColorBase`    | `#202020ff` | `#f3f3f3ff` |
+| `LayerFillColorDefault`           | `#3a3a3a4c` | `#ffffff80` |
+| `CardBackgroundFillColorDefault`  | `#ffffff0d` | `#ffffffb3` |
+| `CardStrokeColorDefault`          | `#00000019` | `#0000000f` |
+| `DividerStrokeColorDefault`       | `#ffffff15` | `#0000000f` |
+| `SurfaceStrokeColorFlyout`        | `#00000033` | `#0000000f` |
+| `SurfaceStrokeColorDefault`       | `#75757566` | `#75757566` |
+| `SmokeFillColorDefault`           | `#0000004d` | `#0000004d` |
 
-The memory strip is y=157..190 inclusive with a 1 px top rule. Distribute MC, MR, M+, M− and MS evenly in 12 px bold. Empty memory disables MC and MR at 45% opacity. Separate its geometry from the numeric grid. Keep large accessible hit targets without overlapping adjacent rows.
+The theme follows Windows until the person chooses one. In a Windows contrast theme only system colours are used: text on window, highlight for what is chosen, button colours for keys and buttons, grey text for what is disabled. Nothing may be told by colour alone. The waiting operator has its ring, a disabled key the grey text.
 
-The grid starts at (9,191), width 302, six rows of height 43, 4 px gaps both axes and a 9 px bottom inset. Use four equal 72.5 px tracks. Compute edges from the shared origin before rounding. First row x boundaries are 9, 82, 86, 158, 162, 235, 239, 311. Scale logical edges by DPI/96 once. Hit testing, focus, painting and touch use the same geometry. This replaces the earlier 2 px gap and uniform memory row in the window implementation.
+## Type and symbols
 
-| Left | Centre left | Centre right | Right |
-| --- | --- | --- | --- |
-| % | CE | C | Backspace icon |
-| 1/x | x² | √x | ÷ |
-| 7 | 8 | 9 | × |
-| 4 | 5 | 6 | − |
-| 1 | 2 | 3 | + |
-| ± | 0 | . | = |
+- Selenium UI in Light, Regular, Semibold and Bold, embedded from Impossible Fonts. Body is 14/20, small 12/16, the first row's heading 18/24 Semibold, a dialog's heading 20/28 Semibold. All numbers that change have digits of one width.
+- Every symbol is an Impossible Symbol of the pinned SDK, 16 px in menus and buttons, 18 px in the first row. `check_design.py --symbols` compares the page with the SDK commit it names. The program's own icon comes from Impossible Brand through `identity/`.
 
-## Finish and interaction
+## Controls
 
-| Role | Dark | Light |
-| --- | --- | --- |
-| Surface | #1e2936 | #edf2f6 |
-| Text | #edf6ff | #182839 |
-| Secondary | #b3c5d6 | #54667a |
-| Numbers | #384757 | #ffffff |
-| Functions | #293746 | #e0e8ef |
-| Operators and active tab | #6be4fb | #007896 |
-| Rule and hover overlay | #ffffff18 | #11253e19 |
+Buttons, switches, fields, menus, dialogs and cards are the SDK's, with the measures of WinUI: button 32 high, radius 4; menu item 32 high in a flyout of radius 8 that opens 4 px below its button and stays inside the window; dialog at most 360 wide over a smoke layer, with its buttons sharing the width. Rest, pointer over, pressed, disabled and focus come with them. Focus is a 2 px ring, 1 px outside, shown for the keyboard only.
 
-Use SDK window corners and 7 px key radii, inset 1 px top highlight and 0 1px 1px #0002 shadow. Use Lato Regular, Semibold and Bold metrics. Digits, sign and decimal are 21 px semibold. Functions are 17 px regular. Operators are 24 px regular. Equals uses a top-to-bottom #ffac5c to #ff9135 gradient and #202937 24 px bold type (Liberation Sans Bold in the capture). Use the 20 px Regular Impossible Symbols from the pinned SDK for theme (IM_ICON_BRIGHTNESS in dark and IM_ICON_QUIET_HOURS in light), history (IM_ICON_HISTORY), clear (IM_ICON_DELETE) and the picker (IM_ICON_CHEVRON_DOWN_SMALL). Check the offline artwork with `python3 design/check_symbols.py`. Backspace uses Iodine 1.001 U+E94F CalculatorBackspace from Impossible Fonts at 686567764f837b7691c09e261bf5e87e28851996, one 20 px em. The offline preview embeds its outline. Use the shared glyph in native controls and preserve the accessible name. Use SDK theme roles and controls. If reusable styling is missing, supply it in Impossible SDK.
+Escape closes what was opened last: menu, then dialog. A click beside a menu closes it. After closing, the focus is back where it was.
 
-Hover uses the rule overlay, press moves down 1 px at 88% brightness, focus uses a 2 px inset accent outline. Cancel on pointer exit, maintain keyboard and numpad parity and preserve state on theme changes. Use system colours in high contrast. Errors stay readable and recover with clear or fresh input.
+## Layout
+
+The window is as large as its page: Standard 320 x 481, Scientific 474 x 528, Programmer 400 x 589, Converter, Date calculation and Settings 360 wide, the small window 248 x 305. The pane adds 240. These are also the least sizes; larger ones are allowed but for the small window, whose width may grow to 400.
+
+Every page starts with a row of 40: menu button, heading, the page's own buttons, and at the right the button for history where there is one. The page has 9 px at its sides and below.
+
+## Pages
+
+- **Standard.** Expression 15 px in a line of 24, right-aligned, secondary. Result 43/58 Semibold; a long one gets smaller by whole pixels down to 15 and then scrolls. Memory row 34 high with MC, MR, M+, M− and MS; MC and MR are disabled while memory is empty. Then the keypad. A click on the result copies it, and the expression's line says Copied for 900 ms.
+- **Scientific.** The whole expression stands where the result will be, with a caret. Equals closes open brackets, moves the expression up and shows the result. The next digit starts anew, the next operator goes on with the result. DEG or RAD stands beside the heading and switches.
+- **Programmer.** Four rows for HEX, DEC, OCT and BIN; the chosen one is bold with a bar of 3 x 16 and is the base of typing. Digits are in groups of four, decimal ones of three. Below: keypad or bits, signed or unsigned, and QWORD, DWORD, WORD or BYTE. The shift keys «, », ROL and ROR are logical shifts and rotations; their menu, by right click, long press or Shift+F10, has the arithmetic shift to the right on », and rotation through carry, RCL on ROL and RCR on ROR. Bits are 16 groups of four, 64 at the upper left, with the number of the lowest bit under each group; bits beyond the word size are disabled.
+- **Converter.** Two values of 40/50, the one that is typed on Semibold and the other Light, each with its unit in a menu. A click on the other value types there. Below, "About equal to" with up to three more units: the first in the table's order whose value lies between 0.01 and 1,000,000. The twelve categories and 101 units are those of `engine/units.c`.
+- **Date calculation.** "Difference between dates" gives years, months, weeks and days, and under it the days alone. "Add or subtract days" adds years first, then months, then days; after each step a day the month does not have becomes its last. The difference is found the same way, so that adding it to the earlier date gives the later. Dates are written and read in the system's form; the calendar starts with the system's first day of the week, marks today by fill and the chosen day by a ring.
+- **Settings.** Theme, Group digits, Angle, Keep history, About. Each acts at once.
+- **Small window.** Standard without first row, memory and the row of percent, reciprocal, square and root (these stay on the keyboard); keys 36 high with gaps of 3; result 32/44. Its button in the title bar goes back.
+
+## Keypads
+
+Keys have a radius of 6 and gaps of 4 and are at least 43 high. In a larger window all grow evenly, and their type by the same share, at most twice.
+
+```text
+Standard       % CE C ⌫ / 1/x x² √x ÷ / 7 8 9 × / 4 5 6 − / 1 2 3 + / ± 0 . =
+Scientific     sin asin % CE C ⌫ / cos acos 1/x x² √x ÷ / tan atan 7 8 9 × / log 10ˣ 4 5 6 − / ln eˣ 1 2 3 + / π e ± 0 . = / ( ) xʸ n! |x| mod
+Programmer     AND OR XOR NOT CE ⌫ / A B « » C ÷ / C D 7 8 9 × / E F 4 5 6 − / NAND NOR 1 2 3 + / ROL ROR ± 0 mod =
+Converter      7 8 9 ⌫ / 4 5 6 CE / 1 2 3 ⇅ / ± 0 .
+```
+
+Digits are 21 Semibold on `key`, operators cyan 23, words 14 to 16 on `key2`, equals 25 Semibold on orange. The operator that waits for a number has a cyan ring of 1.5 until the next digit. In Programmer the digits a base does not have are disabled; C under « » is Clear and C beside D is the digit.
+
+A key acts on release. Leaving it, losing the focus or pressing Escape cancels it. Digits and Backspace repeat after 450 ms, every 75 ms. A pressed key is 3 percent smaller and darker.
 
 ## History and memory
 
-![History light](frames/standard-history-light.png)
+Two tabs in one pane: beside the keys, 240 wide, or over the lower 62 percent. Opening it makes a window that is too narrow wider, to the right and else to the left, until the page keeps its least width beside it (560 in Standard, 714 in Scientific, 640 in Programmer). Where the work area of the screen has no room for that, it lies over the keys. Closing it gives the width back. Made narrower than that by hand it goes over the keys, made wider it goes beside them. In the page the browser's window stands for the screen. Newest first, up to 1,000 entries in history and 100 in memory. A click on a result uses it again; Copy and Remove appear under the pointer, with the focus and by long press. Delete at the right clears the shown list. Empty lists say "There’s no history yet." and "There’s nothing saved in memory." Turning Keep history off asks first when there is one.
 
-Opening the pane adds 240 px at right below the title without moving keys. Pane height 442, 1 px left rule, 14 px horizontal padding, white overlay #ffffff06 dark or #ffffff50 light. Use a 38 px tab row, 3 px active underline, clear button and scrollable newest-first rows. Expressions are 14 px secondary and values 22 px bold. Selecting an expression restores editable operands. Selecting a result recalls it into the current input. Memory supports store, recall, add, subtract and clear. Keep individual removal available through a row command. Verify empty, disabled, clear and restored states. For narrow layouts stack a 245 px pane below at widths up to 585 px (740 Scientific), with scrolling when needed.
+## Navigation
 
-## Scientific
+The pane is 262 wide and slides over the page in 200 ms. Calculator: Standard, Scientific, Programmer, Date calculation. Converter: Length, Weight and mass, Temperature, Area, Volume, Speed, Time, Data, Energy, Power, Pressure, Angle. Settings is fixed at the bottom. The current one has the bar.
 
-![Scientific dark](frames/scientific-compact-dark.png)
+## Numbers
 
-474 × 525 compact, 714 × 525 expanded. Keep the display and memory bands. Six equal tracks in 456 px, same gaps. Prefix the six Standard rows with sin/asin, cos/acos, tan/atan, log/10ˣ, ln/eˣ and π/e respectively. A seventh row at y=473 has xʸ, n! and mod spanning two tracks each. DEG/RAD sits beside the picker. Retain full expression input, parentheses and extra functions through secondary controls and shortcuts without displacing the reference keys.
+Exact arithmetic of the engine, shown in the system's form for decimal sign, groups and digits. The minus is a true minus sign. Copy gives the whole exact number, without groups; paste reads the system's form and plain numbers. Errors are the engine's: "Cannot divide by zero", "Result is undefined", "Invalid input", "Overflow", "Unfinished expression". They stand where the result stands and the next key goes on.
 
-Programmer and Converter inherit the shell, palette, type and interaction. Their mode-specific layouts have no approved pixel reference. Verify their native controls separately and never claim exact image parity for those layouts.
+The page counts in floating point. Where its last digits differ from the engine's, the engine is right; in the fixtures they are equal.
 
-## Pixel acceptance
+## Keyboard, touch and screen reader
 
-Capture actual native UI at 100% scale, sRGB, English, decimal point and comma grouping. Use deterministic test state only. The originals were captured from calculator.html in Chromium 159.0.8154.6 at device scale 1, viewport 900 × 680 (900 × 681 Scientific), pointer at (0,0), no focus ring, article bounds only. Use the SDK window contract for the native backdrop and corners. Freeze the frames. Never replace a reference with implementation output.
+- Digits, operators, Enter or =, Escape for C, Delete for CE, Backspace. Ctrl+C, Ctrl+V. Alt+1 to Alt+4 for the four calculators, Alt+H for the pane, F9 for ±, R for 1/x and Q for x² in Standard. Ctrl+M, Ctrl+P, Ctrl+Q, Ctrl+R and Ctrl+L are MS, M+, M−, MR and MC.
+- In Scientific letters are typed as they are: `sin(30)`, `cbrt(8)`, `root(3, 8)`, `ans`.
+- In Programmer A to F are digits and & | ^ ~ < > % are AND, OR, XOR, NOT, the two shifts and mod.
+- Tab goes through the first row, result, memory, keypad and pane; arrows move inside each. Every target is at least 32 high.
+- A result is told once when it is there. Symbols are told as words: "times", "square root", "Backspace". Programmer tells the base.
 
-1. Use the test fixture 8 × 120 = 960, 24 × 12 = 288, 960 + 288 = 1,248 and 1,248 × 1.15 = 1,435.20 in that order. Preserve the displayed trailing zero. Start with empty memory. Production starts empty or restores the user's data.
-2. For each mode capture compact, open History, then store the result with MS and select Memory. Capture each state in dark and light. Names follow `frames/{standard,scientific}-{compact,history,memory}-{dark,light}.png`. Use a fresh fixture for each mode.
-3. Compare the native capture against the corresponding assembled target from the Windows 11 window contract at original dimensions, pixel for pixel. Require identical size and zero differing pixels. No masks, resizing, tolerance or substituting browser renders for native evidence. Record the candidate, theme, DPI, mode, state, actual PNG, mismatch count and difference image. Report any font, antialiasing or SDK discrepancy as a failure until resolved.
-4. Exercise 125%, 150%, 200% and 300%, high contrast, narrow stacking, long results, pointer, touch and keyboard separately. Verify scaled edges, focus, no clipping and complete actions. These checks supplement the 96 DPI comparison.
+
+## Scale and contrast
+
+Right from 100 to 300 percent, on screens of unlike scale and in all four Windows contrast themes. A box is its measure times the scale, rounded once at its edges, so that neighbours never overlap or part. Lines stay at least one real pixel. Text is laid out at its real size and never stretched. Larger text in Windows makes rows grow; nothing is cut.
+
+## Keeping
+
+Everything is kept in one file in the person's own program folder, saved as it happens and replaced in one step. A damaged file is set aside, told once and never in the way of a start. Nothing is sent anywhere.
+
+## Left out on purpose
+
+A currency converter, because rates need the internet, and graphing. The operator left both out on 2026-12-17.
+
+## Acceptance
+
+`python3 tools/check_native.py <state...>` draws the built program in each state and both themes, with the clock stopped, transparency off, reduced motion, 96 DPI and grey text smoothing, and gives frames and layout to `design/check_design.py --candidate`. A state passes when all four parts pass:
+
+1. **Layout is exact.** Every element of `design/layout.json` is there and no other. Its box is within half a pixel; its text, size, weight, radius, ink and fill are equal.
+2. **Every text and symbol is drawn.** Of the ink of each one that nothing covers, at most 60 percent may be missing or strange; an erased one measures 73 percent and more, a correct one at most 43.
+3. **Fills are exact.** Away from text, symbols and edges no more than 0.75 percent of the pixels differ by more than 2 of 255.
+4. **The whole frame is equal but for the smoothing of text.** At most 6.5 percent of the pixels differ by more than 16, 3.5 percent by more than 48 and 1 percent by more than 96, and the mean is at most 3.5.
+
+Two correct renderers never smooth a letter alike, so a demand for zero different pixels can only be met by shipping the picture. The limits are about 1.5 times the most that was measured between Chromium on Linux and Edge on Windows with Windows' own text, over every state and both themes on 2026-12-17. All 30 Windows frames pass them. They are never raised to let a frame pass. The checker first proves itself: the same frame moved by one pixel, made three steps lighter, with a text erased, or with an element moved, missing or added has to be refused. The system buttons (138 x 32, top right) are Windows' and are left out.
+
+While the program is being built, `--below-title` leaves out the title bar until the SDK's is hosted, and `--within` compares one element whose neighbours do not exist yet. The finished program passes every state without either.
+
+Motion, sound, speed, scales, contrast and the screen reader are proved by the tests that `todo/` names.
+
+| State | What it shows |
+| --- | --- |
+| Standard | 8 × 120 =, 24 × 12 =, 960 + 288 =, × 1.15 =: 1,435.20 |
+| History pane | The same, with the pane beside the keys |
+| Memory pane | Two values, 1,435.20 and 288 |
+| Narrow history | The pane over the keys, on a screen without room beside them |
+| Scientific | sin(30)+√(16)×2^3 = 32.5 in degrees |
+| Programmer | FF00 OR 2A in HEX, QWORD, signed |
+| Programmer bits | The same as DWORD, bit by bit |
+| Converter | 26.2 miles in kilometres |
+| Date calculation | 17 December 2026 to 8 August 2028 |
+| Add to a date | One month after 17 December 2026 |
+| Calendar | Choosing the first date |
+| Inactive window | Standard while another window has the focus |
+| Navigation | The pane over Standard |
+| Settings | All five |
+| Keep on top | The small window |
+
+The states are fixtures for the checker. A new person never sees their numbers, times or entries, and a release cannot be started in one.
+
+## How to change the design
+
+Change `calculator.html`, look at it, run `python3 design/check_design.py --write`, correct this file and commit the three together. A change of look needs the operator. `python3 design/check_design.py` replays the page and has to pass before and after.
+
+## Licences
+
+Selenium UI is under the SIL Open Font License 1.1, Impossible Symbols and the measures of WinUI under the MIT licence. Their notices go into the archive. The design itself is GPL-3.0-only, like the program.

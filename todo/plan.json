@@ -1,10 +1,11 @@
 {
   "title": "Calculator implementation plan",
-  "acceptance": "Every mode works on Windows by pointer, touch and keyboard, and the engine has no Windows call.",
+  "acceptance": "Four calculators and twelve converters, equal to the approved design in design/, work by pointer, touch, keyboard and screen reader, and the engine has no Windows call.",
   "phases": {
-    "0": "Repository and tooling",
+    "0": "Design proof",
     "1": "Engine",
     "2": "Window",
+    "3": "Endurance and release",
     "99": "Manual, operator only"
   },
   "needs": [
@@ -21,7 +22,12 @@
     "sdk-backspace",
     "text",
     "uia",
-    "caption"
+    "caption",
+    "menus",
+    "settings",
+    "nav",
+    "scroll",
+    "dates"
   ],
   "probes": {
     "windows-host": [
@@ -42,37 +48,44 @@
       "\"name\"[[:space:]]*:[[:space:]]*\"CalculatorBackspace\""
     ],
     "text": [
-      "git",
-      "-C",
-      "../SDK",
-      "grep",
-      "-qE",
-      "^> [*][*]Verified:[*][*] [0-9]{4}-[0-9]{2}-[0-9]{2} [|] §10 [|] [0-9a-f]{40}$",
-      "HEAD",
-      "--",
-      "todo/01-interface/TODO-02-text.md"
+      "python3",
+      "tools/sdk_ready.py",
+      "text"
     ],
     "uia": [
-      "git",
-      "-C",
-      "../SDK",
-      "grep",
-      "-qE",
-      "^> [*][*]Verified:[*][*] [0-9]{4}-[0-9]{2}-[0-9]{2} [|] §8 [|] [0-9a-f]{40}$",
-      "HEAD",
-      "--",
-      "todo/07-windows/TODO-01-windows-services.md"
+      "python3",
+      "tools/sdk_ready.py",
+      "uia"
     ],
     "caption": [
-      "git",
-      "-C",
-      "../SDK",
-      "grep",
-      "-qE",
-      "^> [*][*]Verified:[*][*] [0-9]{4}-[0-9]{2}-[0-9]{2} [|] §27 [|] [0-9a-f]{40}$",
-      "HEAD",
-      "--",
-      "todo/05-controls/TODO-01-controls.md"
+      "python3",
+      "tools/sdk_ready.py",
+      "caption"
+    ],
+    "menus": [
+      "python3",
+      "tools/sdk_ready.py",
+      "menus"
+    ],
+    "settings": [
+      "python3",
+      "tools/sdk_ready.py",
+      "settings"
+    ],
+    "nav": [
+      "python3",
+      "tools/sdk_ready.py",
+      "nav"
+    ],
+    "scroll": [
+      "python3",
+      "tools/sdk_ready.py",
+      "scroll"
+    ],
+    "dates": [
+      "python3",
+      "tools/sdk_ready.py",
+      "dates"
     ]
   }
 }

@@ -2,7 +2,7 @@
 schema_version: 1
 id: calculator-window
 domain: 01-calculator
-status: active
+status: done
 title: "TODO-01 -- Calculator Window"
 ---
 
@@ -15,6 +15,7 @@ title: "TODO-01 -- Calculator Window"
 ## Inputs
 
 - `engine/engine.h`: what the window drives.
+- -> XREF: D01 T02 §1 -- the approved design of 2026-12-17, which takes over every section here that was open
 - [Approved Calculator design](../../design/SPEC.md), interactive preview and native pixel targets.
 - Impossible SDK `docs/specs/2026-11-23-interface-and-apps-design.md`.
 - For §§7 to 10 use the delivered SDK revision or a successor containing all prior adoptions. Verify green `build.yml` and a passing `python3 ../SDK/tools/app_build.py .` before committing a changed `sdk.json` separately. Verify the component independently. Full-window acceptance remains in §3.
@@ -36,14 +37,14 @@ title: "TODO-01 -- Calculator Window"
 | ----- | ------- | ----------- | ---------- | ------ |
 | 1 | §1 | Keypad layout and key map | -- | [x] |
 | 2 | §2 | Display fitting | -- | [x] |
-| 3 | §7 | Backspace key | §1, §2 | [ ] |
-| 4 | §8 | Display typography | §1, §2 | [ ] |
-| 5 | §9 | Screen reader | §1, §2 | [ ] |
-| 6 | §10 | Windows 11 caption | §1, §2 | [ ] |
-| 7 | §3 | Standard parity | §1, §2, §7, §8, §9, §10 | [ ] |
-| 8 | §4 | History and memory | §3 | [ ] |
-| 9 | §5 | Other modes | §3, §4 | [ ] |
-| 10 | §6 | OS roadmap | §5 | [ ] |
+| 3 | §7 | Backspace key | §1, §2 | [-] |
+| 4 | §8 | Display typography | §1, §2 | [-] |
+| 5 | §9 | Screen reader | §1, §2 | [-] |
+| 6 | §10 | Windows 11 caption | §1, §2 | [-] |
+| 7 | §3 | Standard parity | §1, §2, §7, §8, §9, §10 | [-] |
+| 8 | §4 | History and memory | §3 | [-] |
+| 9 | §5 | Other modes | §3, §4 | [-] |
+| 10 | §6 | OS roadmap | §5 | [-] |
 
 ## 1. Keypad layout and key map
 
@@ -126,7 +127,7 @@ Accept optional sign, decimal digits with optional single decimal mark and at le
 Build the approved Standard design through native Impossible UI. This section revises the earlier keypad spacing and memory geometry at their source. Keep engine behaviour and shortcut coverage.
 
 **Phase:** 2
-**Needs:** windows-host, display-session, sdk-backspace, text, uia, caption
+**Needs:** none
 **Requested-by:** impossible/main 1797459548938768-2fab98
 **Parked 2026-12-17:** Integrate the four independently verified deliveries from §§7 to 10. Impossible SDK owns the approved B1 rounded CalculatorBackspace symbol (1797448269313111-8dd579), Windows accessibility bridge (1797449013595087-eab635), shared text metrics (1797449118786867-58710d) and Windows 11 title bar (1797457631408880-1b8d99). Complete native focus loss, accessibility, typography, rounded corners and fixture evidence, then rerun both compact captures on a Windows desktop at 96 DPI. This host returned 480 × 717 at 144 DPI. Offscreen diagnostics still differ. No pixel acceptance or completion review yet.
 **Surface:** yes
@@ -168,12 +169,14 @@ Build the approved Standard design through native Impossible UI. This section re
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted. Run `python3 tools/check_frames.py --suite standard --actual build/native-frames` with fresh native launch and interaction checks on the candidate captures and require zero mismatches per `design/SPEC.md`.
 
+> **Withdrawn:** 2026-12-17 | Operator, 2026-12-17: "approve all 3 designs, import the designs for a pixel-perfect 1:1 implementation". The new design replaces what this section builds; D01 T02 has the work.
+
 ## 4. History and memory
 
 History beside or below the keypad, memory values, reuse of an entry, clear, and both kept between runs.
 
 **Phase:** 2
-**Needs:** windows-host, display-session
+**Needs:** none
 **Surface:** yes
 **Fidelity:** `design/SPEC.md` History and memory and Pixel acceptance, `design/frames/standard-history-light.png` and companion frames.
 **Job:** calculate by keys or pointer without a surprise.
@@ -194,12 +197,14 @@ History beside or below the keypad, memory values, reuse of an entry, clear, and
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted. Run `python3 tools/check_frames.py --suite pane --actual build/native-frames` on the candidate captures and require zero mismatches per `design/SPEC.md`.
 
+> **Withdrawn:** 2026-12-17 | Operator, 2026-12-17: "approve all 3 designs, import the designs for a pixel-perfect 1:1 implementation". The new design replaces what this section builds; D01 T02 has the work.
+
 ## 5. Other modes
 
 The other modes on the same shell, changed from a mode list, each remembering its own state.
 
 **Phase:** 2
-**Needs:** windows-host, display-session
+**Needs:** none
 **Surface:** yes
 **Fidelity:** `design/SPEC.md` Scientific and Pixel acceptance, `design/frames/scientific-compact-dark.png` and companion frames.
 **Job:** calculate by keys or pointer without a surprise.
@@ -220,6 +225,8 @@ The other modes on the same shell, changed from a mode list, each remembering it
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted. Run `python3 tools/check_frames.py --suite scientific --actual build/native-frames` on the candidate captures and require zero mismatches per `design/SPEC.md`.
 
+> **Withdrawn:** 2026-12-17 | Operator, 2026-12-17: "approve all 3 designs, import the designs for a pixel-perfect 1:1 implementation". The new design replaces what this section builds; D01 T02 has the work.
+
 ## 6. OS roadmap
 
 The work moved here from the Impossible OS roadmap. Each of its items is built, or left out for a stated reason, so that nothing was lost in the move.
@@ -239,6 +246,8 @@ The work moved here from the Impossible OS roadmap. Each of its items is built, 
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
 
+> **Withdrawn:** 2026-12-17 | Operator, 2026-12-17: "approve all 3 designs, import the designs for a pixel-perfect 1:1 implementation". The new design replaces what this section builds; D01 T02 has the work.
+
 ## 7. Backspace key
 
 > **Started:** 2026-12-16T22:49Z
@@ -248,7 +257,7 @@ The work moved here from the Impossible OS roadmap. Each of its items is built, 
 Adopt CalculatorBackspace U+E94F from the SDK manifest. Approval 1797456561920200-c5ab91 replaces B with B1 Rounded, Regular only, for SDK request 1797448269313111-8dd579. Read the original B1 approval with `git -C ../SDK show 9c223b540154d2752e87ba259b83eb724a3fa3cd:icons/source/approved/CalculatorBackspace.svg` and its `CalculatorBackspace.20.svg` companion. Require SHA-256 `eb3dd23fcc293ce8564092e1de11aa7bcc072a6c183f0fc594d6796671ce4a5d` (16) and `630f124e9a94422d5c9a5c41c3d1bf3fe778b00861aba60705545fe94bfada02` (20) for the pinned approval sources. Reject either missing or changed size.
 
 **Phase:** 2
-**Needs:** sdk-backspace
+**Needs:** none
 **Parked 2026-12-17:** Impossible SDK D01 T02 §15 owns delivery under 1797448269313111-8dd579. The B1 artwork is on SDK main at `9c223b5`, but the latest successful main build `bd2a8f6` lacks it. Resume when the committed manifest and a green main build both contain CalculatorBackspace. Verify the exact revision again before the separate pin commit. No native or preview migration has shipped.
 **Threat model:** Native Windows Standard key and offline preview, pinned SDK artwork, WSL build and Windows interaction tests. Treat pointer and keyboard streams, cancelled holds, scale and theme changes, absent or altered references, SDK revisions and interrupted capture writes as fallible. A locked file, interruption, concurrent edit or full disk must never publish a mixed baseline. Preserve the original preview and twelve frames in Git at `1f3b4c92eb3cf9d99a49eb445a178b9e577ff2cc`. Capture all twelve in fresh scratch, verify dimensions, state identities, SDK glyphs, pixel equality outside the respective key and unchanged destination hashes before publication. Publish through one Git commit after readback. Refuse incomplete sets and dirty destinations. On failure recover only this run's writes from the recorded baseline if still unchanged, retain scratch evidence, protect concurrent work and retry in fresh scratch. No persistent state or private glyph library.
 **Corrected 2026-12-17:** SDK source files under `icons/source/approved/` must match B1 exactly. Generated regular artwork can convert quadratic curves to equivalent cubics. Compare rendered geometry, both sizes and Regular style. Exercise the production key in isolation with SDK drawing at 96, 120, 144, 192 and 288 DPI on native canvases, retaining both themes for inspection. Reject an absent, misaligned, wrong-sized or substituted symbol and changes outside the preview key. Test one action on release, repeated deletion on hold, exit and cancellation without extra deletion.
@@ -277,12 +286,14 @@ Adopt CalculatorBackspace U+E94F from the SDK manifest. Approval 179745656192020
 
 **Test checkpoint:** `python3 design/check_symbols.py` and `python3 ../SDK/tools/app_build.py .` pass. Prove failed writes and interruption cannot publish partial references and that a clean retry succeeds. Run the calculation, input ownership, browser interaction and native scheduling cases above. A disconnected Windows timer must fail. Record the native key captures at authored size and scaled sizes in all specified states. A missing or substituted glyph fails independently of full-window parity in §3.
 
+> **Withdrawn:** 2026-12-17 | Operator, 2026-12-17: "approve all 3 designs, import the designs for a pixel-perfect 1:1 implementation". The new design replaces what this section builds; D01 T02 has the work.
+
 ## 8. Display typography
 
 Adopt SDK D01 T02 §10 for request 1797449118786867-58710d.
 
 **Phase:** 2
-**Needs:** text
+**Needs:** none
 **Surface:** yes
 **Fidelity:** `design/SPEC.md` Standard and Finish, `design/frames/standard-compact-light.png` and dark companion.
 **Job:** read and copy the full result at any supported scale.
@@ -300,12 +311,14 @@ Adopt SDK D01 T02 §10 for request 1797449118786867-58710d.
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` passes. Record native text captures and measured advances. Removing tracking or using the wrong weight must fail.
 
+> **Withdrawn:** 2026-12-17 | Operator, 2026-12-17: "approve all 3 designs, import the designs for a pixel-perfect 1:1 implementation". The new design replaces what this section builds; D01 T02 has the work.
+
 ## 9. Screen reader
 
 Adopt SDK D07 T01 §8 for request 1797449013595087-eab635.
 
 **Phase:** 2
-**Needs:** uia
+**Needs:** none
 **Surface:** yes
 **Fidelity:** `design/SPEC.md` Standard and Finish, `design/frames/standard-compact-dark.png`.
 **Job:** navigate and calculate with a screen reader.
@@ -323,12 +336,14 @@ Adopt SDK D07 T01 §8 for request 1797449013595087-eab635.
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` passes with the external client test executed. Disconnecting a peer or duplicating an announcement fails.
 
+> **Withdrawn:** 2026-12-17 | Operator, 2026-12-17: "approve all 3 designs, import the designs for a pixel-perfect 1:1 implementation". The new design replaces what this section builds; D01 T02 has the work.
+
 ## 10. Windows 11 caption
 
 Adopt SDK D05 T01 §27 for request 1797457631408880-1b8d99.
 
 **Phase:** 2
-**Needs:** caption
+**Needs:** none
 **Surface:** yes
 **Fidelity:** `design/SPEC.md` Windows 11 window contract, SDK `reference/cases/title_bar.json` and app actions in `design/frames/standard-compact-dark.png`.
 **Job:** move and manage the window while retaining theme and memory actions.
@@ -345,6 +360,8 @@ Adopt SDK D05 T01 §27 for request 1797457631408880-1b8d99.
 - [ ] Commit: `calculator: host the Windows 11 caption`
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` passes with the window tests executed. Compare native caption captures to the pinned SDK cases at their declared scales and preserve evidence for §3.
+
+> **Withdrawn:** 2026-12-17 | Operator, 2026-12-17: "approve all 3 designs, import the designs for a pixel-perfect 1:1 implementation". The new design replaces what this section builds; D01 T02 has the work.
 
 ## Verification
 
