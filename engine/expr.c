@@ -396,6 +396,49 @@ int sci_equals(Scientific *s) {
     return CALC_OK;
 }
 
+static bool needs_operand(const Scientific *s) {
+    if (s->finished) return false;
+    size_t n = s->length;
+    while (n && (s->text[n - 1] == ' ' || s->text[n - 1] == '\t'))
+        n--;
+    if (!n) return false;
+    static const char *const operators[] = {"(", ",", "+", "-", "*", "/", "%", "^", "−", "×", "÷", "√"};
+    for (size_t i = 0; i < sizeof operators / sizeof *operators; i++) {
+        size_t len = txt_len(operators[i]);
+        if (n >= len && !memcmp(s->text + n - len, operators[i], len)) return true;
+    }
+    char word[4];
+    return n >= 3 && word_at(s->text + n - 3, s->text + n, word, sizeof word) == 3 && txt_eq(word, "mod");
+}
+
+/* Insert an independent exact operand. Later list edits and ans changes must
+ * not affect this calculation. Reject a fraction that cannot fit intact. */
+static int insert_saved(Scientific *s, const Num *v) {
+    size_t digits = 0, divisor = 0;
+    char *n = big_to_decimal(&v->n.m, &digits);
+    if (!n) return CALC_MEMORY;
+    bool fraction = !big_is_one(&v->d);
+    char *d = fraction ? big_to_decimal(&v->d, &divisor) : NULL;
+    int err = CALC_OK;
+    size_t required = 2 + digits + v->n.neg + divisor + fraction;
+    if (fraction && !d)
+        err = CALC_MEMORY;
+    else if (required > SCI_MAX_EXPRESSION - s->length)
+        err = CALC_OVERFLOW;
+    else {
+        sci_insert(s, v->n.neg ? "(-" : "(");
+        sci_insert(s, n);
+        if (fraction) {
+            sci_insert(s, "/");
+            sci_insert(s, d);
+        }
+        sci_insert(s, ")");
+    }
+    calc_free(n);
+    calc_free(d);
+    return err;
+}
+
 int sci_memory(Scientific *s, MemoryKey key, int index) {
     if (!s || !memory_enabled(s->memory, key)) return CALC_INVALID;
     if (key == MEM_CLEAR) {
@@ -406,6 +449,7 @@ int sci_memory(Scientific *s, MemoryKey key, int index) {
     if (key == MEM_RECALL) {
         const Num *saved = memory_get(s->memory, index);
         if (!saved) return CALC_INVALID;
+        if (needs_operand(s)) return insert_saved(s, saved);
         Num copy = num_copy(saved);
         char shown[NUM_TEXT_MAX];
         int err = num_err(&copy);

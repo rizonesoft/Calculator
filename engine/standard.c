@@ -383,7 +383,10 @@ int std_key(Standard *s, StdKey key) {
         return CALC_OK;
     }
     if (key == STD_KEY_MR) return std_recall(s, 0);
-    if (s->error && key >= STD_KEY_MS && key <= STD_KEY_MMINUS) return s->error;
+    if (key >= STD_KEY_MS && key <= STD_KEY_MMINUS) {
+        if (s->error) return s->error;
+        if (s->after_op) return CALC_SYNTAX;
+    }
     if ((int)key < STD_KEY_0 || (int)key > STD_KEY_MMINUS) return CALC_OK;     /* not a key */
     Tx t = {0};
     t.n = *s;

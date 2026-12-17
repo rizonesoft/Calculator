@@ -2111,6 +2111,11 @@ static void test_memory_model(void) {
     Standard s;
     CHECK(std_init(&s, NULL));
     Memory *m = s.memory;
+    Memory invalid = {.count = 101};
+    CHECK(!memory_get(&invalid, 100) && !memory_enabled(&invalid, MEM_STORE));
+    invalid.count = -1;
+    CHECK(!memory_enabled(&invalid, MEM_CLEAR));
+    memory_clear(&invalid);
     int model[100] = {0}, count = 0;
     uint32_t seed = 17;
     for (int step = 0; step < 1500; step++) {
@@ -2186,7 +2191,13 @@ static void test_shared_memory(void) {
     sci_insert(&sc, "*3");
     CHECK(sci_equals(&sc) == CALC_OK && num_is_integer(&sc.ans));
     CHECK_TEXT(sc.display, "1");
-    CHECK(pad_scientific(&sc, 2) && pad_scientific(&sc, 3));
+    Num third = expr_eval("1/3", 3, ANGLE_DEG, NULL), four = expr_eval("4/3", 3, ANGLE_DEG, NULL);
+    CHECK(pad_scientific(&sc, 2));
+    CHECK(order_num(memory_get(s.memory, 0), &four) == 0);
+    CHECK(pad_scientific(&sc, 3));
+    CHECK(order_num(memory_get(s.memory, 0), &third) == 0);
+    num_free(&third);
+    num_free(&four);
     CHECK(pad_standard(&s, 1));
     press(&s, "*3=");
     CHECK_TEXT(s.display, "1");
@@ -2202,12 +2213,28 @@ static void test_shared_memory(void) {
     CHECK(pad_standard(&s, 3));
     CHECK_TEXT(text_of(memory_get(s.memory, 0)), "7");
     CHECK_TEXT(text_of(memory_get(s.memory, 1)), "0");
+    sci_clear(&sc);
+    sci_insert(&sc, "3+");
+    CHECK(pad_scientific(&sc, 1) && pad_scientific(&sc, 40));
+    CHECK_TEXT(sc.display, "10");
+    sci_clear(&sc);
+    sci_insert(&sc, "ans*(3*");
+    calc_fail_allocation(1, true);
+    CHECK(sci_memory(&sc, MEM_RECALL, 2) == CALC_MEMORY);
+    calc_fail_allocation(0, false);
+    CHECK_TEXT(sc.text, "ans*(3*");
+    CHECK(sci_memory(&sc, MEM_RECALL, 2) == CALC_OK && pad_scientific(&sc, 40));
+    CHECK_TEXT(sc.display, "10");
     CHECK(sci_memory(&sc, MEM_RECALL, 2) == CALC_OK);
     sci_insert(&sc, "*3");
     CHECK(!sci_equals(&sc));
     CHECK_TEXT(sc.display, "1");
     CHECK(pad_scientific(&sc, 0) && !std_has_memory(&s));
-    press(&s, "C9mC8mC1/0=");
+    press(&s, "C9mC8mC3+");
+    for (int i = 2; i < 5; i++)
+        CHECK(!pad_standard(&s, i));
+    check_list(s.memory, (int[]){8, 9}, 2);
+    press(&s, "C1/0=");
     sci_clear(&sc);
     sci_insert(&sc, "3+");
     for (int i = 2; i < 5; i++) {
@@ -2225,6 +2252,10 @@ static void test_shared_memory(void) {
     Num huge = num_from_decimal_exact("1", 1, false, 1233),
         tiny = num_from_decimal_exact("1", 1, false, -1233);
     CHECK(!memory_write(s.memory, MEM_STORE, 0, &huge));
+    sci_clear(&sc);
+    sci_insert(&sc,"3+");
+    CHECK(sci_memory(&sc,MEM_RECALL,0)==CALC_OVERFLOW);
+    CHECK_TEXT(sc.text,"3+");
     CHECK(memory_write(s.memory, MEM_ADD, 0, &tiny) == CALC_OVERFLOW);
     CHECK(order_num(memory_get(s.memory, 0), &huge) == 0);
     num_free(&huge);
