@@ -96,12 +96,18 @@ title: "TODO-02 -- Calculator on Windows 11"
 
 ## 2. Several values in memory
 
+> **Started:** 2026-12-17T02:49Z
+
 Memory becomes a list, newest first. Standard and Scientific share it.
 
 **Phase:** 1
 **Needs:** none
 **Surface:** no
 **Threat model:** the engine runs in a program and in a kernel: no system call, no floating point, no unbounded loop; every input, seed and stored byte is untrusted; one thread per game or calculation.
+
+**Corrected 2026-12-17:** Test all five commands in both modes against one list. Use the exact result after equals, the complete expression while editing and zero after clearing. Reject unfinished expressions and shown errors without substituting an earlier answer. Recall the selected exact value into a calculation. Preserve the list and calculator on allocation failure and the list on arithmetic failure. Check typed errors, retry and cleanup.
+
+**Corrected 2026-12-17:** MS prepends and drops only the oldest at capacity. M+ and M- start from zero when empty. Compare every value, count, selected result and availability after each deterministic model step. Cover 99, 100 and 101 stores, duplicates, invalid indices, middle and oldest edits, removal to empty, clearing and disabled commands. Plant wrong-index, rounding, removal and availability faults independently.
 
 **Build order:**
 
