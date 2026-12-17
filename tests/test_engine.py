@@ -14,6 +14,9 @@ class Engine(unittest.TestCase):
     def test_engine(self):
         self.run_program("engine-tests.exe")
 
+    def test_store(self):
+        self.run_program("store-tests.exe")
+
     def test_standard(self):
         self.run_program("standard-tests.exe")
         self.run_program("Calculator.exe", "--one-frame")

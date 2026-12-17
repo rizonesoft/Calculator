@@ -4,6 +4,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* Longest complete, valid UTF-8 prefix before NUL or the byte limit. */
+size_t txt_utf8_prefix(const char *text, size_t limit);
 size_t txt_len(const char *s);
 bool txt_eq(const char *a, const char *b);
 /* Copy and append never overrun cap and always end with a zero. */

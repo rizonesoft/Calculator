@@ -1,0 +1,367 @@
+#include "../src/store_file.h"
+#include "store.h"
+#include "text.h"
+#include <impossible/base.h>
+#include <impossible/file.h>
+#include <impossible/text.h>
+#include <impossible/thread.h>
+
+#define CHECK(expr)                                                                                          \
+    do {                                                                                                     \
+        if (!(expr)) {                                                                                       \
+            im_print("failed: " #expr "\n");                                                                 \
+            return false;                                                                                    \
+        }                                                                                                    \
+    } while (0)
+
+static bool equal(const Num *a, const Num *b) {
+    int order;
+    return a && b && !num_cmp(a, b, &order) && !order;
+}
+
+static Store *cycle(Store *s) {
+    uint8_t *bytes = NULL, *again = NULL;
+    size_t n = 0, m = 0;
+    Store *next = NULL;
+    if (store_encode(s, &bytes, &n) != STORE_OK || store_decode(bytes, n, &next) != STORE_OK ||
+        store_encode(next, &again, &m) != STORE_OK || n != m || memcmp(bytes, again, n)) {
+        store_free(next);
+        next = NULL;
+    }
+    calc_free(bytes);
+    calc_free(again);
+    return next;
+}
+
+static bool resume(void) {
+    Store *s = store_new();
+    CHECK(s);
+    s->theme = 2;
+    s->grouping = false;
+    s->page = PAGE_DATES;
+    s->dates[0] = (CalcDate){2000, 2, 29};
+    s->dates[1] = (CalcDate){9999, 12, 31};
+    s->shift_date = true;
+    s->subtract = true;
+    s->years = 999;
+    s->months = 57;
+    s->days = 5;
+    CHECK(!std_key(&s->standard, STD_KEY_2) && !std_key(&s->standard, STD_KEY_ADD) &&
+          !std_key(&s->standard, STD_KEY_3) && !std_key(&s->standard, STD_KEY_POINT));
+    prog_set_bits(&s->programmer, 16);
+    prog_set_signed(&s->programmer, true);
+    prog_set_base(&s->programmer, 16);
+    s->bits_view = s->programmer.carry = true;
+    prog_key(&s->programmer, PROG_KEY_C);
+    prog_key(&s->programmer, PROG_KEY_ADD);
+    prog_key(&s->programmer, PROG_KEY_3);
+    sci_set_angle(&s->scientific, ANGLE_GRAD);
+    sci_insert(&s->scientific, "2+");
+    s->caret = 1;
+    Store *t = cycle(s);
+    CHECK(t && !t->grouping && t->theme == 2 && t->page == PAGE_DATES);
+    CHECK(t->dates[0].day == 29 && t->dates[1].year == 9999 && t->dates[1].month == 12 &&
+          t->dates[1].day == 31);
+    CHECK(t->shift_date && t->subtract && t->years == 999 && t->months == 57 && t->days == 5);
+    CHECK(t->bits_view && t->programmer.carry && t->programmer.is_signed && t->programmer.bits == 16 &&
+          t->programmer.base == 16);
+    CHECK(t->caret == 1 && t->scientific.angle == ANGLE_GRAD);
+    CHECK(txt_eq(t->standard.display, "3.") && t->programmer.entering && !t->scientific.finished);
+    for (int i = 0; i < 2; i++) {
+        Store *u = i ? t : s;
+        CHECK(!std_key(&u->standard, STD_KEY_5) && !std_key(&u->standard, STD_KEY_EQUALS));
+        CHECK(!prog_key(&u->programmer, PROG_KEY_EQUALS));
+        sci_insert(&u->scientific, "3");
+        CHECK(!sci_equals(&u->scientific));
+    }
+    CHECK(txt_eq(t->standard.display, "5.5") && txt_eq(t->standard.display, s->standard.display));
+    CHECK(t->programmer.value == 15 && t->programmer.value == s->programmer.value);
+    CHECK(txt_eq(t->scientific.display, "5") && equal(&s->scientific.ans, &t->scientific.ans));
+    Store *u = cycle(t);
+    CHECK(u && u->scientific.finished);
+    CHECK(!std_key(&u->standard, STD_KEY_EQUALS) && txt_eq(u->standard.display, "9"));
+    CHECK(!prog_key(&u->programmer, PROG_KEY_EQUALS) && u->programmer.value == 18);
+    sci_insert(&u->scientific, "4");
+    CHECK(txt_eq(u->scientific.text, "4"));
+    store_free(u);
+    u = cycle(t);
+    CHECK(u);
+    sci_insert(&u->scientific, "+");
+    sci_insert(&u->scientific, "7");
+    CHECK(!sci_equals(&u->scientific) && txt_eq(u->scientific.display, "12"));
+    sci_insert(&u->scientific, "/0");
+    CHECK(sci_equals(&u->scientific) == CALC_DIV_ZERO);
+    prog_key(&u->programmer, PROG_KEY_DIVIDE);
+    prog_key(&u->programmer, PROG_KEY_0);
+    prog_key(&u->programmer, PROG_KEY_EQUALS);
+    Store *err = cycle(u);
+    CHECK(err && err->scientific.error == CALC_DIV_ZERO && err->programmer.error == CALC_DIV_ZERO);
+    sci_backspace(&err->scientific);
+    sci_insert(&err->scientific, "2");
+    CHECK(!sci_equals(&err->scientific) && txt_eq(err->scientific.display, "6"));
+    prog_key(&err->programmer, PROG_KEY_7);
+    CHECK(!err->programmer.error && err->programmer.value == 7);
+    sci_clear(&err->scientific);
+    err->caret = 0;
+    Store *cleared = cycle(err);
+    CHECK(cleared && txt_eq(cleared->scientific.display, "0") &&
+          equal(&cleared->scientific.ans, &err->scientific.ans));
+    for (int i = 0; i < SCI_MAX_EXPRESSION - 2; i++)
+        sci_insert(&cleared->scientific, "1");
+    sci_insert(&cleared->scientific, "√");
+    CHECK(cleared->scientific.length == SCI_MAX_EXPRESSION - 2);
+    sci_insert(&cleared->scientific, "×");
+    CHECK(cleared->scientific.length == SCI_MAX_EXPRESSION);
+    Store *full = cycle(cleared);
+    CHECK(full && txt_eq(full->scientific.text, cleared->scientific.text));
+    store_free(full);
+    store_free(cleared);
+    store_free(err);
+    store_free(u);
+    store_free(t);
+    store_free(s);
+    return true;
+}
+
+static bool lists(void) {
+    Store *s = store_new();
+    CHECK(s);
+    for (int i = 0; i < 100; i++) {
+        Num a = num_from_i64(i);
+        CHECK(!memory_write(s->standard.memory, MEM_STORE, 0, &a));
+        num_free(&a);
+    }
+    Num third = expr_eval("1/3", 3, ANGLE_DEG, NULL);
+    for (int i = 0; i < 1005; i++) {
+        HistoryWord w = {(uint64_t)i, 16, 16, true};
+        CHECK(!history_add_word(&s->history, "A+1", "B", w));
+    }
+    CHECK(!history_add(&s->history, HISTORY_STANDARD, "1/3", "0.333", &third));
+    CHECK(!history_add_scientific(&s->history, "ans", "0.333", &third, &third, ANGLE_RAD));
+    Store *t = cycle(s);
+    CHECK(t && t->standard.memory == t->scientific.memory && t->scientific.memory->count == 100);
+    CHECK(t->standard.history == &t->history && t->programmer.history == &t->history &&
+          t->scientific.history == &t->history);
+    CHECK(!std_recall(&t->standard, 0) && txt_eq(t->standard.display, "99"));
+    CHECK(!std_recall(&t->standard, 99) && txt_eq(t->standard.display, "0"));
+    CHECK(t->history.count == 1000 && history_get(&t->history, 999)->word.value == 7);
+    CHECK(equal(&history_get(&t->history, 1)->exact, &third));
+    CHECK(txt_eq(history_get(&t->history, 2)->result, "3EC"));
+    CHECK(prog_recall(&t->programmer, history_get(&t->history, 2)) && t->programmer.value == 1004);
+    CHECK(!sci_recall_expression(&t->scientific, history_get(&t->history, 0)));
+    CHECK(t->scientific.angle == ANGLE_RAD && !sci_equals(&t->scientific) &&
+          equal(&third, &t->scientific.ans));
+    history_set_enabled(&t->history, false);
+    Store *u = cycle(t);
+    CHECK(u && u->history.disabled && !u->history.count);
+    history_set_enabled(&u->history, true);
+    CHECK(!u->history.count && !u->history.disabled);
+    store_free(u);
+    store_free(t);
+    store_free(s);
+    num_free(&third);
+    return true;
+}
+
+static bool converter(void) {
+    Store *s = store_new();
+    CHECK(s);
+    s->page = PAGE_CONVERTER;
+    for (int i = 0; i < 12; i++) {
+        CHECK(!converter_category(&s->converter, i));
+        CHECK(!converter_select(&s->converter, 0, units_unit_count(i) - 1));
+        CHECK(!converter_swap(&s->converter));
+    }
+    const char *editing[] = {"1.", "-0", "-0.00", "1.250"};
+    for (int side = 0; side < 2; side++)
+        for (int j = 0; j < 4; j++) {
+            txt_set(s->decimal, sizeof s->decimal, editing[j]);
+            Num value = num_parse(s->decimal, txt_len(s->decimal));
+            CHECK(!converter_edit(&s->converter, side, &value));
+            Store *t = cycle(s);
+            CHECK(t && t->converter.category == 11 && t->converter.input == side &&
+                  equal(&t->converter.value[side], &value));
+            CHECK(!memcmp(t->converter.pairs, s->converter.pairs, sizeof s->converter.pairs));
+            CHECK(txt_eq(t->decimal, editing[j]));
+            txt_cat_char(t->decimal, sizeof t->decimal, '5');
+            Num edited = num_parse(t->decimal, txt_len(t->decimal));
+            CHECK(!converter_edit(&t->converter, side, &edited));
+            if (!j) CHECK(txt_eq(t->converter.text[side], "1.5"));
+            t->decimal[txt_len(t->decimal) - 1] = 0;
+            CHECK(txt_eq(t->decimal, s->decimal));
+            num_free(&edited);
+            num_free(&value);
+            store_free(t);
+        }
+    s->decimal[0] = 0;
+    CHECK(!converter_category(&s->converter, 0) && !converter_select(&s->converter, 1, 5));
+    Num large = num_parse("1e1233", 6);
+    CHECK(converter_edit(&s->converter, 0, &large) == CALC_OVERFLOW);
+    Store *t = cycle(s);
+    CHECK(t && t->converter.error == CALC_OVERFLOW && equal(&t->converter.value[0], &large));
+    CHECK(!converter_value(&t->converter, 1));
+    store_free(t);
+    store_free(s);
+    num_free(&large);
+    return true;
+}
+
+static void put(uint8_t *buf, uint32_t value) {
+    for (int j = 0; j < 4; j++)
+        buf[j] = (uint8_t)(value >> (8 * j));
+}
+
+static void seal(uint8_t *buf, size_t n) {
+    uint32_t crc = UINT32_MAX;
+    put(buf + 8, (uint32_t)n);
+    for (size_t i = 16; i < n; i++) {
+        crc ^= buf[i];
+        for (int j = 0; j < 8; j++)
+            crc = (crc >> 1) ^ (0xedb88320u * (crc & 1));
+    }
+    put(buf + 12, ~crc);
+}
+
+static bool refusal(void) {
+    Store *s = store_new(), *out = s;
+    CHECK(s);
+    uint8_t *bytes = NULL;
+    size_t n = 0;
+    CHECK(!store_encode(s, &bytes, &n));
+    for (size_t i = 0; i < n; i++)
+        CHECK(store_decode(bytes, i, &out) == STORE_DAMAGED && out == s);
+    uint32_t seed = 12345;
+    uint8_t random[512];
+    for (int i = 0; i < 100000; i++) {
+        size_t length = (seed % 508) + 4;
+        for (size_t j = 0; j < length; j++) {
+            seed = seed * 1664525u + 1013904223u;
+            random[j] = (uint8_t)(seed >> 24);
+        }
+        if (i % 2 && length >= 16) {
+            memcpy(random, bytes, 8);
+            seal(random, length);
+        }
+        CHECK(store_decode(random, length, &out) == STORE_DAMAGED && out == s);
+    }
+    /* Every offset is in the default v1 snapshot. Recompute CRC so the field decoder is exercised. */
+    const size_t corrupt[] = {16,  20,  24,  40,      44,     48,     56,     64,    68,
+                              72,  76,  80,  84,      88,     124,    128,    132,   136,
+                              140, 144, 148, n - 140, n - 44, n - 40, n - 12, n - 8, n - 4};
+    for (size_t i = 0; i < sizeof corrupt / sizeof *corrupt; i++) {
+        size_t offset = corrupt[i];
+        uint8_t old = bytes[offset];
+        bytes[offset] = 255;
+        if (offset == 40) bytes[offset] = 0;
+        if (offset == 88) bytes[offset] = 0;
+        if (offset >= 64 && offset <= 72) bytes[offset + 1] = 255;
+        seal(bytes, n);
+        CHECK(store_decode(bytes, n, &out) == STORE_DAMAGED && out == s);
+        bytes[offset] = old;
+        if (offset >= 64 && offset <= 72) bytes[offset + 1] = 0;
+    }
+    seal(bytes, n);
+    bytes[24] ^= 1;
+    CHECK(store_decode(bytes, n, &out) == STORE_DAMAGED && out == s);
+    bytes[24] ^= 1;
+    bytes[4] = 2;
+    CHECK(store_decode(bytes, n, &out) == STORE_NEWER && out == s);
+    bytes[4] = 1;
+    CHECK(store_decode(bytes, STORE_MAX + 1, &out) == STORE_LIMIT && out == s);
+    CHECK(!store_decode(bytes, n, &out) && out != s);
+    store_free(out);
+    calc_free(bytes);
+    static const uint8_t extra[] = {42, 0, 0, 0, 2, 0, 0, 0, 17, 18, 77, 0, 0, 0, 1, 0, 0, 0, 255};
+    s->extensions = calc_alloc(sizeof extra);
+    CHECK(s->extensions);
+    memcpy(s->extensions, extra, sizeof extra);
+    s->extension_size = sizeof extra;
+    Store *next = cycle(s);
+    CHECK(next);
+    next->theme = 1;
+    Store *changed = cycle(next);
+    CHECK(changed && changed->theme == 1 && changed->extension_size == sizeof extra &&
+          !memcmp(changed->extensions, extra, sizeof extra));
+    store_free(next);
+    store_free(changed);
+    Num x = expr_eval("-1/3", 4, ANGLE_RAD, NULL);
+    CHECK(!memory_write(s->standard.memory, MEM_STORE, 0, &x));
+    CHECK(!history_add_scientific(&s->history, "ans", "-0.333", &x, &x, ANGLE_RAD));
+    num_free(&x);
+    CHECK(!store_encode(s, &bytes, &n));
+    bytes[n - 5] = 99;
+    seal(bytes, n);
+    out = s;
+    CHECK(store_decode(bytes, n, &out) == STORE_DAMAGED && out == s);
+    bytes[n - 5] = 1;
+    seal(bytes, n);
+    calc_fail_allocation(0, false);
+    CHECK(!store_decode(bytes, n, &out));
+    long allocations = calc_allocation_count();
+    store_free(out);
+    CHECK(allocations > 0);
+    out = s;
+    for (long i = 1; i <= allocations; i += allocations / 100 + 1) {
+        calc_fail_allocation(i, true);
+        StoreResult result = store_decode(bytes, n, &out);
+        calc_fail_allocation(0, false);
+        CHECK(result == STORE_MEMORY && out == s);
+    }
+    calc_free(bytes);
+    store_free(s);
+    return true;
+}
+
+/* The test runner passes only paths in its fresh private directory. A single-byte
+ * pipe barrier lets the parent choose the point at which the save may start. */
+static int writer(const char *path, const char *command) {
+    StoreFile file = {.path = path};
+    Store *s = NULL;
+    FileStatus status = store_load_locked(&file, &s);
+    if (im_equal(command, "--read-failure")) {
+        if (s || status != FILE_UNREADABLE) return 1;
+        s = store_new();
+        if (!s) return 1;
+    } else if (!s) {
+        return (int)status + 10;
+    }
+    if (im_equal(command, "--load")) {
+        im_print(s->standard.display);
+        store_free(s);
+        return (int)status;
+    }
+    if (im_equal(command, "--fail-memory")) {
+        Store *prior = s;
+        calc_fail_allocation(1, true);
+        bool rejected = store_load_locked(&file, &s) == FILE_NO_MEMORY && s == prior;
+        calc_fail_allocation(0, false);
+        bool blocked = store_save_locked(&file, s) == FILE_RELOAD_REQUIRED;
+        store_free(s);
+        return rejected && blocked ? 0 : 1;
+    }
+    std_key(&s->standard, STD_KEY_C);
+    std_key(&s->standard, im_equal(command, "--seven") ? STD_KEY_7 : STD_KEY_3);
+    if (!im_print("ready\n")) return 1;
+    char *data = NULL;
+    size_t n = 0;
+    if (im_read_input(1, &data, &n) != IM_OK || n != 1) return 1;
+    bool hold = data[0] == 'k';
+    im_free(data);
+    FileStatus saved = store_save_locked(&file, s);
+    store_free(s);
+    if (hold && saved == FILE_SAVED) {
+        im_print("saved\n");
+        im_thread_sleep_ms(2500);
+    }
+    return saved == FILE_SAVED ? 0 : (int)saved + 10;
+}
+
+int im_main(void) {
+    int argc = 0;
+    char **args = im_args(&argc);
+    if (!args) return 1;
+    int result =
+        argc == 3 ? writer(args[2], args[1]) : (lists() && resume() && converter() && refusal() ? 0 : 1);
+    im_args_free(args);
+    return result;
+}

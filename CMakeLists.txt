@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 4.0)
 project(Calculator LANGUAGES C)
 include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")
 include_directories(engine "${IMPOSSIBLE_SDK_DIR}")
-set(ENGINE engine/engine.c engine/big.c engine/text.c engine/num.c engine/func.c
+set(ENGINE engine/store.c engine/engine.c engine/big.c engine/text.c engine/num.c engine/func.c
     engine/history.c engine/dates.c engine/memory.c engine/standard.c engine/expr.c engine/prog.c engine/units.c engine/convert.c
     engine/layout.c engine/keys.c engine/display.c)
 
@@ -13,7 +13,7 @@ add_custom_command(OUTPUT "${ICON_HEADER}"
             "${CMAKE_CURRENT_SOURCE_DIR}/identity/icon-64.png" "${ICON_HEADER}"
     DEPENDS tools/identity.py identity/icon-64.png VERBATIM)
 include_directories("${CMAKE_CURRENT_BINARY_DIR}")
-set(STANDARD src/colours.c src/surface.c src/standard.c src/paint.c src/faces.c "${ICON_HEADER}")
+set(STANDARD src/store_file.c src/colours.c src/surface.c src/standard.c src/paint.c src/faces.c "${ICON_HEADER}")
 impossible_add_program(Calculator WINDOW TIER 2 SOURCES src/main.c ${STANDARD} ${ENGINE})
 set(KEYPAD_FIXTURE "${CMAKE_CURRENT_BINARY_DIR}/keypad_fixture.h")
 add_custom_command(OUTPUT "${KEYPAD_FIXTURE}"
@@ -22,3 +22,4 @@ add_custom_command(OUTPUT "${KEYPAD_FIXTURE}"
     DEPENDS tests/keypad_fixture.py design/layout.json VERBATIM)
 impossible_add_program(engine-tests CONSOLE TIER 0 SOURCES tests/engine_tests.c "${KEYPAD_FIXTURE}" ${ENGINE})
 impossible_add_program(standard-tests CONSOLE TIER 2 SOURCES tests/standard_tests.c ${STANDARD} ${ENGINE})
+impossible_add_program(store-tests CONSOLE TIER 0 SOURCES tests/store_tests.c src/store_file.c ${ENGINE})

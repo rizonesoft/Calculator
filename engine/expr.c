@@ -349,7 +349,9 @@ void sci_insert(Scientific *s, const char *text) {
         }
     }
     s->error = CALC_OK;
-    for (; *text && s->length < SCI_MAX_EXPRESSION; text++) s->text[s->length++] = *text;
+    size_t bytes = txt_utf8_prefix(text, SCI_MAX_EXPRESSION - s->length);
+    memmove(s->text + s->length, text, bytes);
+    s->length += bytes;
     s->text[s->length] = 0;
 }
 

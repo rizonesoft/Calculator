@@ -248,9 +248,9 @@ One format for mode, values, history, memory and settings.
 1. Write `engine/store.c`. Done when: every broken file is survived.
 2. Write `src/store_file.c`. Done when: a kill leaves the old or the new file.
 
-- [ ] Write the format with a version and a checksum in `engine/store.c`. Done when: mode, current value, history, memory, all twelve validated Converter pairs including swaps, angle, settings including System, Light or Dark preference, both dates, date calculation mode, Add or Subtract and three offsets read back equal. Reject damaged dates and offsets. Cheaper substitute: plain text with no check.
-- [ ] Read any bytes in `engine/store.c`. Done when: every truncated prefix and 100,000 random non-snapshots are rejected without a crash or partial publication. Cheaper substitute: trusting the file.
-- [ ] Keep what a newer version wrote and this one does not know. Done when: an unknown field is still there after a save. Cheaper substitute: dropping it.
+- [x] Write the format with a version and a checksum in `engine/store.c`. Done when: mode, current value, history, memory, all twelve validated Converter pairs including swaps, angle, settings including System, Light or Dark preference, both dates, date calculation mode, Add or Subtract and three offsets read back equal. Reject damaged dates and offsets. Cheaper substitute: plain text with no check.
+- [x] Read any bytes in `engine/store.c`. Done when: every truncated prefix and 100,000 random non-snapshots are rejected without a crash or partial publication. Cheaper substitute: trusting the file.
+- [x] Keep what a newer version wrote and this one does not know. Done when: an unknown field is still there after a save. Cheaper substitute: dropping it.
 - [ ] Replace the file in one step in `src/store_file.c`. Done when: killing the program at 200 random moments leaves the old or the new file. Cheaper substitute: writing in place.
 - [ ] Set a damaged file aside as `.damaged` and say so once. Done when: the program starts clean and the old bytes are kept. Cheaper substitute: deleting it.
 - [ ] Let two copies of the program share the file. Done when: the last one closed wins whole, and no mixture is ever read. Cheaper substitute: a lock that stops the second.

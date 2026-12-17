@@ -46,3 +46,25 @@ size_t txt_from_u64(char *dst, size_t cap, uint64_t value) {
     if (cap) dst[out] = 0;
     return out;
 }
+
+size_t txt_utf8_prefix(const char *text, size_t limit) {
+    const uint8_t *p = (const uint8_t *)text;
+    size_t i = 0;
+    while (i < limit && p[i]) {
+        unsigned c = p[i];
+        if (c < 128) {
+            i++;
+            continue;
+        }
+        if (c < 194 || c > 244) break;
+        unsigned width = c < 224 ? 2 : c < 240 ? 3 : 4;
+        if (width > limit - i) break;
+        unsigned next = p[i + 1];
+        if ((c == 224 && next < 160) || (c == 237 && next >= 160) ||
+            (c == 240 && next < 144) || (c == 244 && next >= 144)) break;
+        for (unsigned j = 1; j < width; j++)
+            if ((p[i + j] & 192) != 128) return i;
+        i += width;
+    }
+    return i;
+}
