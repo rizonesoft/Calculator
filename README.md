@@ -18,6 +18,12 @@ python ../SDK/tools/app_build.py .
 
 The window that is built today is the Standard page of the design before this one. `todo/01-calculator/TODO-02-windows-11-design.md` replaces it.
 
+### Checking native captures
+
+From WSL run `python3 tools/check_native.py "Standard" "History pane"` or omit the names for all states. The checker uses `IMPOSSIBLE_BUILD` (default `build/linux`) or `--program PATH` and needs Python 3.12+, NumPy and Pillow. For Windows programs, install 64-bit Windows Python on PATH as `python.exe` or set `WINDOWS_PYTHON` to its executable path in WSL. A Windows job closes the entire capture tree on timeout or interruption. The checker prints the fresh scratch folder for each run. Use `--below-title` or `--within "Standard"` only during development.
+
+Each invocation gets `--design-state <slug> --theme <dark|light> --out <empty folder>` and writes a complete opaque `<slug>-<theme>.png` plus UTF-8 `layout.json` keyed by slug. Follow `design/layout.json`, reporting the current theme's ink and fill as strings in the same element order. The checker joins the two colours and requires identical geometry. The current program refuses design capture until D01 T02 §9 adds the producer. `python3 -m unittest tests.test_check_native` exercises the checker with a stand-in.
+
 ## License
 
 GPL-3.0-only. See [LICENSE](LICENSE).

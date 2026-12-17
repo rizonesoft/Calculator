@@ -1,0 +1,198 @@
+"""End-to-end contract tests. Only the capture producer is a stand-in."""
+import contextlib
+import io
+import json
+import os
+import platform
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from PIL import Image, ImageChops
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+import check_native as native
+
+DESIGN = ROOT / "design"
+LAYOUT = json.loads((DESIGN / "layout.json").read_text())
+FAKE = r'''
+import json, os, sys, time
+from pathlib import Path
+_, state, _, theme, _, folder = sys.argv[1:]
+out = Path(folder)
+assert not list(out.iterdir())
+key = state + "-" + theme
+home = Path(__file__).parent
+with (home / "calls").open("a") as log:
+    print(key, folder, file=log)
+fault = (home / "fault").read_text()
+if fault == "sleep":
+    time.sleep(5)
+if fault == "exit":
+    sys.exit(4)
+if fault == "missing":
+    sys.exit()
+if fault == "change":
+    with open(__file__, "a") as f:
+        f.write("\n")
+source = Path(DESIGN)
+frame = out / (key + ".png")
+original = source / "frames" / frame.name
+layout = json.loads((source / "layout.json").read_text())[state]
+if fault == "link":
+    frame.symlink_to(original)
+elif fault == "oversize":
+    with frame.open("wb") as f:
+        f.truncate(17 << 20)
+elif fault == "broken":
+    frame.write_bytes(original.read_bytes()[:-12])
+elif fault == "plant" and theme == "dark":
+    frame.write_bytes((home / "changed.png").read_bytes())
+else:
+    frame.write_bytes(original.read_bytes())
+if fault == "move":
+    layout["items"][1]["box"][0] += 1
+if fault == "layout-size":
+    layout["size"][1] += 1
+if fault == "mixed" and theme == "light":
+    layout["items"].pop()
+if fault == "single":
+    for item in layout["items"]:
+        for prop in ("ink", "fill"):
+            item[prop] = item[prop][theme == "light"]
+(out / "layout.json").write_text("{" if fault == "json" else json.dumps({state: layout}))
+'''
+
+
+class Native(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.home = Path(temp.name)
+        self.program = self.home / "fake.py"
+        self.program.write_text("DESIGN = " + repr(str(DESIGN)) + "\n" + FAKE)
+        self.source = DESIGN / "frames/standard-dark.png"
+        self.original = self.source.read_bytes()
+        self.addCleanup(lambda: self.assertEqual(self.source.read_bytes(), self.original))
+
+    def check(self, fault="", states=("Standard",), options=(), ok=False, timeout=30):
+        (self.home / "fault").write_text(fault)
+        log = io.StringIO()
+        with contextlib.redirect_stdout(log):
+            try:
+                status = native.run(self.program, states, list(options), self.home, timeout)
+            except (ValueError, OSError) as error:
+                print(error)
+                status = 1
+        self.assertEqual(status, int(not ok), log.getvalue())
+        return log.getvalue()
+
+    def test_all_and_selected(self):
+        self.assertIn("30 frames", self.check(states=[], ok=True))
+        self.check("single", ("History Pane", "Standard"), ok=True)
+        calls = [line.split(" ", 1) for line in (self.home / "calls").read_text().splitlines()]
+        self.assertEqual([key for key, _ in calls],
+                         [s + "-" + t for s in [*LAYOUT, "history-pane", "standard"] for t in ("dark", "light")])
+        self.assertEqual(len({path for _, path in calls}), len(calls))
+
+    def test_preflight(self):
+        for states in (["wrong"], ["standard", "Standard"]):
+            self.assertIn("unknown", self.check(states=states))
+        self.assertFalse((self.home / "calls").exists())
+        self.program.unlink()
+        self.assertIn("missing", self.check())
+
+    def test_bad_producer(self):
+        for fault in ("missing", "broken", "json", "mixed", "exit", "oversize", "change", "move"):
+            with self.subTest(fault=fault):
+                self.assertIn("standard", self.check(fault))
+        self.assertIn("layout", self.check("layout-size", options=["--within", "win"]))
+        self.assertIn("standard-dark", self.check("sleep", timeout=.3))
+        self.check(ok=True)
+
+    def test_faults_and_diagnostics(self):
+        with Image.open(self.source) as image:
+            image = image.convert("RGB")
+        path = self.home / "changed.png"
+        image.crop((0, 0, 319, 481)).save(path)
+        self.assertIn("image size", self.check("plant", options=["--below-title"]))
+        brighter = ImageChops.add(image, Image.new("RGB", image.size, (3, 3, 3)))
+        brighter.save(path)
+        output = self.check("plant")
+        diff = next(line.split("difference: ")[1] for line in output.splitlines()
+                    if line.startswith("standard-dark difference: "))
+        with Image.open(diff) as found:
+            self.assertEqual(found.getpixel((2, 100)), (3, 3, 3))
+        for rect, name, restriction in [((48, 8, 101, 24), "Calculator", ["--below-title"]),
+                                        ((52, 40, 126, 64), "Standard", ["--within", "Calculator"])]:
+            changed = image.copy()
+            changed.paste(image.getpixel(rect[:2]), rect)
+            changed.save(path)
+            self.assertIn(name, self.check("plant"))
+            self.check("plant", options=restriction, ok=True)
+            self.assertIn("standard-dark", self.check("plant", options=["--within", name]))
+        self.assertIn("standard-dark", self.check("plant", options=["--below-title"]))
+
+    def test_refusal_and_retry(self):
+        if os.name != "nt":
+            self.assertIn("invalid", self.check("link"))
+        path = self.home / "existing"
+        path.write_bytes(b"old")
+        with self.assertRaises(FileExistsError):
+            native.write(path, b"new")
+        self.assertEqual(path.read_bytes(), b"old")
+        for error in (PermissionError("busy"), OSError("disk full"), InterruptedError("interrupted")):
+            with mock.patch.object(native, "write", side_effect=error):
+                self.assertIn(str(error), self.check())
+        self.check(ok=True)
+
+    @unittest.skipUnless(os.name == "nt" or "microsoft" in platform.release().lower(), "Windows job")
+    def test_windows_job(self):
+        python = sys.executable if os.name == "nt" else shutil.which(os.getenv("WINDOWS_PYTHON", "python.exe"))
+        self.assertTrue(python)
+        child = self.home / "tree.py"
+        child.write_text("""import os, subprocess, sys, time
+from pathlib import Path
+p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(15)'])
+Path(sys.argv[1]).write_text(str(os.getpid()) + ',' + str(p.pid))
+if sys.argv[2] != 'early':
+    time.sleep(15)
+""")
+        for mode in ("early", "timeout", "interrupt"):
+            marker = self.home / mode
+            command = ["python.exe" if os.name != "nt" else python, native.windows_path(child),
+                       native.windows_path(marker), mode]
+            if mode == "early":
+                native.launch(command, True, 5)
+            elif mode == "timeout":
+                with self.assertRaises(TimeoutError):
+                    native.launch(command, True, 2)
+            else:
+                wait = subprocess.Popen.wait
+
+                def interrupt(process, timeout=None, marker=marker, wait=wait):
+                    if timeout == 10:
+                        import time
+                        for _ in range(100):
+                            if marker.exists():
+                                raise KeyboardInterrupt
+                            time.sleep(.05)
+                        self.fail("no process tree")
+                    return wait(process, timeout)
+
+                with mock.patch.object(subprocess.Popen, "wait", interrupt), self.assertRaises(KeyboardInterrupt):
+                    native.launch(command, True, 5)
+            pids = marker.read_text().split(",")
+            self.assertEqual(len(pids), 2)
+            subprocess.run([python, "-c", """import ctypes, sys
+k = ctypes.windll.kernel32
+for pid in sys.argv[1:]:
+    h = k.OpenProcess(0x100000, False, int(pid))
+    if h and k.WaitForSingleObject(h, 2000) != 0:
+        sys.exit('process still running: ' + pid)
+""", *pids], check=True, timeout=6)
