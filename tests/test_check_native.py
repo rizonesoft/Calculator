@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import check_native as native
 
 DESIGN = ROOT / "design"
-LAYOUT = json.loads((DESIGN / "layout.json").read_text())
+LAYOUT = json.loads((DESIGN / "layout.json").read_text(encoding="utf-8"))
 FAKE = r'''
 import json, os, sys, time
 from pathlib import Path
@@ -29,7 +29,7 @@ out = Path(folder)
 assert not list(out.iterdir())
 key = state + "-" + theme
 home = Path(__file__).parent
-with (home / "calls").open("a") as log:
+with (home / "calls").open("a", encoding="utf-8") as log:
     print(key, folder, file=log)
 fault = (home / "fault").read_text()
 if fault == "sleep":
@@ -44,7 +44,7 @@ if fault == "change":
 source = Path(DESIGN)
 frame = out / (key + ".png")
 original = source / "frames" / frame.name
-layout = json.loads((source / "layout.json").read_text())[state]
+layout = json.loads((source / "layout.json").read_text(encoding="utf-8"))[state]
 if fault == "collision":
     (out.parent / frame.name).write_bytes(b"prior")
 if fault == "link":
@@ -58,6 +58,8 @@ elif fault == "plant" and theme == "dark":
     frame.write_bytes((home / "changed.png").read_bytes())
 else:
     frame.write_bytes(original.read_bytes())
+if fault == "symbol":
+    layout["items"] = [i for i in layout["items"] if i["name"] != "√x"]
 if fault == "move":
     layout["items"][1]["box"][0] += 1
 if fault == "layout-size":
@@ -78,7 +80,7 @@ class Native(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.home = Path(temp.name)
         self.program = self.home / "fake.py"
-        self.program.write_text("DESIGN = " + repr(str(DESIGN)) + "\n" + FAKE)
+        self.program.write_text("DESIGN = " + repr(str(DESIGN)) + "\n" + FAKE, encoding="utf-8")
         self.source = DESIGN / "frames/standard-dark.png"
         def references():
             return {path: native.digest(path) for path in [DESIGN / "layout.json", *(DESIGN / "frames").glob("*.png")]}
@@ -100,7 +102,7 @@ class Native(unittest.TestCase):
     def test_all_and_selected(self):
         self.assertIn("30 frames", self.check(states=[], ok=True))
         self.check("single", ("History Pane", "Standard"), ok=True)
-        calls = [line.split(" ", 1) for line in (self.home / "calls").read_text().splitlines()]
+        calls = [line.split(" ", 1) for line in (self.home / "calls").read_text(encoding="utf-8").splitlines()]
         self.assertEqual([key for key, _ in calls],
                          [s + "-" + t for s in [*LAYOUT, "history-pane", "standard"] for t in ("dark", "light")])
         self.assertEqual(len({path for _, path in calls}), len(calls))
@@ -152,6 +154,10 @@ class Native(unittest.TestCase):
         with Image.open(path) as image:
             self.assertIsNotNone(image.getbbox())
             return image.copy()
+
+    def test_unicode_diagnostic(self):
+        with mock.patch.dict(os.environ, {"PYTHONIOENCODING": "cp1252"}):
+            self.assertIn("√x", self.check("symbol"))
 
     def test_geometry(self):
         for fault in ("move", "layout-size", "mixed"):

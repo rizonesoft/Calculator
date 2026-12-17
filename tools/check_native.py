@@ -192,7 +192,8 @@ def run(program, requested, restrictions, scratch=None, timeout=TIMEOUT):
     write(folder / "layout.json", json.dumps(layouts, allow_nan=False).encode())
     check_build()
     result = subprocess.run([sys.executable, str(design.HERE / "check_design.py"), "--candidate",
-                             str(folder), "--states", *states, *restrictions], check=False, stdout=subprocess.PIPE, text=True)
+                             str(folder), "--states", *states, *restrictions], check=False, stdout=subprocess.PIPE,
+                            encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
     check_build()
     print(result.stdout, end="")
     if result.returncode:
@@ -228,4 +229,5 @@ def main():
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
     sys.exit(main())
