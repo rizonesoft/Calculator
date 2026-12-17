@@ -207,6 +207,10 @@ bool calculator_event(im_window *window, const im_event *e) {
         if (a->pointer == e->pointer_id && a->down == target && !a->repeated) activate(window, target);
         cancel(a);
         return true;
+    case IM_WINDOW_ACTIVE_CHANGED:
+        if (e->active) return true;
+        /* fall through */
+    case IM_WINDOW_FOCUS_LOST:
     case IM_POINTER_CANCEL:
     case IM_TOUCH_CANCEL:
     case IM_DPI_CHANGED:

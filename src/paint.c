@@ -118,7 +118,7 @@ static void symbol(Paint *p, PadRect box, im_icon_id icon) {
         p->app->failed = true;
 }
 
-static void identity(Paint *p) {
+static void identity(Paint *p, bool dim) {
     int n = px(p, 18);
     const uint32_t *art = n == 18   ? identity_18
                           : n == 23 ? identity_23
@@ -130,6 +130,7 @@ static void identity(Paint *p) {
     for (int y = 0; y < n; y++)
         for (int x = 0; x < n; x++) {
             uint32_t color = art[(y * source / n) * source + x * source / n];
+            if (dim) color = (color & (UINT32_MAX >> 8)) | ((color >> 25) << 24);
             if (color >> 24)
                 im_fill_argb(&p->surface, bounds((PadRect){px(p, 12) + x, px(p, 9) + y, 1, 1}), corners(0),
                              color);
@@ -224,13 +225,15 @@ void calculator_paint(im_window *window, im_canvas *canvas) {
                            .scale = (im_fixed)((int64_t)dpi * IM_ONE / 96)}};
     im_layer_ctx layer;
     if (!calculator_surface(&p.surface, &layer, p.alloc, &c, window->backdrop_active,
-                            appearance.transparency_enabled, true)) {
+                            appearance.transparency_enabled, window->active)) {
         a->failed = true;
         return;
     }
     if (!window->painted) im_window_set_icon_rgba(window, identity_64, 64, 64);
-    identity(&p);
-    label(&p, (PadRect){px(&p, 34), 0, px(&p, 62), px(&p, 36)}, "Calculator", 400, 12, c.ink, false, false);
+    bool dim = !window->active && palette.theme != IM_CONTRAST;
+    identity(&p, dim);
+    uint32_t title = dim ? im_brush_over(&palette, IM_BRUSH_TextFillColorTertiary, 0, 0, IM_ONE) : c.ink;
+    label(&p, (PadRect){px(&p, 34), 0, px(&p, 62), px(&p, 36)}, "Calculator", 400, 12, title, false, false);
     if (std_has_memory(&a->calc))
         label(&p, (PadRect){px(&p, 100), 0, px(&p, 24), px(&p, 36)}, "M", 700, 12, c.accent, false, false);
     label(&p, (PadRect){px(&p, 9), px(&p, 77), a->width - 2 * px(&p, 9), px(&p, 27)},

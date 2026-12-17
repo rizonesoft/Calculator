@@ -314,7 +314,9 @@ One typeface and one table of colours. Lato and Liberation Sans, which `src/face
 
 **Corrected 2026-12-17:** Default to System. Explicit Light and Dark survive system changes. Contrast temporarily overrides all three and restores the preference on exit. Refresh accent resources on each change without replacing the approved cyan and orange. Prove the next frame changes without losing input, calculation or history. Plant faults in palette, coverage, rendering and input retention. Preference storage belongs to §6 and Settings read-back to §20.
 
-**Parked 2026-12-17:** Impossible SDK request 1797479510061984-90ae35. At a097f8e, src/window.c:326 reports loss but exposes no activation state for first paint and reactivation. Wire the active flag in src/paint.c to the green SDK API and exercise real deactivation and reactivation including an owned popup. The inactive solid base currently has direct rendering tests only. The four explicit mathematical marks use Argon through SDK glyph APIs. Windows proof passed at 8627f4f. Run the section round and completion on resumption.
+**Requested-by:** impossible/apps 1797546137015903-0f76e8
+
+**Resolved 2026-12-18:** SDK request 1797479510061984-90ae35 shipped as D07 T01 §22. Use the activation API at green 553ec37 (Build 50146572696). Its implementation matches 302ea74, whose own build was cancelled. Check first paint, focus loss, owned popup, minimize and restore, and both themes with and without Mica.
 
 **Build order:**
 
@@ -323,7 +325,7 @@ One typeface and one table of colours. Lato and Liberation Sans, which `src/face
 
 - [x] Embed Selenium UI Light, Regular, Semibold and Bold from Impossible Fonts with its licence in `assets/fonts/`. Done when: the advance of every character in `design/layout.json` is within a quarter pixel of the page's. Cheaper substitute: a system font.
 - [x] Write the colours and gradients of `design/SPEC.md` "Colours" for dark, light and contrast in `src/colours.c`. Done when: a test finds no colour value in any other file of `src/`. Cheaper substitute: a colour where it is used.
-- [ ] Draw the window's surface over Mica, and whole when transparency is off or the window is inactive, in `src/surface.c`. Done when: both forms equal the contract's fill at 20 points. Cheaper substitute: a flat grey.
+- [x] Draw the window's surface over Mica, and whole when transparency is off or the window is inactive, in `src/surface.c`. Done when: both forms equal the contract's fill at 20 points. Cheaper substitute: a flat grey.
 - [x] Follow the system's theme, contrast and accent while running in `src/colours.c`. Done when: each change is in the next frame and nothing typed or played is lost. Cheaper substitute: a restart.
 - [x] Remove Lato, Liberation Sans and their notices from `assets/fonts/` and `src/faces.c`. Done when: no shipped file or active README names them and the program is smaller. Cheaper substitute: leaving them.
 - [ ] Commit: `window: typeface, colours and surface`

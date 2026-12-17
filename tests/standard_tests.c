@@ -159,6 +159,7 @@ static void check_background(im_canvas *canvas, bool light, bool mica, bool back
 
 static void test_appearance(im_window *w) {
     Calculator *a = w->user;
+    w->active = true;
     a->host.appearance = appearance;
     a->theme = FOLLOW_SYSTEM;
     im_appearance_defaults(&system_style);
@@ -206,17 +207,27 @@ static void test_appearance(im_window *w) {
                 TEST(im_write(names[light][state], canvas.pixels, 320 * 481 * 4, false, "frame") == IM_OK);
             }
         }
-        im_surface surface = {.pixels = canvas.pixels,
-                              .width = 320,
-                              .height = 481,
-                              .stride = 320,
-                              .palette = palette,
-                              .scale = IM_ONE};
-        im_layer_ctx layer;
-        TEST(calculator_surface(&surface, &layer, im_host_allocator(&a->host), &c, true, true, false));
-        calculator_present(&layer);
-        for (int j = 0; j < 20; j++)
-            TEST(canvas.pixels[320 * 24 * j] == (light ? 0xfff3f3f3 : 0xff202020));
+        system_style.transparency_enabled = true;
+        for (int mica = 0; mica < 2; mica++) {
+            w->backdrop_active = mica != 0;
+            point(w, 8, IM_POINTER_DOWN);
+            w->active = false;
+            TEST(w->event(w, &(im_event){.kind = IM_WINDOW_ACTIVE_CHANGED, .active = false}));
+            TEST(a->down == NO_CONTROL);
+            w->paint(w, &canvas);
+            uint32_t mask = mica ? UINT32_MAX : 0xffffff;
+            for (int j = 0; j < 20; j++)
+                TEST((canvas.pixels[320 * 24 * j] & mask) == ((light ? 0xfff3f3f3 : 0xff202020) & mask));
+            if (mica && im_has_argument(L"--frames"))
+                TEST(im_write(light ? "light-inactive.raw" : "dark-inactive.raw", canvas.pixels,
+                              320 * 481 * 4, false, "frame") == IM_OK);
+            w->active = true;
+            TEST(w->event(w, &(im_event){.kind = IM_WINDOW_ACTIVE_CHANGED, .active = true}));
+            point(w, 8, IM_POINTER_UP);
+            w->paint(w, &canvas);
+            check_background(&canvas, light, mica, mica);
+            TEST(txt_eq(a->shown, "45") && count == history_count(&a->history));
+        }
     }
     w->backdrop_active = false;
     a->theme = FORCE_DARK;
@@ -261,7 +272,41 @@ static void test_appearance(im_window *w) {
     im_free(canvas.pixels);
 }
 
+static void test_activation(void) {
+    Calculator a;
+    im_window w;
+    if (!calculator_init(&a, &w)) {
+        TEST(false);
+        return;
+    }
+    if (im_window_open(&w, true)) {
+        TEST(im_window_is_active(&w));
+        type(&w, "45");
+        click(&w, 4);
+        im_popup_config config = {.anchor = {10, 10, 20, 20},
+                                  .width_dip = 40,
+                                  .height_dip = 40,
+                                  .placement = IM_POPUP_EDGE_BELOW,
+                                  .anchor_is_client_dip = true};
+        im_popup_handle popup = im_popup_open(&w, &config);
+        TEST(im_popup_is_open(popup) && im_window_is_active(&w));
+        point(&w, 8, IM_POINTER_DOWN);
+        TEST(im_window_set_state(&w, IM_WINDOW_MINIMIZED));
+        TEST(!im_window_is_active(&w) && !im_popup_is_open(popup));
+        TEST(a.down == NO_CONTROL);
+        TEST(im_window_set_state(&w, IM_WINDOW_NORMAL));
+        TEST(im_window_is_active(&w));
+        point(&w, 8, IM_POINTER_UP);
+        TEST(!a.failed && txt_eq(a.shown, "45") && std_has_memory(&a.calc));
+        TEST(im_window_close(&w));
+    } else {
+        TEST(false);
+    }
+    calculator_free(&a);
+}
+
 int im_main(void) {
+    test_activation();
     Calculator a;
     im_window w;
     if (!calculator_init(&a, &w)) return 1;
@@ -359,6 +404,9 @@ int im_main(void) {
     TEST(im_font_glyph_metrics(&a.regular, im_font_glyph_index(&a.regular, '1'), &glyph));
     TEST(im_font_scale_units(&a.regular, glyph.advance_width, 16 * IM_ONE) == 565248);
     test_advances(&a);
+    w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = '7'});
+    TEST(w.event(&w, &(im_event){.kind = IM_WINDOW_FOCUS_LOST}));
+    TEST(!a.held['7'] && !a.skip_text);
     test_appearance(&w);
     test_paint(&w);
     calculator_free(&a);
