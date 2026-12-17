@@ -239,13 +239,17 @@ One format for mode, values, history, memory and settings.
 
 **Corrected 2026-12-17:** Exercise actual file replacement, including first save and full read-back, concurrent writers in both close orders and termination of either. Compare against independently saved whole snapshots at 200 random interruptions and deterministic boundaries around temporary creation, writing, flushing and replacement. Prove progress and that the final close wins even after another writer's later edit. Plant faults independently. Section 22 owns the visible recovery and failure notices and invokes the file service after edits and at final close.
 
+**Corrected 2026-12-17:** Include Programmer accumulator, both operations, last operand, entry flags and error. Exercise partial input and repeated Equals. Preserve Scientific finished and error state and test fresh digits, continuation operators and recovery. Validate the editable Converter decimal against its exact input, including trailing points, zeros and negative zero. Resume typing and Backspace on both sides. Conversion overflow with a valid input is a restorable state.
+
+**Corrected 2026-12-17:** A valid snapshot must load. Each prefix, checksum failure or invalid known field is damaged. Unsupported versions, failed allocation and failed reads are distinct refusals. Leave the destination untouched on every refusal. Forbid saves after a failed initial read until a successful explicit reload resolves it. Test edit, retry and close without altering the unread original. Before binding the dependent file service adopt the SDK user folder, process coordination and distinct allocation status in a separate pin commit with green build.yml and local build.
+
 **Build order:**
 
 1. Write `engine/store.c`. Done when: every broken file is survived.
 2. Write `src/store_file.c`. Done when: a kill leaves the old or the new file.
 
 - [ ] Write the format with a version and a checksum in `engine/store.c`. Done when: mode, current value, history, memory, all twelve validated Converter pairs including swaps, angle, settings including System, Light or Dark preference, both dates, date calculation mode, Add or Subtract and three offsets read back equal. Reject damaged dates and offsets. Cheaper substitute: plain text with no check.
-- [ ] Read any bytes in `engine/store.c`. Done when: each cut-off prefix and 100,000 random files give a clean start or the data and never a crash. Cheaper substitute: trusting the file.
+- [ ] Read any bytes in `engine/store.c`. Done when: every truncated prefix and 100,000 random non-snapshots are rejected without a crash or partial publication. Cheaper substitute: trusting the file.
 - [ ] Keep what a newer version wrote and this one does not know. Done when: an unknown field is still there after a save. Cheaper substitute: dropping it.
 - [ ] Replace the file in one step in `src/store_file.c`. Done when: killing the program at 200 random moments leaves the old or the new file. Cheaper substitute: writing in place.
 - [ ] Set a damaged file aside as `.damaged` and say so once. Done when: the program starts clean and the old bytes are kept. Cheaper substitute: deleting it.
