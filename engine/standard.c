@@ -81,6 +81,7 @@ static bool clear_calculation(Tx *t) {
     w->entry[1] = 0;
     w->entering = true;
     w->pending = w->last_op = STD_OP_NONE;
+    w->left_text[0] = 0;
     w->after_op = false;
     w->error = CALC_OK;
     w->operand_text[0] = 0;
@@ -116,8 +117,12 @@ static bool show_pending(Tx *t) {
     w->expression[0] = 0;
     if (w->pending != STD_OP_NONE) {
         if (!format(t, &w->acc, text, sizeof text)) return false;
-        txt_cat(w->expression, sizeof w->expression, text);
+        txt_cat(w->expression, sizeof w->expression, w->left_text[0] ? w->left_text : text);
         txt_cat(w->expression, sizeof w->expression, op_symbol(w->pending));
+    }
+    if (txt_len(w->expression) + txt_len(w->operand_text) >= HISTORY_EXPR_MAX) {
+        t->err = CALC_OVERFLOW;
+        return false;
     }
     txt_cat(w->expression, sizeof w->expression, w->operand_text);
     size_t n = txt_len(w->expression);
@@ -239,6 +244,8 @@ static void key_operator(Tx *t, StdOp op) {
     num_free(&x);
     if (!settle(t, F_ACC, result)) return;
     if (!settle(t, F_CUR, num_copy(get(t, F_ACC)))) return;
+    /* A chained operator starts a new step with the computed subtotal. */
+    txt_set(w->left_text, sizeof w->left_text, w->pending == STD_OP_NONE ? w->operand_text : "");
     w->pending = op;
     w->entering = false;
     w->after_op = true;
@@ -252,6 +259,11 @@ static bool describe(Tx *t, const Num *left, const char *left_text, StdOp op, co
     Standard *w = &t->n;
     char l[NUM_TEXT_MAX], r[NUM_TEXT_MAX], out[NUM_TEXT_MAX];
     if (!format(t, left, l, sizeof l) || !format(t, right, r, sizeof r) || !format(t, result, out, sizeof out)) return false;
+    if (txt_len(left_text ? left_text : l) + txt_len(op_symbol(op)) +
+        txt_len(right_text ? right_text : r) >= HISTORY_EXPR_MAX) {
+        t->err = CALC_OVERFLOW;
+        return false;
+    }
     txt_set(t->record_expression, sizeof t->record_expression, left_text ? left_text : l);
     txt_cat(t->record_expression, sizeof t->record_expression, op_symbol(op));
     txt_cat(t->record_expression, sizeof t->record_expression, right_text ? right_text : r);
@@ -272,7 +284,8 @@ static void key_equals(Tx *t) {
         StdOp op = w->pending;
         result = apply(get(t, F_ACC), op, &x);
         if (!num_err(&result)) {
-            ok = describe(t, get(t, F_ACC), NULL, op, &x, written, &result) && store(t, F_LAST, num_copy(&x));
+            ok = describe(t, get(t, F_ACC), w->left_text[0] ? w->left_text : NULL, op, &x, written, &result)
+                 && store(t, F_LAST, num_copy(&x));
             if (ok) w->last_op = op;
         }
     } else if (w->last_op != STD_OP_NONE) {   /* repeat the last operation on what is shown, which is the left side */
@@ -294,6 +307,7 @@ static void key_equals(Tx *t) {
     }
     if (!settle(t, F_CUR, result)) return;
     w->pending = STD_OP_NONE;
+    w->left_text[0] = 0;
     w->after_op = false;
     w->operand_text[0] = 0;
 }

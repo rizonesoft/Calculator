@@ -539,6 +539,11 @@ static void test_recording(History *h) {
     CHECK(!sci_equals(&sc));
     CHECK_TEXT(sc.display, "1");
     CHECK_TEXT(degrees->expression, "sin(30)");
+    press(&s, "C2x+1=");
+    CHECK_TEXT(history_get(h,0)->expression, "sqr(2) + 1");
+    press(&s, "C2x+-3x=");
+    CHECK_TEXT(history_get(h,0)->expression, "sqr(2) - sqr(3)");
+    CHECK_TEXT(s.display, "-5");
     press(&s, "C2+1");
     for (int i = 0; i < 20; i++)
         press(&s, "x");
@@ -604,6 +609,7 @@ static bool model_matches(const HistoryEntry *entry, uint32_t n) {
 
 static void test_history(void) {
     CHECK(HISTORY_CAPACITY == 1000);
+    if (HISTORY_CAPACITY != 1000) return; /* Later checks inspect slot 999. */
     History h;
     history_init(&h);
     CHECK(!history_count(&h) && !history_get(&h, 0) && !history_remove(&h, 0));
