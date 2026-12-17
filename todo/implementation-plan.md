@@ -26,7 +26,7 @@ Sections: 8 | Checklist items: 41
 | [x]    | D01 T02 §2 | Several values in memory       | none  | 4     |
 | [x]    | D01 T02 §3 | History of a thousand          | none  | 5     |
 | [x]    | D01 T02 §4 | Dates                          | none  | 5     |
-| [ ]    | D01 T02 §5 | Converter results              | none  | 6     |
+| [x]    | D01 T02 §5 | Converter results              | none  | 6     |
 | [ ]    | D01 T02 §6 | Everything that is kept        | none  | 7     |
 
 ### Phase 2: Window
@@ -79,6 +79,6 @@ Sections: 1 | Checklist items: 3
 | ------ | ----------- | ------------------- | -------- | ----- |
 | [ ]    | D01 T02 §28 | The operator's look | operator | 3     |
 
-Progress: 7/38 verified sections, 8 withdrawn, 2 ready to run now.
+Progress: 8/38 verified sections, 8 withdrawn, 2 ready to run now.
 
-Checklist: 42/217 items completed (includes Commit items).
+Checklist: 43/217 items completed (includes Commit items).

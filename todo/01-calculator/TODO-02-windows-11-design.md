@@ -37,7 +37,7 @@ title: "TODO-02 -- Calculator on Windows 11"
 | 2 | §2 | Several values in memory | T01 §1 | [x] |
 | 3 | §3 | History of a thousand | T01 §1 | [x] |
 | 4 | §4 | Dates | -- | [x] |
-| 5 | §5 | Converter results | T01 §2 | [ ] |
+| 5 | §5 | Converter results | T01 §2 | [x] |
 | 6 | §6 | Everything that is kept | §2, §3, §5 | [ ] |
 | 7 | §7 | Native frames and layouts against the design | -- | [x] |
 | 8 | §8 | Selenium UI and the colours of the contract | §7 | [ ] |
@@ -211,9 +211,12 @@ The units are there. This decides how results are rounded and which others are s
 - [x] Remember the two units of each of the 12 categories. Done when: each comes back with its own pair. Cheaper substitute: the first two.
 - [x] Put the proper signs on units, such as m² and µm. Done when: each of the 101 units has its name and sign in the contract's form. Cheaper substitute: m2.
 - [x] Swap the two. Done when: value and units change places and back again without loss. Cheaper substitute: typing again.
-- [ ] Commit: `engine: converter results`
+- [x] Commit: `engine: converter results`
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-17 | §5 | e2e55153eb1d986d43368389a2b05f6d6582b875
+> **Review:** `docs/reviews/d01-t02-s5.json`
 
 ## 6. Everything that is kept
 
