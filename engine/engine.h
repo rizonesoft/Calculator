@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include "expr.h"
 #include "dates.h"
+#include "convert.h"
 #include "display.h"
 #include "func.h"
 #include "history.h"

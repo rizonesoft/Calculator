@@ -378,7 +378,12 @@ Num num_parse(const char *s, size_t len) {
 }
 
 int num_to_text(const Num *x, char *out, size_t cap) {
-    if (cap == 0) return CALC_INVALID;
+    return num_format_sig(x, NUM_SHOWN_DIGITS, NUM_SHOWN_DIGITS, out, cap);
+}
+
+int num_format_sig(const Num *x, int precision, int plain_limit, char *out, size_t cap) {
+    if (!x || !out || !cap || precision < 1 || precision > NUM_SHOWN_DIGITS ||
+        plain_limit < 1 || plain_limit > NUM_SHOWN_DIGITS) return CALC_INVALID;
     out[0] = 0;
     if (num_err(x)) return num_err(x);
     if (num_is_zero(x)) {
@@ -387,7 +392,7 @@ int num_to_text(const Num *x, char *out, size_t cap) {
     }
     Big q;
     int s;
-    int err = scaled_digits(x, NUM_SHOWN_DIGITS, &q, &s);
+    int err = scaled_digits(x, precision, &q, &s);
     if (err) return err;
     size_t len = 0;
     char *digits = big_to_decimal(&q, &len);
@@ -402,7 +407,7 @@ int num_to_text(const Num *x, char *out, size_t cap) {
     char text[NUM_TEXT_MAX];
     text[0] = 0;
     if (x->n.neg) txt_cat_char(text, sizeof text, '-');
-    if (e10 < -7 || e10 >= NUM_SHOWN_DIGITS) {
+    if (e10 < -7 || e10 >= plain_limit) {
         txt_cat_char(text, sizeof text, digits[0]);
         if (len > 1) {
             txt_cat_char(text, sizeof text, '.');

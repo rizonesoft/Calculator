@@ -206,11 +206,11 @@ The units are there. This decides how results are rounded and which others are s
 1. Write `engine/convert.c`. Done when: the Converter state's numbers come out.
 2. Cover it in `tests/engine_tests.c`. Done when: the checks fail on a planted fault.
 
-- [ ] Round a result to what the input can bear, at most 15 digits, in `engine/convert.c`. Done when: 0 degrees Celsius is 32 Fahrenheit and not 31.999, and 26.2 miles is 42.1648128 kilometres. Cheaper substitute: binary floating point.
-- [ ] Choose three more units of a handy size. Done when: the first three between 0.01 and a million that are not the two shown, in the table's order. Cheaper substitute: all.
-- [ ] Remember the two units of each of the 12 categories. Done when: each comes back with its own pair. Cheaper substitute: the first two.
-- [ ] Put the proper signs on units, such as m² and µm. Done when: each of the 101 units has its name and sign in the contract's form. Cheaper substitute: m2.
-- [ ] Swap the two. Done when: value and units change places and back again without loss. Cheaper substitute: typing again.
+- [x] Round a result to what the input can bear, at most 15 digits, in `engine/convert.c`. Done when: 0 degrees Celsius is 32 Fahrenheit and not 31.999, and 26.2 miles is 42.1648128 kilometres. Cheaper substitute: binary floating point.
+- [x] Choose three more units of a handy size. Done when: the first three between 0.01 and a million that are not the two shown, in the table's order. Cheaper substitute: all.
+- [x] Remember the two units of each of the 12 categories. Done when: each comes back with its own pair. Cheaper substitute: the first two.
+- [x] Put the proper signs on units, such as m² and µm. Done when: each of the 101 units has its name and sign in the contract's form. Cheaper substitute: m2.
+- [x] Swap the two. Done when: value and units change places and back again without loss. Cheaper substitute: typing again.
 - [ ] Commit: `engine: converter results`
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.

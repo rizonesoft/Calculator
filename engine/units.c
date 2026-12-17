@@ -134,6 +134,18 @@ const char *units_unit_symbol(int category, int unit) {
     return u ? u->symbol : NULL;
 }
 
+const char *units_unit_sign(int category, int unit) {
+    static const char *const signs[][2] = {
+        {"um","µm"}, {"us","µs"}, {"deg","°"}, {"C","°C"}, {"F","°F"}, {"R","°R"},
+        {"m2","m²"}, {"km2","km²"}, {"cm2","cm²"}, {"mm2","mm²"}, {"ft2","ft²"},
+        {"in2","in²"}, {"yd2","yd²"}, {"mi2","mi²"}, {"m3","m³"}, {"ft3","ft³"}, {"in3","in³"}
+    };
+    const char *symbol = units_unit_symbol(category,unit);
+    if (!symbol) return NULL;
+    for (int i=0; i<COUNT(signs); i++) if (txt_eq(symbol,signs[i][0])) return signs[i][1];
+    return symbol;
+}
+
 /* "a" or "a/b", each a decimal. */
 static Num read_factor(const char *text) {
     size_t length = txt_len(text), slash = 0;

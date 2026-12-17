@@ -52,6 +52,7 @@ Num num_parse(const char *text, size_t length);
 Num num_from_decimal_exact(const char *digits, size_t count, bool neg, int power);
 /* Writes at most NUM_SHOWN_DIGITS significant digits, plain or like 1.5e+40. Returns CALC_OK, or
  * the error (a failed value, or memory) with out left empty. */
+int num_format_sig(const Num *x, int precision, int plain_limit, char *out, size_t cap);
 int num_to_text(const Num *a, char *out, size_t cap);
 
 /* Builds a value from an integer and a denominator, both taken over. */

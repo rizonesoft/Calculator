@@ -3451,7 +3451,247 @@ static void test_dates(void) {
     CHECK(!date_shift(start, false, 0, 0, 0, &result) && same_date(result, start));
 }
 
+/* Names and signs transcribed from the approved UNITS table in design/calculator.html. */
+static void test_unit_labels(void) {
+    static const char *const labels[][2] = {
+        {"Meter", "m"},
+        {"Kilometer", "km"},
+        {"Centimeter", "cm"},
+        {"Millimeter", "mm"},
+        {"Micrometer", "µm"},
+        {"Nanometer", "nm"},
+        {"Mile", "mi"},
+        {"Yard", "yd"},
+        {"Foot", "ft"},
+        {"Inch", "in"},
+        {"Nautical mile", "nmi"},
+        {"Kilogram", "kg"},
+        {"Gram", "g"},
+        {"Milligram", "mg"},
+        {"Tonne", "t"},
+        {"Pound", "lb"},
+        {"Ounce", "oz"},
+        {"Stone", "st"},
+        {"Short ton", "ton"},
+        {"Long ton", "LT"},
+        {"Kelvin", "K"},
+        {"Celsius", "°C"},
+        {"Fahrenheit", "°F"},
+        {"Rankine", "°R"},
+        {"Square meter", "m²"},
+        {"Square kilometer", "km²"},
+        {"Square centimeter", "cm²"},
+        {"Square millimeter", "mm²"},
+        {"Hectare", "ha"},
+        {"Acre", "ac"},
+        {"Square foot", "ft²"},
+        {"Square inch", "in²"},
+        {"Square yard", "yd²"},
+        {"Square mile", "mi²"},
+        {"Liter", "L"},
+        {"Milliliter", "mL"},
+        {"Cubic meter", "m³"},
+        {"US gallon", "gal"},
+        {"US quart", "qt"},
+        {"US pint", "pt"},
+        {"US cup", "cup"},
+        {"US fluid ounce", "fl oz"},
+        {"US tablespoon", "tbsp"},
+        {"US teaspoon", "tsp"},
+        {"Imperial gallon", "imp gal"},
+        {"Cubic foot", "ft³"},
+        {"Cubic inch", "in³"},
+        {"Meter per second", "m/s"},
+        {"Kilometer per hour", "km/h"},
+        {"Mile per hour", "mph"},
+        {"Knot", "kn"},
+        {"Foot per second", "ft/s"},
+        {"Second", "s"},
+        {"Millisecond", "ms"},
+        {"Microsecond", "µs"},
+        {"Minute", "min"},
+        {"Hour", "h"},
+        {"Day", "d"},
+        {"Week", "wk"},
+        {"Year (365 days)", "yr"},
+        {"Bit", "bit"},
+        {"Byte", "B"},
+        {"Kilobit", "kbit"},
+        {"Megabit", "Mbit"},
+        {"Gigabit", "Gbit"},
+        {"Kilobyte", "kB"},
+        {"Megabyte", "MB"},
+        {"Gigabyte", "GB"},
+        {"Terabyte", "TB"},
+        {"Kibibyte", "KiB"},
+        {"Mebibyte", "MiB"},
+        {"Gibibyte", "GiB"},
+        {"Tebibyte", "TiB"},
+        {"Joule", "J"},
+        {"Kilojoule", "kJ"},
+        {"Calorie", "cal"},
+        {"Kilocalorie", "kcal"},
+        {"Watt hour", "Wh"},
+        {"Kilowatt hour", "kWh"},
+        {"British thermal unit", "BTU"},
+        {"Foot pound", "ft lbf"},
+        {"Electronvolt", "eV"},
+        {"Watt", "W"},
+        {"Kilowatt", "kW"},
+        {"Megawatt", "MW"},
+        {"Horsepower", "hp"},
+        {"Metric horsepower", "PS"},
+        {"BTU per hour", "BTU/h"},
+        {"Pascal", "Pa"},
+        {"Kilopascal", "kPa"},
+        {"Bar", "bar"},
+        {"Atmosphere", "atm"},
+        {"Pound per square inch", "psi"},
+        {"Millimeter of mercury", "mmHg"},
+        {"Torr", "Torr"},
+        {"Degree", "°"},
+        {"Gradian", "grad"},
+        {"Turn", "turn"},
+        {"Arcminute", "arcmin"},
+        {"Arcsecond", "arcsec"},
+        {"Radian", "rad"},
+    };
+    int i = 0;
+    CHECK(units_category_count() == CONVERT_CATEGORIES);
+    for (int k = 0; k < CONVERT_CATEGORIES; k++) {
+        for (int j = 0; j < units_unit_count(k); j++, i++) {
+            if (i >= 101) {
+                CHECK(false);
+                return;
+            }
+            CHECK_TEXT(units_unit_name(k, j), labels[i][0]);
+            CHECK_TEXT(units_unit_sign(k, j), labels[i][1]);
+        }
+    }
+    CHECK(i == 101 && !units_unit_sign(-1, 0) && !units_unit_sign(0, 11));
+}
+static int edit_conversion(Converter *c, int side, const char *value) {
+    Num n = parse(value);
+    int err = converter_edit(c, side, &n);
+    num_free(&n);
+    return err;
+}
+
+static void test_converter(void) {
+    test_unit_labels();
+    Converter c;
+    CHECK(converter_init(&c) == CALC_OK);
+    CHECK(!converter_select(&c, 0, 6) && !edit_conversion(&c, 0, "26.2"));
+    CHECK_TEXT(c.text[1], "42.1648128");
+    CHECK(c.count == 3 && c.more[0].unit == 0 && c.more[1].unit == 7 && c.more[2].unit == 8);
+    CHECK_TEXT(c.more[0].text, "42165");
+    CHECK_TEXT(c.more[1].text, "46112");
+    CHECK_TEXT(c.more[2].text, "138336");
+    CHECK(!converter_select(&c, 0, 1) && !converter_select(&c, 1, 6) && !edit_conversion(&c, 0, "1"));
+    Num mile = expr_eval("15625/25146", 11, ANGLE_DEG, NULL);
+    CHECK_TEXT(c.text[1], "0.6213711922");
+    CHECK(order_num(converter_value(&c, 1), &mile) == 0);
+    CHECK(!converter_swap(&c));
+    CHECK(c.input == 1 && c.pairs[0].unit[0] == 6 && c.pairs[0].unit[1] == 1);
+    CHECK_TEXT(c.text[1], "1");
+    CHECK_TEXT(c.text[0], "0.6213711922");
+    CHECK(order_num(converter_value(&c, 0), &mile) == 0);
+    CHECK(!converter_swap(&c));
+    CHECK(c.input == 0 && c.pairs[0].unit[0] == 1 && c.pairs[0].unit[1] == 6);
+    CHECK(order_num(converter_value(&c, 1), &mile) == 0);
+    num_free(&mile);
+    CHECK(!edit_conversion(&c, 1, "2"));
+    CHECK_TEXT(c.text[0], "3.218688");
+    CHECK(!converter_swap(&c) && !converter_select(&c, 1, 0));
+    CHECK_TEXT(c.text[1], "3218.688");
+    CHECK(!converter_category(&c, 2) && !converter_select(&c, 0, 1) && !converter_select(&c, 1, 2));
+    CHECK(!edit_conversion(&c, 0, "0"));
+    CHECK_TEXT(c.text[1], "32");
+    CHECK(c.count == 2 && c.more[0].unit == 0 && c.more[1].unit == 3);
+    CHECK_TEXT(c.more[0].text, "273");
+    CHECK_TEXT(c.more[1].text, "492");
+    CHECK(!converter_swap(&c) && c.input == 1 && c.pairs[2].unit[0] == 2);
+    CHECK_TEXT(c.text[0], "32");
+    CHECK(!edit_conversion(&c, 0, "212"));
+    CHECK_TEXT(c.text[1], "100");
+    CHECK(!converter_category(&c, 0) && c.pairs[0].unit[0] == 6 && c.pairs[0].unit[1] == 0);
+    CHECK(!converter_select(&c, 0, 0));
+    static const char *rounding[][2] = {{"-1.2345678905", "-1.234567891"},
+                                        {"1.2345678904", "1.23456789"},
+                                        {"9.9999999995", "10"},
+                                        {"0.000123455", "0.00012346"},
+                                        {"0.0012345678945", "0.001234567895"},
+                                        {"1e-1233", "1e-1233"},
+                                        {"1e+1233", "1e+1233"},
+                                        {"-1.23456e-16", "-1.2346e-16"}};
+    for (size_t i = 0; i < sizeof rounding / sizeof *rounding; i++) {
+        CHECK(!edit_conversion(&c, 0, rounding[i][0]));
+        CHECK_TEXT(c.text[1], rounding[i][1]);
+    }
+    CHECK(!converter_select(&c, 1, 1));
+    CHECK(!edit_conversion(&c, 0, "-0.0001"));
+    CHECK(c.count == 3 && c.more[0].unit == 2 && c.more[1].unit == 3 && c.more[2].unit == 4);
+    CHECK_TEXT(c.more[0].text, "-0.01");
+    CHECK_TEXT(c.more[2].text, "-100");
+    CHECK(!edit_conversion(&c, 0, "0.012345"));
+    CHECK_TEXT(c.more[0].text, "1.235");
+    CHECK(!edit_conversion(&c, 0, "10000") && c.more[0].unit == 6);
+    CHECK(!edit_conversion(&c, 0, "1e-11") && c.count == 1 && c.more[0].unit == 5);
+    CHECK(!edit_conversion(&c, 0, "0") && !c.count && !c.more[0].text[0]);
+    CHECK(!converter_select(&c, 0, 1) && !converter_select(&c, 1, 5));
+    CHECK(edit_conversion(&c, 0, "1e1233") == CALC_OVERFLOW);
+    CHECK(c.error == CALC_OVERFLOW && !c.count && !converter_value(&c, 1) && !c.text[1][0]);
+    CHECK(!edit_conversion(&c, 0, "1") && !c.error);
+    CHECK_TEXT(c.text[1], "1000000000000");
+    Converter previous = c;
+    CHECK(converter_category(&c, -1) == CALC_INVALID && converter_select(&c, 2, 1) == CALC_INVALID);
+    CHECK(converter_select(&c, 0, INT32_MAX) == CALC_INVALID &&
+          converter_edit(&c, 2, &c.value[0]) == CALC_INVALID);
+    CHECK(!memcmp(&c, &previous, sizeof c));
+    Num sample = parse("26.2");
+    calc_fail_allocation(0, false);
+    CHECK(!converter_edit(&c, 0, &sample));
+    long total = calc_allocation_count();
+    for (long i = 1; i <= total; i += total / 50 + 1) {
+        previous = c;
+        calc_fail_allocation(i, true);
+        int err = converter_edit(&c, 1, &sample);
+        calc_fail_allocation(0, false);
+        if (err) CHECK(err == CALC_MEMORY && !memcmp(&previous, &c, sizeof c));
+        CHECK(!converter_edit(&c, 0, &sample));
+    }
+    num_free(&sample);
+    converter_free(&c);
+}
+
+static void test_converter_pairs(void) {
+    Converter c, copy;
+    CHECK(!converter_init(&c) && !converter_init(&copy));
+    for (int k = 0; k < 12; k++) {
+        CHECK(!converter_category(&c, k));
+        CHECK(c.pairs[k].unit[0] == 0 && c.pairs[k].unit[1] == 1);
+        CHECK(!converter_select(&c, 0, units_unit_count(k) - 1));
+        CHECK(!converter_select(&c, 1, 2));
+        CHECK(!converter_swap(&c));
+    }
+    CHECK(!converter_restore(&copy, c.pairs, c.category, c.input, converter_value(&c, c.input)));
+    converter_free(&c);
+    for (int k = 0; k < 12; k++) {
+        CHECK(!converter_category(&copy, k));
+        CHECK(copy.pairs[k].unit[0] == 2 && copy.pairs[k].unit[1] == units_unit_count(k) - 1);
+    }
+    Converter old = copy;
+    UnitPair damaged[12];
+    memcpy(damaged, copy.pairs, sizeof damaged);
+    damaged[3].unit[1] = -1;
+    CHECK(converter_restore(&copy, damaged, 0, 0, &copy.value[0]) == CALC_INVALID);
+    CHECK(!memcmp(&old, &copy, sizeof old));
+    converter_free(&copy);
+}
+
 int im_main(void) {
+    test_converter();
+    test_converter_pairs();
     test_dates();
     test_standard_surface();
     test_display_failures();

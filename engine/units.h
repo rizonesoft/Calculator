@@ -9,6 +9,8 @@ int units_category_count(void);
 const char *units_category_name(int category);
 int units_unit_count(int category);
 const char *units_unit_name(int category, int unit);
+/* Display sign and stable ASCII conversion identifier respectively. */
+const char *units_unit_sign(int category, int unit);
 const char *units_unit_symbol(int category, int unit);
 /* The value in the other unit; CALC_INVALID when a category or unit number is out of range. */
 Num units_convert(int category, int from, int to, const Num *value);
