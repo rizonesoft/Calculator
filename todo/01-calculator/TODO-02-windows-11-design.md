@@ -35,7 +35,7 @@ title: "TODO-02 -- Calculator on Windows 11"
 | ----- | ------- | ----------- | ---------- | ------ |
 | 1 | §1 | Keypads of the approved design | T01 §1 | [x] |
 | 2 | §2 | Several values in memory | T01 §1 | [x] |
-| 3 | §3 | History of a thousand | T01 §1 | [ ] |
+| 3 | §3 | History of a thousand | T01 §1 | [x] |
 | 4 | §4 | Dates | -- | [ ] |
 | 5 | §5 | Converter results | T01 §2 | [ ] |
 | 6 | §6 | Everything that is kept | §2, §3, §5 | [ ] |
@@ -148,9 +148,12 @@ Memory becomes a list, newest first. Standard and Scientific share it.
 - [x] Remove one entry. Done when: 1,000 random removals equal a plain model. Cheaper substitute: clearing all.
 - [x] Keep what is needed to use an entry again. Done when: its expression and its exact value both come back, and a programmer entry keeps its base. Cheaper substitute: the shown text.
 - [x] Keep none when history is off. Done when: nothing is added, and turning it on again starts empty. Cheaper substitute: hiding them.
-- [ ] Commit: `engine: history of a thousand`
+- [x] Commit: `engine: history of a thousand`
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-17 | §3 | 2cfe8e4b590861c2324b30b7d51e5c9574afe109
+> **Review:** `docs/reviews/d01-t02-s3.json`
 
 ## 4. Dates
 

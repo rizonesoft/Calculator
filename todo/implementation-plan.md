@@ -24,7 +24,7 @@ Sections: 8 | Checklist items: 41
 | [x]    | D01 T01 §2 | Display fitting                | none  | 4     |
 | [x]    | D01 T02 §1 | Keypads of the approved design | none  | 6     |
 | [x]    | D01 T02 §2 | Several values in memory       | none  | 4     |
-| [ ]    | D01 T02 §3 | History of a thousand          | none  | 5     |
+| [x]    | D01 T02 §3 | History of a thousand          | none  | 5     |
 | [ ]    | D01 T02 §4 | Dates                          | none  | 5     |
 | [ ]    | D01 T02 §5 | Converter results              | none  | 6     |
 | [ ]    | D01 T02 §6 | Everything that is kept        | none  | 7     |
@@ -79,6 +79,6 @@ Sections: 1 | Checklist items: 3
 | ------ | ----------- | ------------------- | -------- | ----- |
 | [ ]    | D01 T02 §28 | The operator's look | operator | 3     |
 
-Progress: 5/38 verified sections, 8 withdrawn, 4 ready to run now.
+Progress: 6/38 verified sections, 8 withdrawn, 3 ready to run now.
 
-Checklist: 31/217 items completed (includes Commit items).
+Checklist: 32/217 items completed (includes Commit items).
