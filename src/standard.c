@@ -284,4 +284,7 @@ bool calculator_init(Calculator *a, im_window *window) {
     return true;
 }
 
-void calculator_free(Calculator *a) { std_free(&a->calc); }
+void calculator_free(Calculator *a) {
+    std_free(&a->calc);
+    history_clear(&a->history);
+}

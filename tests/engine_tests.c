@@ -308,6 +308,7 @@ static const char *typed(const char *keys) {
     press(&s, keys);
     txt_set(out, sizeof out, std_display(&s));
     std_free(&s);
+    history_clear(&h);
     return out;
 }
 
@@ -320,6 +321,7 @@ static const char *typed_expression(const char *keys) {
     press(&s, keys);
     txt_set(out, sizeof out, std_expression(&s));
     std_free(&s);
+    history_clear(&h);
     return out;
 }
 
@@ -412,7 +414,7 @@ static void test_standard(void) {
     std_free(&s);
 
     /* history */
-    history_init(&h);
+    history_clear(&h);
     CHECK(std_init(&s, &h));
     press(&s, "3+4=");
     CHECK(history_count(&h) == 1);
@@ -428,36 +430,186 @@ static void test_standard(void) {
     press(&s, "1/0=");
     CHECK(history_count(&h) == 3);        /* an error is not recorded */
     std_free(&s);
+    history_clear(&h);
+}
+
+static void prog_press(Prog *p, const char *keys);
+
+static void test_recording(History *h) {
+    Standard s;
+    Scientific sc;
+    Prog p;
+    CHECK(std_init(&s, h) && sci_init(&sc, h, s.memory));
+    prog_init(&p, h);
+    prog_set_bits(&p, 8);
+    prog_set_signed(&p, true);
+    prog_set_base(&p, 16);
+    prog_press(&p, "FE+1");
+    Prog before = p;
+    History snapshot = *h;
+    calc_fail_allocation(1, true);
+    CHECK(prog_key(&p, PROG_KEY_EQUALS) == CALC_MEMORY);
+    calc_fail_allocation(0, false);
+    CHECK(!memcmp(&before, &p, sizeof p) && !memcmp(h, &snapshot, sizeof *h));
+    CHECK(prog_key(&p, PROG_KEY_EQUALS) == CALC_OK);
+    const HistoryEntry *word = history_get(h, 0);
+    CHECK(word && word->mode == HISTORY_PROGRAMMER && word->word.value == 255);
+    prog_set_bits(&p, 64);
+    prog_set_signed(&p, false);
+    prog_set_base(&p, 10);
+    HistoryEntry invalid = *word;
+    invalid.word.base = 3;
+    CHECK(!prog_recall(&p, &invalid));
+    CHECK(prog_recall(&p, word));
+    CHECK(p.value == 255 && p.bits == 8 && p.base == 16 && p.is_signed);
+    CHECK_TEXT(p.display, "FF");
+    CHECK_TEXT(word->expression, "FE + 1");
+
+    press(&s, "1/3");
+    calc_fail_allocation(0, false);
+    CHECK(!std_key(&s, STD_KEY_EQUALS));
+    long last = calc_allocation_count();
+    press(&s, "C1/3");
+    Standard saved = s;
+    snapshot = *h;
+    calc_fail_allocation(last, true);
+    CHECK(std_key(&s, STD_KEY_EQUALS) == CALC_MEMORY);
+    calc_fail_allocation(0, false);
+    CHECK(!memcmp(&s, &saved, sizeof s) && !memcmp(h, &snapshot, sizeof *h));
+    CHECK(!std_key(&s, STD_KEY_EQUALS));
+    const HistoryEntry *a = history_get(h, 0);
+    CHECK(a && a->mode == HISTORY_STANDARD);
+    press(&s, "C8+2=");
+    CHECK(std_paste(&s, &a->exact) == CALC_OK);
+    press(&s, "*3=");
+    CHECK_TEXT(s.display, "1");
+    CHECK(num_is_integer(&s.cur));
+
+    char expression[SCI_MAX_EXPRESSION + 1];
+    memset(expression, ' ', sizeof expression);
+    txt_set(expression + SCI_MAX_EXPRESSION - 3, 4, "1/3");
+    sci_insert(&sc, expression);
+    calc_fail_allocation(0, false);
+    CHECK(!sci_equals(&sc));
+    last = calc_allocation_count();
+    sci_clear(&sc);
+    sci_insert(&sc, expression);
+    Scientific saved_sc = sc;
+    snapshot = *h;
+    calc_fail_allocation(last, true);
+    CHECK(sci_equals(&sc) == CALC_MEMORY);
+    calc_fail_allocation(0, false);
+    CHECK(!memcmp(&sc, &saved_sc, sizeof sc) && !memcmp(h, &snapshot, sizeof *h));
+    CHECK(sci_equals(&sc) == CALC_OK);
+    const HistoryEntry *b = history_get(h, 0);
+    CHECK(b && b->mode == HISTORY_SCIENTIFIC);
+    CHECK_TEXT(b->expression, expression);
+    Num again = expr_eval(b->expression, txt_len(b->expression), ANGLE_DEG, NULL);
+    CHECK(order_num(&again, &b->exact) == 0);
+    num_free(&again);
+    sci_clear(&sc);
+    sci_insert(&sc, "8+2");
+    CHECK(!sci_equals(&sc) && !sci_recall(&sc, &b->exact));
+    sci_insert(&sc, "*3");
+    CHECK(!sci_equals(&sc) && num_is_integer(&sc.ans));
+    CHECK_TEXT(sc.display, "1");
+
+    CHECK(history_count(h) == 1000);
+    history_set_enabled(h, false);
+    CHECK(!history_count(h) && !history_get(h, 0));
+    for (int enabled = 0; enabled <= 1; enabled++) {
+        if (enabled) history_set_enabled(h, true);
+        CHECK(history_count(h) == 0);
+        press(&s, "C4+5=");
+        CHECK_TEXT(s.display, "9");
+        sci_clear(&sc);
+        sci_insert(&sc, "6*2");
+        CHECK(!sci_equals(&sc));
+        CHECK_TEXT(sc.display, "12");
+        prog_press(&p, "c1+2=");
+        CHECK_TEXT(p.display, "3");
+        CHECK(history_count(h) == (enabled ? 3u : 0u));
+    }
+    CHECK(history_get(h, 0)->mode == HISTORY_PROGRAMMER && history_get(h, 1)->mode == HISTORY_SCIENTIFIC &&
+          history_get(h, 2)->mode == HISTORY_STANDARD);
+    sci_free(&sc);
+    std_free(&s);
 }
 
 static void test_history(void) {
+    CHECK(HISTORY_CAPACITY == 1000);
     History h;
     history_init(&h);
-    CHECK(history_count(&h) == 0 && history_get(&h, 0) == NULL);
+    CHECK(!history_count(&h) && !history_get(&h, 0) && !history_remove(&h, 0));
+    uint32_t model[1000], seed = 47;
     char name[24];
-    for (uint64_t i = 1; i <= 60; i++) {
+    for (uint32_t i = 1; i <= 3 * HISTORY_CAPACITY + 11; i++) {
         txt_from_u64(name, sizeof name, i);
-        history_add(&h, name, name);
+        Num x = num_from_i64(i);
+        History previous = h;
+        CHECK(!history_add(&h, HISTORY_STANDARD, name, name, &x));
+        num_free(&x);
+        uint32_t changed = 0;
+        for (int j = 0; j < HISTORY_CAPACITY; j++)
+            if (previous.items[j] != h.items[j]) changed++;
+        CHECK(changed == 1);
+        CHECK(history_count(&h) == (i < 1000 ? i : 1000));
+        if (i == 1001) CHECK_TEXT(history_get(&h, 999)->expression, "2");
     }
-    CHECK(history_count(&h) == HISTORY_CAPACITY);        /* the ring is bounded */
-    CHECK_TEXT(history_get(&h, 0)->expression, "60");
-    CHECK_TEXT(history_get(&h, HISTORY_CAPACITY - 1)->expression, "11");   /* the oldest 10 are gone */
-    CHECK(history_get(&h, HISTORY_CAPACITY) == NULL);
-    char long_text[500];
-    memset(long_text, 'x', sizeof long_text - 1);
-    long_text[sizeof long_text - 1] = 0;
-    history_add(&h, long_text, long_text);
-    CHECK(txt_len(history_get(&h, 0)->expression) == HISTORY_EXPR_MAX - 1);
-    CHECK(txt_len(history_get(&h, 0)->result) == HISTORY_RESULT_MAX - 1);
+    for (uint32_t j = 0; j < 1000; j++) {
+        model[j] = 3011 - j;
+        txt_from_u64(name, sizeof name, model[j]);
+        CHECK_TEXT(history_get(&h, j)->expression, name);
+        CHECK_TEXT(history_get(&h, j)->result, name);
+    }
+    for (uint32_t step = 0; step < 1003; step++) {
+        seed = seed * 1664525u + 1013904223u;
+        uint32_t drop = step == 0 ? 0 : step == 1 ? 500 : step == 2 ? 999 : seed % 1000;
+        CHECK(!history_remove(&h, 1000) && !history_remove(&h, UINT32_MAX));
+        CHECK(history_remove(&h, drop) && history_count(&h) == 999);
+        for (uint32_t j = drop; j < 999; j++)
+            model[j] = model[j + 1];
+        for (uint32_t j = 0; j < 999; j++) {
+            const HistoryEntry *entry = history_get(&h, j);
+            int64_t actual;
+            if (!entry || !num_to_i64(&entry->exact, &actual) || actual != model[j]) {
+                CHECK(false);
+                break;
+            }
+        }
+        CHECK(!history_get(&h, 999));
+        for (int j = 999; j > 0; j--)
+            model[j] = model[j - 1];
+        model[0] = 4000 + step;
+        Num x = num_from_i64(model[0]);
+        txt_from_u64(name, sizeof name, model[0]);
+        CHECK(!history_add(&h, HISTORY_STANDARD, name, name, &x));
+        num_free(&x);
+    }
+    History previous = h;
+    Num v = num_from_i64(7);
+    char too_long[HISTORY_EXPR_MAX + 1];
+    memset(too_long, '7', HISTORY_EXPR_MAX);
+    too_long[HISTORY_EXPR_MAX] = 0;
+    CHECK(history_add(&h, HISTORY_STANDARD, too_long, "7", &v) == CALC_OVERFLOW);
+    CHECK(history_add(&h, HISTORY_STANDARD, "7", too_long, &v) == CALC_OVERFLOW);
+    CHECK(!memcmp(&previous, &h, sizeof h));
+    for (long fail = 1; fail <= 3; fail++) {
+        calc_fail_allocation(fail, true);
+        int err = history_add(&h, HISTORY_STANDARD, "7", "7", &v);
+        calc_fail_allocation(0, false);
+        CHECK(err == CALC_MEMORY && !memcmp(&previous, &h, sizeof h));
+    }
+    CHECK(!history_add(&h, HISTORY_STANDARD, "7", "7", &v));
+    num_free(&v);
+    test_recording(&h);
     history_clear(&h);
-    CHECK(history_count(&h) == 0 && history_get(&h, 0) == NULL);
-    history_add(&h, "a", "b");
-    CHECK(history_count(&h) == 1);
+    CHECK(!history_count(&h) && !history_get(&h, 0));
 }
 
 typedef struct {
     const char *expression;
-    char angle;        /* R radians, D degrees, G gradians */
+    char angle; /* R radians, D degrees, G gradians */
     const char *expected;
 } Reference;
 
@@ -1148,6 +1300,7 @@ static void test_scientific_state(void) {
     sci_equals(&s);
     CHECK(s.error != CALC_OK);
     sci_free(&s);
+    history_clear(&h);
 }
 
 static const char *prog_text(const Prog *p, int base) {
@@ -1405,6 +1558,7 @@ static void test_programmer(void) {
     prog_set_signed(&p, true);
     prog_press(&p, "c127~/1n=");                           /* -128 / -1 stays -128 */
     CHECK_TEXT(p.display, "-128");
+    history_clear(&h);
 }
 
 static Num value_in(const char *text, int category, int from, int to) {
@@ -1614,6 +1768,7 @@ static void test_state_machines_bounded(void) {
         if (i % 1019 == 0) prog_set_base(&p, ((seed >> 10) & 1) ? 16 : 2);
         CHECK(p.value <= prog_mask(p.bits));
     }
+    history_clear(&h);
 }
 
 /* Regression tests for the review findings that are not about allocation failure. */
@@ -1675,6 +1830,7 @@ static void test_review_regressions(void) {
         sci_insert(&sci, "model");                     /* a word that only starts with mod is not the operator */
         CHECK_TEXT(sci.text, "model");
         sci_free(&sci);
+        history_clear(&hist);
     }
     CHECK_TEXT(eval("10-4e-31"), "9.9999999999999999999999999999996");
     CHECK_TEXT(eval("1.0001^8192"), eval("(1.0001^4096)^2"));
@@ -1732,6 +1888,7 @@ static void test_review_regressions(void) {
     char tight[20];
     length = prog_format(&p, 2, tight, sizeof tight);
     CHECK(length < sizeof tight && txt_len(tight) == length);   /* a short buffer is cut, never overrun */
+    history_clear(&h);
 }
 
 /* ---- allocation failure ----
@@ -1938,6 +2095,7 @@ static void sweep_standard(const char *keys) {
         for (size_t i = j + 1; i < length; i++) std_key(&b, std_key_of(keys[i]));
         txt_set(final, sizeof final, standard_snapshot(&b, &hb));
         std_free(&b);
+        history_clear(&hb);
         for (int onwards = 0; onwards < 2; onwards++) {
             for (long k = 1; k <= total + 1; k += stride) {
                 Standard a;
@@ -1959,6 +2117,7 @@ static void sweep_standard(const char *keys) {
                 now = standard_snapshot(&a, &ha);
                 if (!txt_eq(now, final)) fail_at(__LINE__, "the rest of the script after a failed key", now, final);
                 std_free(&a);
+                history_clear(&ha);
             }
         }
     }
@@ -2005,6 +2164,7 @@ static void sweep_scientific(const char *const *script, size_t count) {
         sci_run(&b, script, j + 1, count);
         txt_set(final, sizeof final, scientific_snapshot(&b, &hb));
         sci_free(&b);
+        history_clear(&hb);
         for (int onwards = 0; onwards < 2; onwards++) {
             for (long k = 1; k <= total + 1; k += stride) {
                 Scientific a;
@@ -2028,6 +2188,7 @@ static void sweep_scientific(const char *const *script, size_t count) {
                 now = scientific_snapshot(&a, &ha);
                 if (!txt_eq(now, final)) fail_at(__LINE__, "the rest of the script after a failed evaluation", now, final);
                 sci_free(&a);
+                history_clear(&ha);
             }
         }
     }

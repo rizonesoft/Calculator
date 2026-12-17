@@ -144,10 +144,10 @@ Memory becomes a list, newest first. Standard and Scientific share it.
 1. Extend `engine/history.c`. Done when: a thousand entries act as fifty.
 2. Cover it in `tests/engine_tests.c`. Done when: the checks fail on a planted fault.
 
-- [ ] Hold 1,000 entries with the mode they came from in `engine/history.c`. Done when: the 1,001st drops the oldest and adding stays as fast. Cheaper substitute: a larger array copied each time.
-- [ ] Remove one entry. Done when: 1,000 random removals equal a plain model. Cheaper substitute: clearing all.
-- [ ] Keep what is needed to use an entry again. Done when: its expression and its exact value both come back, and a programmer entry keeps its base. Cheaper substitute: the shown text.
-- [ ] Keep none when history is off. Done when: nothing is added, and turning it on again starts empty. Cheaper substitute: hiding them.
+- [x] Hold 1,000 entries with the mode they came from in `engine/history.c`. Done when: the 1,001st drops the oldest and adding stays as fast. Cheaper substitute: a larger array copied each time.
+- [x] Remove one entry. Done when: 1,000 random removals equal a plain model. Cheaper substitute: clearing all.
+- [x] Keep what is needed to use an entry again. Done when: its expression and its exact value both come back, and a programmer entry keeps its base. Cheaper substitute: the shown text.
+- [x] Keep none when history is off. Done when: nothing is added, and turning it on again starts empty. Cheaper substitute: hiding them.
 - [ ] Commit: `engine: history of a thousand`
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.

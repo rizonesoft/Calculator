@@ -353,6 +353,8 @@ static int commit_key(Standard *s, Tx *t) {
             num_free(&result);
         }
     }
+    if (!t->err && t->record)
+        t->err = history_add(s->history, HISTORY_STANDARD, t->record_expression, t->record_result, &t->n.cur);
     if (t->err) {                              /* abandon the key: free what it built, change nothing */
         for (int f = 0; f < F_COUNT; f++) {
             if (t->replaced & (1u << f)) num_free(field(&t->n, f));
@@ -363,7 +365,6 @@ static int commit_key(Standard *s, Tx *t) {
         if (t->replaced & (1u << f)) num_free(field(s, f));
     }
     *s = t->n;
-    if (t->record && s->history) history_add(s->history, t->record_expression, t->record_result);
     return t->shown_error;
 }
 

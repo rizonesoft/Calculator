@@ -9,7 +9,7 @@
 #include "history.h"
 #include "memory.h"
 
-#define SCI_MAX_EXPRESSION 1024
+#define SCI_MAX_EXPRESSION (HISTORY_EXPR_MAX - 1)
 #define SCI_MAX_DEPTH 100   /* each nested pair of brackets uses 2 */
 
 /* Evaluates text; ans may be NULL (then "ans" is 0). The result is poisoned on error:
@@ -29,6 +29,7 @@ typedef struct {
 } Scientific;
 
 bool sci_init(Scientific *s, History *history, Memory *memory);
+int sci_recall(Scientific *s, const Num *saved);
 int sci_memory(Scientific *s, MemoryKey key, int index);
 void sci_free(Scientific *s);
 void sci_set_angle(Scientific *s, Angle angle);

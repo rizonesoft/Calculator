@@ -1,25 +1,40 @@
-/* Calculation history: a bounded ring, newest first, the oldest entry dropped when full. */
+/* One owner per ring. Initialize once and clear before destruction. */
 #pragma once
-#include <stdint.h>
+#include "num.h"
 
-#define HISTORY_CAPACITY 50
-#define HISTORY_EXPR_MAX 160
-#define HISTORY_RESULT_MAX 96
+#define HISTORY_CAPACITY 1000
+#define HISTORY_EXPR_MAX 1025
+#define HISTORY_RESULT_MAX NUM_TEXT_MAX
+
+typedef enum { HISTORY_STANDARD, HISTORY_SCIENTIFIC, HISTORY_PROGRAMMER } HistoryMode;
+typedef struct {
+    uint64_t value;
+    int base, bits;
+    bool is_signed;
+} HistoryWord;
 
 typedef struct {
     char expression[HISTORY_EXPR_MAX];
     char result[HISTORY_RESULT_MAX];
+    HistoryMode mode;
+    Num exact;   /* Standard and Scientific */
+    HistoryWord word;
 } HistoryEntry;
 
 typedef struct {
-    HistoryEntry items[HISTORY_CAPACITY];
-    uint32_t first;     /* index of the oldest entry */
-    uint32_t count;
+    HistoryEntry *items[HISTORY_CAPACITY];
+    uint32_t first, count;
+    bool disabled;
 } History;
 
 void history_init(History *h);
-void history_add(History *h, const char *expression, const char *result);
-uint32_t history_count(const History *h);
-/* index 0 is the newest; NULL when out of range */
-const HistoryEntry *history_get(const History *h, uint32_t index);
 void history_clear(History *h);
+void history_set_enabled(History *h, bool enabled);
+/* No entry is evicted until its replacement is complete. */
+int history_add(History *h, HistoryMode mode, const char *expression, const char *result, const Num *value);
+bool history_word_valid(HistoryWord word);
+int history_add_word(History *h, const char *expression, const char *result, HistoryWord word);
+uint32_t history_count(const History *h);
+/* Newest first. Entries remain valid until removed, evicted or cleared. */
+const HistoryEntry *history_get(const History *h, uint32_t index);
+bool history_remove(History *h, uint32_t index);

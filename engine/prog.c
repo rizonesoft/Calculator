@@ -195,8 +195,8 @@ static void key_digit(Prog *p, int digit) {
     p->after_op = false;
 }
 
-static void describe(Prog *p, uint64_t a, uint64_t b, uint64_t result, const char *name) {
-    if (!p->history) return;
+static int describe(Prog *p, uint64_t a, uint64_t b, uint64_t result, const char *name) {
+    if (!p->history || p->history->disabled) return CALC_OK;
     Prog t = *p;
     char left[80], right[80], out[80], text[HISTORY_EXPR_MAX];
     t.value = a;
@@ -210,7 +210,7 @@ static void describe(Prog *p, uint64_t a, uint64_t b, uint64_t result, const cha
     txt_cat(text, sizeof text, name);
     txt_cat(text, sizeof text, " ");
     txt_cat(text, sizeof text, right);
-    history_add(p->history, text, out);
+    return history_add_word(p->history, text, out, (HistoryWord){result, p->base, p->bits, p->is_signed});
 }
 
 static const char *op_name(ProgOp op) {
@@ -245,40 +245,47 @@ static void key_operator(Prog *p, ProgOp op) {
     p->after_op = true;
 }
 
-static void key_equals(Prog *p) {
+static int key_equals(Prog *p) {
+    Prog before = *p;
+    int recorded = CALC_OK;
     int err = CALC_OK;
     uint64_t x = p->value, r = x;
     if (p->pending != PROG_OP_NONE) {
         ProgOp op = p->pending;
         r = prog_calc(p->bits, p->is_signed, op, p->acc, x, &p->carry, &err);
         if (!err) {
-            describe(p, p->acc, x, r, op_name(op));
+            recorded = describe(p, p->acc, x, r, op_name(op));
             p->last_op = op;
             p->last_operand = x;
         }
     } else if (p->last_op != PROG_OP_NONE) {
         r = prog_calc(p->bits, p->is_signed, p->last_op, x, p->last_operand, &p->carry, &err);
-        if (!err) describe(p, x, p->last_operand, r, op_name(p->last_op));
+        if (!err) recorded = describe(p, x, p->last_operand, r, op_name(p->last_op));
     }
     if (err) {
         fail(p, err);
-        return;
+        return err;
+    }
+    if (recorded) {
+        *p = before;
+        return recorded;
     }
     p->value = r;
     p->pending = PROG_OP_NONE;
     p->entering = p->after_op = false;
+    return CALC_OK;
 }
 
-void prog_key(Prog *p, ProgKey key) {
-    if ((int)key < PROG_KEY_0 || (int)key > PROG_KEY_RCR) return;      /* not a key */
-    if (key <= PROG_KEY_F && (int)key >= p->base) return;
+int prog_key(Prog *p, ProgKey key) {
+    if ((int)key < PROG_KEY_0 || (int)key > PROG_KEY_RCR) return CALC_OK;      /* not a key */
+    if (key <= PROG_KEY_F && (int)key >= p->base) return CALC_OK;
     if (p->error) {
         if (key == PROG_KEY_CE || key == PROG_KEY_CLEAR || key == PROG_KEY_BACKSPACE) clear_all(p);
         else if (key <= PROG_KEY_F) clear_all(p);
-        else return;
+        else return CALC_OK;
         if (key > PROG_KEY_F) {
             refresh(p);
-            return;
+            return CALC_OK;
         }
     }
     if (key <= PROG_KEY_F) {
@@ -295,7 +302,14 @@ void prog_key(Prog *p, ProgKey key) {
             p->value = (0 - p->value) & prog_mask(p->bits);
             p->entering = p->after_op = false;
             break;
-        case PROG_KEY_EQUALS: key_equals(p); break;
+        case PROG_KEY_EQUALS: {
+            int err = key_equals(p);
+            if (err) {
+                refresh(p);
+                return err;
+            }
+            break;
+        }
         case PROG_KEY_CE:
             p->value = 0;
             p->entering = false;
@@ -307,4 +321,16 @@ void prog_key(Prog *p, ProgKey key) {
         }
     }
     refresh(p);
+    return CALC_OK;
+}
+
+bool prog_recall(Prog *p, const HistoryEntry *entry) {
+    if (!p || !entry || entry->mode != HISTORY_PROGRAMMER || !history_word_valid(entry->word)) return false;
+    prog_init(p, p->history);
+    p->base = entry->word.base;
+    p->bits = entry->word.bits;
+    p->is_signed = entry->word.is_signed;
+    p->value = entry->word.value;
+    refresh(p);
+    return true;
 }

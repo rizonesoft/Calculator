@@ -111,8 +111,7 @@ bool pad_enabled(const Prog *p, int index) {
 
 bool pad_programmer(Prog *p, int index) {
     if (!pad_enabled(p, index)) return false;
-    prog_key(p, (ProgKey)pad_key(PAD_PROG, index)->action);
-    return true;
+    return prog_key(p, (ProgKey)pad_key(PAD_PROG, index)->action) != CALC_MEMORY;
 }
 
 bool pad_programmer_alternate(Prog *p, int index) {

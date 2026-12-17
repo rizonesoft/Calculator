@@ -51,7 +51,9 @@ uint64_t prog_mask(int bits);
 uint64_t prog_calc(int bits, bool is_signed, ProgOp op, uint64_t a, uint64_t b, bool *carry, int *error);
 
 void prog_init(Prog *p, History *history);
-void prog_key(Prog *p, ProgKey key);
+/* A failed history allocation leaves the calculation available for retry. */
+int prog_key(Prog *p, ProgKey key);
+bool prog_recall(Prog *p, const HistoryEntry *entry);
 void prog_set_bits(Prog *p, int bits);      /* other sizes are ignored; narrowing truncates, widening a negative signed value extends its sign */
 void prog_set_signed(Prog *p, bool is_signed);
 void prog_set_base(Prog *p, int base);

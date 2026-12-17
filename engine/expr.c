@@ -387,8 +387,12 @@ int sci_equals(Scientific *s) {
         num_free(&r);
         return err;
     }
+    err = history_add(s->history, HISTORY_SCIENTIFIC, s->text, shown, &r);
+    if (err) {
+        num_free(&r);
+        return err;
+    }
     txt_set(s->display, sizeof s->display, shown);
-    if (s->history) history_add(s->history, s->text, s->display);
     num_free(&s->ans);
     s->ans = r;
     s->error = CALC_OK;
@@ -439,6 +443,27 @@ static int insert_saved(Scientific *s, const Num *v) {
     return err;
 }
 
+int sci_recall(Scientific *s, const Num *saved) {
+    if (!s || !saved) return CALC_INVALID;
+    if (needs_operand(s)) return insert_saved(s, saved);
+    Num copy = num_copy(saved);
+    char shown[NUM_TEXT_MAX];
+    int err = num_err(&copy);
+    if (!err) err = num_to_text(&copy, shown, sizeof shown);
+    if (err) {
+        num_free(&copy);
+        return err;
+    }
+    num_free(&s->ans);
+    s->ans = copy;
+    s->error = CALC_OK;
+    txt_set(s->display, sizeof s->display, shown);
+    txt_set(s->text, sizeof s->text, "ans");
+    s->length = 3;
+    s->finished = true;
+    return CALC_OK;
+}
+
 int sci_memory(Scientific *s, MemoryKey key, int index) {
     if (!s || !memory_enabled(s->memory, key)) return CALC_INVALID;
     if (key == MEM_CLEAR) {
@@ -446,26 +471,7 @@ int sci_memory(Scientific *s, MemoryKey key, int index) {
         return CALC_OK;
     }
     if (s->error) return s->error;
-    if (key == MEM_RECALL) {
-        const Num *saved = memory_get(s->memory, index);
-        if (!saved) return CALC_INVALID;
-        if (needs_operand(s)) return insert_saved(s, saved);
-        Num copy = num_copy(saved);
-        char shown[NUM_TEXT_MAX];
-        int err = num_err(&copy);
-        if (!err) err = num_to_text(&copy, shown, sizeof shown);
-        if (err) {
-            num_free(&copy);
-            return err;
-        }
-        num_free(&s->ans);
-        s->ans = copy;
-        txt_set(s->display, sizeof s->display, shown);
-        txt_set(s->text, sizeof s->text, "ans");
-        s->length = 3;
-        s->finished = true;
-        return CALC_OK;
-    }
+    if (key == MEM_RECALL) return sci_recall(s, memory_get(s->memory, index));
     if (s->finished) return memory_write(s->memory, key, index, &s->ans);
     Num current = s->length ? expr_eval(s->text, s->length, s->angle, &s->ans) : num_zero();
     int err = memory_write(s->memory, key, index, &current);
