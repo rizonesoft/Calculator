@@ -1,0 +1,20 @@
+#pragma once
+#include "num.h"
+
+enum { MEMORY_LIMIT = 100 };
+typedef enum { MEM_CLEAR, MEM_RECALL, MEM_ADD, MEM_SUBTRACT, MEM_STORE } MemoryKey;
+
+/* Zero-initialize before use. The owner clears the list before releasing it. */
+typedef struct {
+    Num values[MEMORY_LIMIT];
+    int count;
+} Memory;
+
+/* Borrowed until the next change. Index zero is the newest value. */
+const Num *memory_get(const Memory *m, int index);
+bool memory_enabled(const Memory *m, MemoryKey key);
+bool memory_remove(Memory *m, int index);
+void memory_clear(Memory *m);
+/* Store prepends, add and subtract update a selection (zero starts an empty list).
+ * All failures leave the entire list intact. */
+int memory_write(Memory *m, MemoryKey key, int index, const Num *operand);

@@ -34,7 +34,8 @@ int pad_input(PadMode mode, bool text, uint32_t value, uint32_t mods) {
 bool pad_standard(Standard *s, int index) {
     const PadKey *k = pad_key(PAD_STD, index);
     if (!s || !k) return false;
-    return std_key(s, (StdKey)k->action) != CALC_MEMORY;
+    int err = std_key(s, (StdKey)k->action);
+    return k->action >= STD_KEY_MC ? err == CALC_OK : err != CALC_MEMORY;
 }
 
 bool pad_small_input(Standard *s, bool text, uint32_t value, uint32_t mods) {
@@ -79,7 +80,7 @@ bool pad_scientific(Scientific *s, int index) {
         sci_clear(s);
         break;
     case SCI_MEMORY:
-        return false; /* The shared memory list receives the memory-row commands. */
+        return sci_memory(s, (MemoryKey)index, 0) == CALC_OK;
     case SCI_CE:
         if (s->length && numeric(s->text[s->length - 1])) {
             do {

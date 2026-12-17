@@ -298,10 +298,11 @@ Num expr_eval(const char *text, size_t length, Angle angle, const Num *ans) {
     return r;
 }
 
-bool sci_init(Scientific *s, History *history) {
+bool sci_init(Scientific *s, History *history, Memory *memory) {
     memset(s, 0, sizeof *s);
     s->ans = num_zero();
     s->history = history;
+    s->memory = memory;
     s->angle = ANGLE_DEG;
     txt_set(s->display, sizeof s->display, "0");
     if (num_err(&s->ans)) {
@@ -393,4 +394,37 @@ int sci_equals(Scientific *s) {
     s->error = CALC_OK;
     s->finished = true;
     return CALC_OK;
+}
+
+int sci_memory(Scientific *s, MemoryKey key, int index) {
+    if (!s || !memory_enabled(s->memory, key)) return CALC_INVALID;
+    if (key == MEM_CLEAR) {
+        memory_clear(s->memory);
+        return CALC_OK;
+    }
+    if (s->error) return s->error;
+    if (key == MEM_RECALL) {
+        const Num *saved = memory_get(s->memory, index);
+        if (!saved) return CALC_INVALID;
+        Num copy = num_copy(saved);
+        char shown[NUM_TEXT_MAX];
+        int err = num_err(&copy);
+        if (!err) err = num_to_text(&copy, shown, sizeof shown);
+        if (err) {
+            num_free(&copy);
+            return err;
+        }
+        num_free(&s->ans);
+        s->ans = copy;
+        txt_set(s->display, sizeof s->display, shown);
+        txt_set(s->text, sizeof s->text, "ans");
+        s->length = 3;
+        s->finished = true;
+        return CALC_OK;
+    }
+    if (s->finished) return memory_write(s->memory, key, index, &s->ans);
+    Num current = s->length ? expr_eval(s->text, s->length, s->angle, &s->ans) : num_zero();
+    int err = memory_write(s->memory, key, index, &current);
+    num_free(&current);
+    return err;
 }

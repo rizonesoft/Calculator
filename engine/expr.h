@@ -7,6 +7,7 @@
 #pragma once
 #include "func.h"
 #include "history.h"
+#include "memory.h"
 
 #define SCI_MAX_EXPRESSION 1024
 #define SCI_MAX_DEPTH 100   /* each nested pair of brackets uses 2 */
@@ -23,10 +24,12 @@ typedef struct {
     int error;
     bool finished;                 /* the text was just evaluated */
     char display[NUM_TEXT_MAX];    /* the last result or the error */
+    Memory *memory;                /* borrowed, may be NULL for expression-only use */
     History *history;              /* may be NULL */
 } Scientific;
 
-bool sci_init(Scientific *s, History *history);
+bool sci_init(Scientific *s, History *history, Memory *memory);
+int sci_memory(Scientific *s, MemoryKey key, int index);
 void sci_free(Scientific *s);
 void sci_set_angle(Scientific *s, Angle angle);
 /* Appends text (a key, or a pasted expression); text past the length limit is dropped. */

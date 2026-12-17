@@ -96,7 +96,7 @@ int im_main(void) {
     Calculator a;
     im_window w;
     if (!calculator_init(&a, &w)) return 1;
-    TEST(txt_eq(a.shown, "0") && !a.calc.has_memory && history_count(&a.history) == 0);
+    TEST(txt_eq(a.shown, "0") && !std_has_memory(&a.calc) && history_count(&a.history) == 0);
     TEST(a.host.clipboard_get_utf8 && a.host.clipboard_set_utf8);
     a.host.clipboard_get_utf8 = read_text;
     a.host.clipboard_set_utf8 = write_text;
@@ -111,9 +111,21 @@ int im_main(void) {
     TEST(txt_eq(a.shown, "7"));
     key(&w, 27, 0);
     click(&w, 4);
-    TEST(a.calc.has_memory);
+    TEST(std_has_memory(&a.calc));
     click(&w, 0);
-    TEST(!a.calc.has_memory);
+    TEST(!std_has_memory(&a.calc));
+    Num huge = num_from_decimal_exact("1", 1, false, 1233),
+        tiny = num_from_decimal_exact("1", 1, false, -1233);
+    TEST(memory_write(a.calc.memory, MEM_STORE, 0, &huge) == CALC_OK);
+    TEST(std_paste(&a.calc, &tiny) == CALC_OK);
+    click(&w, 2);
+    TEST(a.notice && txt_eq(a.notice, "Overflow"));
+    int order = 1;
+    TEST(num_cmp(memory_get(a.calc.memory, 0), &huge, &order) == CALC_OK && !order);
+    num_free(&huge);
+    num_free(&tiny);
+    click(&w, 0);
+    key(&w, 27, 0);
     type(&w, "10+");
     txt_set(clipboard, sizeof clipboard, "1,234.5");
     key(&w, 'V', IM_MOD_CTRL);
@@ -170,7 +182,7 @@ int im_main(void) {
     key(&w, 9, 0);
     int focus = a.focus;
     key(&w, 13, 0);
-    TEST(a.focus == focus && a.calc.has_memory);
+    TEST(a.focus == focus && std_has_memory(&a.calc));
     test_paint(&w);
     calculator_free(&a);
     return failures ? 1 : 0;

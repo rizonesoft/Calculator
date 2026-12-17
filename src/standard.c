@@ -35,8 +35,8 @@ bool calculator_enabled(const Calculator *app, int control) {
     if (control == THEME) return true;
     const PadKey *key = pad_key(PAD_STD, control);
     if (!key) return false;
-    if (key->action == STD_KEY_MC) return app->calc.has_memory;
-    if (key->action == STD_KEY_MR) return !app->calc.error && app->calc.has_memory;
+    if (key->action == STD_KEY_MC) return std_has_memory(&app->calc);
+    if (key->action == STD_KEY_MR) return !app->calc.error && std_has_memory(&app->calc);
     return !app->calc.error || key->action <= STD_KEY_POINT || key->action == STD_KEY_BACKSPACE ||
            key->action == STD_KEY_CE || key->action == STD_KEY_C;
 }
@@ -146,8 +146,9 @@ static void activate(im_window *window, int control) {
     } else if (key != STD_KEY_EQUALS && key != STD_KEY_MC && key != STD_KEY_MS && key != STD_KEY_MPLUS &&
                key != STD_KEY_MMINUS)
         places = 0;
-    if (std_key(s, key) == CALC_MEMORY) {
-        notify(window, "Out of memory");
+    int err = std_key(s, key);
+    if (err == CALC_MEMORY || (key >= STD_KEY_MC && err)) {
+        notify(window, calc_error_text(err));
         return;
     }
     app->notice = NULL;

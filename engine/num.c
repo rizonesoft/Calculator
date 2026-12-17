@@ -89,7 +89,7 @@ static Int scale(const Int *a, const Big *k) {
     return int_from_big(big_mul(&a->m, k), a->neg);
 }
 
-static Num add_or_sub(const Num *a, const Num *b, bool subtract) {
+static Num add_or_sub(const Num *a, const Num *b, bool subtract, bool soft) {
     int err = err_of(a, b);
     if (err) return num_error(err);
     Int n;
@@ -106,15 +106,19 @@ static Num add_or_sub(const Num *a, const Num *b, bool subtract) {
         int_free(&y);
         d = big_mul(&a->d, &b->d);
     }
-    return make(n, d, true);
+    return make(n, d, soft);
+}
+
+Num num_sum_exact(const Num *a, const Num *b, bool subtract) {
+    return add_or_sub(a, b, subtract, false);
 }
 
 Num num_add(const Num *a, const Num *b) {
-    return add_or_sub(a, b, false);
+    return add_or_sub(a, b, false, true);
 }
 
 Num num_sub(const Num *a, const Num *b) {
-    return add_or_sub(a, b, true);
+    return add_or_sub(a, b, true, true);
 }
 
 Num num_mul(const Num *a, const Num *b) {

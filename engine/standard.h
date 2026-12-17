@@ -2,7 +2,7 @@
  * 2 + 3 x shows 5 as soon as x is pressed; = repeats the last operation. */
 #pragma once
 #include "history.h"
-#include "num.h"
+#include "memory.h"
 
 #define STD_ENTRY_DIGITS 32
 
@@ -22,12 +22,11 @@ typedef struct {
     Num acc;                /* left operand of the pending operation */
     Num cur;                /* the value shown when no entry is being typed */
     Num last_operand;       /* for repeated equals */
-    Num memory;
+    Memory *memory;         /* owned here, shared with Scientific */
     char entry[48];         /* the number being typed */
     bool entering;
     StdOp pending, last_op;
     bool after_op;          /* the last key was an operator */
-    bool has_memory;
     int error;              /* CALC_OK or the error shown */
     char operand_text[96];  /* operand written as sqr(...), 1/(...) after a unary key */
     char expression[200];
@@ -38,13 +37,14 @@ typedef struct {
 /* False when memory ran out; nothing is left allocated then. */
 bool std_init(Standard *s, History *history);
 void std_free(Standard *s);
-/* Returns the calculation error the key ended in (shown by the calculator, CALC_OK otherwise), or
+/* A refused memory key returns its error and changes nothing. Other keys return the calculation error the key ended in (shown by the calculator, CALC_OK otherwise), or
  * CALC_MEMORY when memory ran out, in which case the calculator is exactly as it was before the key. */
 int std_key(Standard *s, StdKey key);
-/* Replace only the current operand. Pending binary work and memory survive. */
+/* Recall a selected value or paste a new operand. Pending binary work and memory survive. */
+int std_recall(Standard *s, int index);
 int std_paste(Standard *s, const Num *operand);
 
 static inline const char *std_display(const Standard *s) { return s->display; }
 static inline const char *std_expression(const Standard *s) { return s->expression; }
 static inline int std_error(const Standard *s) { return s->error; }
-static inline bool std_has_memory(const Standard *s) { return s->has_memory; }
+static inline bool std_has_memory(const Standard *s) { return memory_enabled(s->memory, MEM_RECALL); }

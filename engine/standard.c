@@ -7,7 +7,7 @@
  * that changes is a newly built value. Only when everything, display text included, has been
  * built does the key commit, by moving the new values in; if memory runs out first, the new
  * values are freed and the calculator is exactly as it was. */
-enum { F_ACC, F_CUR, F_LAST, F_MEMORY };
+enum { F_ACC, F_CUR, F_LAST, F_COUNT };
 
 typedef struct {
     Standard n;
@@ -15,11 +15,13 @@ typedef struct {
     int err;                /* set when memory ran out: the key is abandoned */
     int shown_error;        /* a calculation error the key ends in (the calculator shows it) */
     bool record;
+    MemoryKey memory_key;
+    bool write_memory;
     char record_expression[HISTORY_EXPR_MAX], record_result[HISTORY_RESULT_MAX];
 } Tx;
 
 static Num *field(Standard *s, int f) {
-    return f == F_ACC ? &s->acc : f == F_CUR ? &s->cur : f == F_LAST ? &s->last_operand : &s->memory;
+    return f == F_ACC ? &s->acc : f == F_CUR ? &s->cur : &s->last_operand;
 }
 
 static const char *op_symbol(StdOp op) {
@@ -71,7 +73,7 @@ static bool zero_all(Tx *t) {
     return store(t, F_ACC, num_zero()) && store(t, F_CUR, num_zero()) && store(t, F_LAST, num_zero());
 }
 
-/* C: everything but the memory register. */
+/* C: everything but the memory list. */
 static bool clear_calculation(Tx *t) {
     Standard *w = &t->n;
     if (!zero_all(t)) return false;
@@ -325,31 +327,11 @@ static void key_backspace(Tx *t) {
 }
 
 static void key_memory(Tx *t, StdKey key) {
-    Standard *w = &t->n;
-    if (key == STD_KEY_MC) {
-        if (store(t, F_MEMORY, num_zero())) w->has_memory = false;
-        return;
-    }
-    if (key == STD_KEY_MR) {
-        if (!store(t, F_CUR, num_copy(get(t, F_MEMORY)))) return;
-        w->entering = false;
-        w->after_op = false;
-        w->operand_text[0] = 0;
-        return;
-    }
     Num x;
-    if (!value(t, &x)) return;
-    Num result;
-    if (key == STD_KEY_MS) result = num_copy(&x);
-    else if (key == STD_KEY_MPLUS) result = num_add(get(t, F_MEMORY), &x);
-    else result = num_sub(get(t, F_MEMORY), &x);
-    if (!settle(t, F_MEMORY, result)) {
-        num_free(&x);
-        return;
-    }
-    w->has_memory = true;
-    store(t, F_CUR, x);                       /* the shown number stays, no longer being typed */
-    w->entering = false;
+    if (!value(t, &x) || !store(t, F_CUR, x)) return;
+    t->n.entering = false;
+    t->write_memory = true;
+    t->memory_key = key == STD_KEY_MS ? MEM_STORE : key == STD_KEY_MPLUS ? MEM_ADD : MEM_SUBTRACT;
 }
 
 static void refresh(Tx *t) {
@@ -361,13 +343,15 @@ static void refresh(Tx *t) {
 
 static int commit_key(Standard *s, Tx *t) {
     if (!t->err) refresh(t);
+    if (!t->err && t->write_memory)
+        t->err = memory_write(s->memory, t->memory_key, 0, &t->n.cur);
     if (t->err) {                              /* abandon the key: free what it built, change nothing */
-        for (int f = 0; f < 4; f++) {
+        for (int f = 0; f < F_COUNT; f++) {
             if (t->replaced & (1u << f)) num_free(field(&t->n, f));
         }
         return t->err;
     }
-    for (int f = 0; f < 4; f++) {
+    for (int f = 0; f < F_COUNT; f++) {
         if (t->replaced & (1u << f)) num_free(field(s, f));
     }
     *s = t->n;
@@ -386,12 +370,25 @@ int std_paste(Standard *s, const Num *operand) {
     return commit_key(s, &t);
 }
 
+int std_recall(Standard *s, int index) {
+    const Num *value = memory_get(s->memory, index);
+    if (!value || s->error) return CALC_INVALID;
+    return std_paste(s, value);
+}
+
 int std_key(Standard *s, StdKey key) {
+    if (key == STD_KEY_MC) {
+        if (!std_has_memory(s)) return CALC_INVALID;
+        memory_clear(s->memory);
+        return CALC_OK;
+    }
+    if (key == STD_KEY_MR) return std_recall(s, 0);
+    if (s->error && key >= STD_KEY_MS && key <= STD_KEY_MMINUS) return s->error;
     if ((int)key < STD_KEY_0 || (int)key > STD_KEY_MMINUS) return CALC_OK;     /* not a key */
     Tx t = {0};
     t.n = *s;
     bool run = true;
-    if (s->error && key != STD_KEY_MC) {
+    if (s->error) {
         if (key == STD_KEY_CE || key == STD_KEY_C || key == STD_KEY_BACKSPACE) key = STD_KEY_C;
         else if (key <= STD_KEY_POINT) run = clear_calculation(&t);    /* a digit starts afresh */
         else return CALC_OK;
@@ -412,8 +409,6 @@ int std_key(Standard *s, StdKey key) {
         case STD_KEY_CE: start_entry(&t); break;
         case STD_KEY_C: clear_calculation(&t); break;
         case STD_KEY_BACKSPACE: key_backspace(&t); break;
-        case STD_KEY_MC:
-        case STD_KEY_MR:
         case STD_KEY_MS:
         case STD_KEY_MPLUS:
         case STD_KEY_MMINUS: key_memory(&t, key); break;
@@ -428,9 +423,9 @@ bool std_init(Standard *s, History *history) {
     s->acc = num_zero();
     s->cur = num_zero();
     s->last_operand = num_zero();
-    s->memory = num_zero();
+    s->memory = calc_alloc(sizeof(Memory));
     s->history = history;
-    if (num_err(&s->acc) || num_err(&s->cur) || num_err(&s->last_operand) || num_err(&s->memory)) {
+    if (num_err(&s->acc) || num_err(&s->cur) || num_err(&s->last_operand) || !s->memory) {
         std_free(s);
         return false;
     }
@@ -444,5 +439,7 @@ void std_free(Standard *s) {
     num_free(&s->acc);
     num_free(&s->cur);
     num_free(&s->last_operand);
-    num_free(&s->memory);
+    memory_clear(s->memory);
+    calc_free(s->memory);
+    s->memory = NULL;
 }

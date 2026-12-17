@@ -341,7 +341,7 @@ static void test_standard(void) {
         {"123<<", "1"}, {"5<", "0"}, {"<", "0"}, {"12.5<", "12."}, {"12.5<<", "12"}, {"7n<", "0"}, {"123<<<<", "0"},
         {"007", "7"}, {".5", "0.5"}, {"1.2.3", "1.23"}, {"0.0", "0.0"}, {"0.1+0.2-0.3=", "0"}, {"-", "0"},
         {"12E", "0"}, {"5+12E3=", "8"}, {"12+3C", "0"}, {"12+3C4=", "4"},
-        {"100m200+300=R", "100"}, {"100mZR", "0"}, {"100m40uR", "60"}, {"100m40pR", "140"}, {"2m3*R=", "6"}, {"5mpR", "10"},
+        {"100m200+300=R", "100"}, {"100mZR", "100"}, {"100m40uR", "60"}, {"100m40pR", "140"}, {"2m3*R=", "6"}, {"5mpR", "10"},
         {"123456789012345678901234567890123456789", "12345678901234567890123456789012"},   /* entry stops at 32 digits */
         {"99999999999999999999999999999999*99999999999999999999999999999999=", "9.9999999999999999999999999999998e+63"},
     };
@@ -390,16 +390,23 @@ static void test_standard(void) {
     CHECK_TEXT(std_display(&s), "4");
     std_free(&s);
 
+    /* A disabled recall cannot replace the display after clearing memory. */
+    CHECK(std_init(&s,&h));
+    press(&s,"7mZ");
+    CHECK(!pad_standard(&s,1));
+    CHECK_TEXT(s.display,"7");
+    std_free(&s);
+
     /* memory indicator and value */
     CHECK(std_init(&s, &h));
     CHECK(!std_has_memory(&s));
     press(&s, "100m");
     CHECK(std_has_memory(&s));
-    CHECK_TEXT(text_of(&s.memory), "100");
+    CHECK_TEXT(text_of(memory_get(s.memory, 0)), "100");
     press(&s, "200+300=R");
     CHECK_TEXT(std_display(&s), "100");
     press(&s, "p");
-    CHECK_TEXT(text_of(&s.memory), "200");
+    CHECK_TEXT(text_of(memory_get(s.memory, 0)), "200");
     press(&s, "Z");
     CHECK(!std_has_memory(&s));
     std_free(&s);
@@ -1098,7 +1105,7 @@ static void test_scientific_state(void) {
     Scientific s;
     History h;
     history_init(&h);
-    CHECK(sci_init(&s, &h));
+    CHECK(sci_init(&s, &h, NULL));
     CHECK_TEXT(s.display, "0");
     sci_insert(&s, "2+3");
     sci_equals(&s);
@@ -1656,7 +1663,7 @@ static void test_review_regressions(void) {
         CHECK_TEXT(history_get(&hist, 0)->result, "28");
         std_free(&std);
         Scientific sci;
-        CHECK(sci_init(&sci, &hist));
+        CHECK(sci_init(&sci, &hist, NULL));
         sci_insert(&sci, "5");
         sci_equals(&sci);
         sci_insert(&sci, " mod 2");
@@ -1685,7 +1692,7 @@ static void test_review_regressions(void) {
     Scientific s;
     History h;
     history_init(&h);
-    CHECK(sci_init(&s, &h));
+    CHECK(sci_init(&s, &h, NULL));
     sci_insert(&s, "5");
     sci_equals(&s);
     sci_insert(&s, "\xE2\x88\x92");
@@ -1874,7 +1881,10 @@ static const char *standard_snapshot(const Standard *s, const History *h) {
     txt_cat(out, sizeof out, std_expression(s));
     txt_cat(out, sizeof out, "|M=");
     txt_cat(out, sizeof out, std_has_memory(s) ? "y" : "n");
-    txt_cat(out, sizeof out, text_of(&s->memory));
+    for(int i=0;i<s->memory->count;i++){
+        txt_cat_char(out,sizeof out,':');
+        txt_cat(out,sizeof out,text_of(memory_get(s->memory,i)));
+    }
     txt_cat(out, sizeof out, "|cur=");
     txt_cat(out, sizeof out, text_of(&s->cur));
     txt_cat(out, sizeof out, "|acc=");
@@ -1985,7 +1995,7 @@ static void sweep_scientific(const char *const *script, size_t count) {
         History hb;
         char before[600], after[600], final[600];
         history_init(&hb);
-        CHECK(sci_init(&b, &hb));
+        CHECK(sci_init(&b, &hb, NULL));
         sci_run(&b, script, 0, j);
         txt_set(before, sizeof before, scientific_snapshot(&b, &hb));
         calc_fail_allocation(0, false);
@@ -2000,7 +2010,7 @@ static void sweep_scientific(const char *const *script, size_t count) {
                 Scientific a;
                 History ha;
                 history_init(&ha);
-                CHECK(sci_init(&a, &ha));
+                CHECK(sci_init(&a, &ha, NULL));
                 sci_run(&a, script, 0, j);
                 calc_fail_allocation(k, onwards);
                 int rc = sci_equals(&a);
@@ -2059,7 +2069,7 @@ static void test_allocation_failure(void) {
     for (size_t i = 0; i < sizeof units / sizeof units[0]; i++) sweep_text(units[i].value, probe_unit, &units[i]);
 
     static const char *const standard_scripts[] = {
-        "12.5+3*2==", "1/3*3=", "2+3x=n", "9v+1=", "100m200+300=Rp+R=", "200+10%=", "7n+2=<", "5/0=3", "2*3=E4=", "0.1+0.2-0.3=", "4iiZ",
+        "12.5+3*2==", "1/3*3=", "2+3x=n", "9v+1=", "100m200+300=Rp+R=", "9m8m7m6p5uRZ", "200+10%=", "7n+2=<", "5/0=3", "2*3=E4=", "0.1+0.2-0.3=", "4iiZ",
     };
     for (size_t i = 0; i < sizeof standard_scripts / sizeof standard_scripts[0]; i++) sweep_standard(standard_scripts[i]);
     static const char *const first[] = {"2+3", "=", "*4", "=", "7", "sin(30)", "=", "1/0", "=", "\xE2\x88\x92", "2", "=", "(", "=", "ans+1", "="};
@@ -2074,7 +2084,7 @@ static void test_allocation_failure(void) {
             history_init(&h);
             calc_fail_allocation(k, onwards);
             bool std_ok = std_init(&s, &h);
-            bool sci_ok = sci_init(&sc, &h);
+            bool sci_ok = sci_init(&sc, &h, NULL);
             calc_fail_allocation(0, false);
             checks++;
             if (std_ok) std_free(&s);
@@ -2083,6 +2093,181 @@ static void test_allocation_failure(void) {
         }
     }
     CHECK(sweep_points > 5000);
+}
+
+static void check_list(const Memory *m, const int *model, int count) {
+    CHECK(m->count == count);
+    CHECK(memory_enabled(m, MEM_CLEAR) == (count != 0));
+    CHECK(memory_enabled(m, MEM_RECALL) == (count != 0));
+    CHECK(!memory_get(m, -1) && !memory_get(m, count));
+    for (int i = 0; i < count; i++) {
+        const Num *v = memory_get(m, i);
+        int64_t n;
+        CHECK(v && num_to_i64(v, &n) && n == model[i]);
+    }
+}
+
+static void test_memory_model(void) {
+    Standard s;
+    CHECK(std_init(&s, NULL));
+    Memory *m = s.memory;
+    int model[100] = {0}, count = 0;
+    uint32_t seed = 17;
+    for (int step = 0; step < 1500; step++) {
+        seed = seed * 1664525u + 1013904223u;
+        int op = step < 101 ? 0 : (int)((seed >> 16) % 12);
+        int amount = step < 101 ? step : (int)(seed % 41) - 20;
+        Num x = num_from_i64(amount);
+        int index = count ? (int)(seed % (uint32_t)count) : 0;
+        if (step == 101) {
+            op = 5;
+            index = 99;
+        }
+        if (step == 102) {
+            op = 6;
+            index = 50;
+        }
+        if (step == 104) {
+            op = 7;
+            index = 50;
+        }
+        if (step == 103) {
+            op = 7;
+            index = 99;
+        }
+        if (op < 4) {
+            CHECK(memory_write(m, MEM_STORE, 0, &x) == CALC_OK);
+            if (count < 100) count++;
+            for (int i = count - 1; i > 0; i--)
+                model[i] = model[i - 1];
+            model[0] = amount;
+        } else if (op <= 6) {
+            CHECK(memory_write(m, op == 6 ? MEM_SUBTRACT : MEM_ADD, index, &x) == CALC_OK);
+            if (!count) model[count++] = 0;
+            model[index] += op == 6 ? -amount : amount;
+        } else if (op <= 8) {
+            CHECK(memory_remove(m, index) == (count != 0));
+            if (count) {
+                count--;
+                for (int i = index; i < count; i++)
+                    model[i] = model[i + 1];
+            }
+        } else if (op == 9 && count) {
+            int64_t got;
+            CHECK(std_recall(&s, index) == CALC_OK && num_to_i64(&s.cur, &got) && got == model[index]);
+        } else if (op == 10 && (seed & 3) == 0) {
+            memory_clear(m);
+            count = 0;
+        } else {
+            CHECK(!memory_remove(m, count) && !memory_remove(m, -1));
+            CHECK(memory_write(m, MEM_ADD, count + 1, &x) == CALC_INVALID);
+            CHECK(std_recall(&s, -1) == CALC_INVALID && std_recall(&s, count) == CALC_INVALID);
+        }
+        num_free(&x);
+        check_list(m, model, count);
+    }
+    memory_clear(m);
+    press(&s, "C7u");
+    check_list(m, (int[]){-7}, 1);
+    CHECK(memory_remove(m, 0));
+    check_list(m, NULL, 0);
+    press(&s, "C7pm");
+    check_list(m, (int[]){7, 7}, 2);
+    std_free(&s);
+}
+
+static void test_shared_memory(void) {
+    Standard s;
+    Scientific sc;
+    CHECK(std_init(&s, NULL) && sci_init(&sc, NULL, s.memory));
+    CHECK(!pad_scientific(&sc, 0) && !pad_scientific(&sc, 1));
+    press(&s, "1/3=");
+    CHECK(pad_standard(&s, 4) && pad_scientific(&sc, 1));
+    sci_insert(&sc, "*3");
+    CHECK(sci_equals(&sc) == CALC_OK && num_is_integer(&sc.ans));
+    CHECK_TEXT(sc.display, "1");
+    CHECK(pad_scientific(&sc, 2) && pad_scientific(&sc, 3));
+    CHECK(pad_standard(&s, 1));
+    press(&s, "*3=");
+    CHECK_TEXT(s.display, "1");
+    sci_clear(&sc);
+    sci_insert(&sc, "12");
+    CHECK(!sci_equals(&sc));
+    sci_clear(&sc);
+    CHECK(pad_scientific(&sc, 4));
+    sci_insert(&sc, "7");
+    CHECK(pad_scientific(&sc, 4));
+    CHECK(pad_standard(&s, 2));
+    CHECK_TEXT(text_of(memory_get(s.memory, 0)), "8");
+    CHECK(pad_standard(&s, 3));
+    CHECK_TEXT(text_of(memory_get(s.memory, 0)), "7");
+    CHECK_TEXT(text_of(memory_get(s.memory, 1)), "0");
+    CHECK(sci_memory(&sc, MEM_RECALL, 2) == CALC_OK);
+    sci_insert(&sc, "*3");
+    CHECK(!sci_equals(&sc));
+    CHECK_TEXT(sc.display, "1");
+    CHECK(pad_scientific(&sc, 0) && !std_has_memory(&s));
+    press(&s, "C9mC8mC1/0=");
+    sci_clear(&sc);
+    sci_insert(&sc, "3+");
+    for (int i = 2; i < 5; i++) {
+        CHECK(!pad_standard(&s, i));
+        CHECK(!pad_scientific(&sc, i));
+    }
+    CHECK(sci_memory(&sc, MEM_STORE, 0) == CALC_SYNTAX);
+    sci_clear(&sc);
+    sci_insert(&sc, "1/0");
+    CHECK(sci_equals(&sc) == CALC_DIV_ZERO);
+    for (int i = 2; i < 5; i++)
+        CHECK(!pad_scientific(&sc, i));
+    check_list(s.memory, (int[]){8, 9}, 2);
+    CHECK(pad_standard(&s, 0));
+    Num huge = num_from_decimal_exact("1", 1, false, 1233),
+        tiny = num_from_decimal_exact("1", 1, false, -1233);
+    CHECK(!memory_write(s.memory, MEM_STORE, 0, &huge));
+    CHECK(memory_write(s.memory, MEM_ADD, 0, &tiny) == CALC_OVERFLOW);
+    CHECK(order_num(memory_get(s.memory, 0), &huge) == 0);
+    num_free(&huge);
+    num_free(&tiny);
+    sci_free(&sc);
+    std_free(&s);
+}
+
+static void test_memory_rollback(void) {
+    for (int key = MEM_RECALL; key <= MEM_STORE; key++) {
+        long total = 1;
+        for (long fail = 0; fail <= total; fail++) {
+            Standard s;
+            Scientific sc;
+            CHECK(std_init(&s, NULL) && sci_init(&sc, NULL, s.memory));
+            press(&s, "9m8m");
+            sci_insert(&sc, "7");
+            calc_fail_allocation(fail, true);
+            int err = sci_memory(&sc, (MemoryKey)key, 0);
+            if (!fail) total = calc_allocation_count();
+            calc_fail_allocation(0, false);
+            if (err) {
+                CHECK(err == CALC_MEMORY && !sc.finished && sc.length == 1 && num_is_zero(&sc.ans));
+                CHECK_TEXT(sc.text, "7");
+                CHECK_TEXT(sc.display, "0");
+                check_list(s.memory, (int[]){8, 9}, 2);
+                err = sci_memory(&sc, (MemoryKey)key, 0);
+            }
+            CHECK(err == CALC_OK);
+            if (key == MEM_RECALL) CHECK_TEXT(sc.display, "8");
+            if (key == MEM_STORE)
+                check_list(s.memory, (int[]){7, 8, 9}, 3);
+            else
+                check_list(s.memory, (int[]){key == MEM_ADD ? 15 : key == MEM_SUBTRACT ? 1 : 8, 9}, 2);
+            sci_free(&sc);
+            std_free(&s);
+        }
+    }
+    calc_set_memory_limit(1);
+    void *probe = calc_alloc(1);
+    CHECK(probe != NULL);
+    calc_free(probe);
+    calc_set_memory_limit(256u << 20);
 }
 
 static void test_disabled_digit(void) {
@@ -2103,9 +2288,9 @@ static void test_standard_surface(void) {
     Standard s;
     CHECK(std_init(&s, NULL));
     press(&s, "5m1/0=");
-    CHECK(s.has_memory && s.error == CALC_DIV_ZERO);
+    CHECK(std_has_memory(&s) && s.error == CALC_DIV_ZERO);
     press(&s, "Z");
-    CHECK(!s.has_memory && s.error == CALC_DIV_ZERO);
+    CHECK(!std_has_memory(&s) && s.error == CALC_DIV_ZERO);
     std_free(&s);
     CHECK(std_init(&s, NULL));
     press(&s, "10+");
@@ -2291,7 +2476,7 @@ static void test_keyboard(PadMode mode) {
         Scientific sc;
         Prog p;
         CHECK(std_init(&s, NULL));
-        CHECK(sci_init(&sc, NULL));
+        CHECK(sci_init(&sc, NULL, NULL));
         prog_init(&p, NULL);
         for (int j = 0; j < 6; j++) {
             int i = 0;
@@ -2379,10 +2564,10 @@ static void test_layout(void) {
         std_key(&a, STD_KEY_4);
         std_key(&b, STD_KEY_4);
         CHECK(pad_key(PAD_STD, std_index[i])->action == i);
-        CHECK(pad_standard(&a, std_index[i]));
+        CHECK(pad_standard(&a, std_index[i]) == (i != STD_KEY_MC && i != STD_KEY_MR));
         std_key(&b, (StdKey)i);
         CHECK_TEXT(a.display, b.display);
-        CHECK(a.pending == b.pending && a.error == b.error && a.has_memory == b.has_memory);
+        CHECK(a.pending == b.pending && a.error == b.error && std_has_memory(&a) == std_has_memory(&b));
         std_free(&a);
         std_free(&b);
     }
@@ -2403,7 +2588,7 @@ static void test_layout(void) {
         CHECK(a.pending == b.pending && a.value == b.value && a.error == b.error);
     }
     Scientific sc;
-    CHECK(sci_init(&sc, NULL));
+    CHECK(sci_init(&sc, NULL, NULL));
     for (int i = 5; i < 47; i++) {
         sci_clear(&sc);
         sci_insert(&sc, "12");
@@ -2691,7 +2876,7 @@ static void test_words_and_fit(void) {
     prog_format(&p, 2, buf, sizeof buf);
     Standard st;
     Scientific sc;
-    CHECK(std_init(&st, NULL) && sci_init(&sc, NULL));
+    CHECK(std_init(&st, NULL) && sci_init(&sc, NULL, NULL));
     press(&st, "9999999999999999999999999999999.9n");
     sci_insert(&sc, "-1.2345678901234567890123456789012e-1200");
     CHECK(!sci_equals(&sc));
@@ -2827,6 +3012,9 @@ int im_main(void) {
     test_words_and_fit();
     test_strict_decimal();
     test_layout();
+    test_memory_model();
+    test_shared_memory();
+    test_memory_rollback();
     test_disabled_digit();
     CHECK(engine_version() == 0);
     calc_set_memory_limit(256u << 20);     /* nothing here needs more; a runaway fails instead of eating the machine */

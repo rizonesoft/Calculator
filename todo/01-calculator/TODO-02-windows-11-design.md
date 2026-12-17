@@ -114,9 +114,9 @@ Memory becomes a list, newest first. Standard and Scientific share it.
 1. Write `engine/memory.c`. Done when: a random script equals a plain model.
 2. Move Standard and Scientific to it. Done when: their tests still pass.
 
-- [ ] Store up to 100 values exactly in `engine/memory.c`. Done when: MS adds one, and M+ and M- act on the newest without rounding. Cheaper substitute: one value.
-- [ ] Recall, change, remove one and clear. Done when: each acts on the chosen entry and an empty memory disables MC and MR. Cheaper substitute: the newest only.
-- [ ] Refuse an error value. Done when: a shown error never reaches memory. Cheaper substitute: storing zero.
+- [x] Store up to 100 values exactly in `engine/memory.c`. Done when: MS adds one, and M+ and M- act on the newest without rounding. Cheaper substitute: one value.
+- [x] Recall, change, remove one and clear. Done when: each acts on the chosen entry and an empty memory disables MC and MR. Cheaper substitute: the newest only.
+- [x] Refuse an error value. Done when: a shown error never reaches memory. Cheaper substitute: storing zero.
 - [ ] Commit: `engine: several values in memory`
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.

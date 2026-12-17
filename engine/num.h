@@ -25,6 +25,8 @@ Num num_zero(void);
 Num num_from_i64(int64_t value);
 Num num_copy(const Num *x);
 
+/* Refuse overflow instead of rounding a stored rational. */
+Num num_sum_exact(const Num *a, const Num *b, bool subtract);
 Num num_add(const Num *a, const Num *b);
 Num num_sub(const Num *a, const Num *b);
 Num num_mul(const Num *a, const Num *b);

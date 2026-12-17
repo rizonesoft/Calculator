@@ -187,7 +187,7 @@ void calculator_paint(im_window *window, im_canvas *canvas) {
     identity(&p);
     label(&p, (PadRect){px(&p, 34), 0, px(&p, 62), px(&p, 36)}, "Calculator", &a->regular, 12, c.ink, false,
           false);
-    if (a->calc.has_memory)
+    if (std_has_memory(&a->calc))
         label(&p, (PadRect){px(&p, 100), 0, px(&p, 24), px(&p, 36)}, "M", &a->bold, 12, c.accent, false, false);
     label(&p, (PadRect){px(&p, 9), px(&p, 77), a->width - 2 * px(&p, 9), px(&p, 27)},
           a->notice ? a->notice : a->expression, &a->regular, 16, c.dim, true, false);
