@@ -2,6 +2,7 @@
 #pragma once
 #include <stdint.h>
 #include "expr.h"
+#include "dates.h"
 #include "display.h"
 #include "func.h"
 #include "history.h"

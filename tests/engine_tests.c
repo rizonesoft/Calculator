@@ -3280,7 +3280,171 @@ static void test_display_failures(void) {
     }
 }
 
+/* Build a day-by-day calendar independent of the production ordinal formula. */
+static int month_start[10001][13];
+
+static int calendar_length(int year, int month) {
+    if (month == 2) return 28 + (year % 400 == 0 || (year % 4 == 0 && year % 100 != 0));
+    return month == 4 || month == 6 || month == 9 || month == 11 ? 30 : 31;
+}
+
+static int day_index(CalcDate a) { return month_start[a.year][a.month] + a.day - 1; }
+
+static CalcDate calendar_move(CalcDate a, int years, int months) {
+    a.year += years;
+    for (int i = 0; i < months; i++) {
+        if (++a.month == 13) {
+            a.month = 1;
+            a.year++;
+        }
+    }
+    int limit = calendar_length(a.year, a.month);
+    if (a.day > limit) a.day = limit;
+    return a;
+}
+
+static bool same_date(CalcDate a, CalcDate b) {
+    return a.year == b.year && a.month == b.month && a.day == b.day;
+}
+
+static CalcDate sample_date(uint32_t *seed) {
+    *seed = *seed * 1664525u + 1013904223u;
+    int year = 1601 + (int)(*seed % 8399);
+    int month = 1 + (int)((*seed >> 16) % 12);
+    int day = 1 + (int)((*seed >> 8) % (uint32_t)calendar_length(year, month));
+    return (CalcDate){year, month, day};
+}
+
+static bool expected_difference(CalcDate a, CalcDate b, DateDifference expected) {
+    DateDifference got;
+    return date_difference(a, b, &got) == CALC_OK && got.years == expected.years &&
+           got.months == expected.months && got.weeks == expected.weeks && got.days == expected.days &&
+           got.total_days == expected.total_days;
+}
+
+static void test_dates(void) {
+    CalcDate start = {1601, 1, 1}, end = {9999, 12, 31}, last = start;
+    int count = 0;
+    for (int y = 1601; y <= 9999; y++) {
+        for (int m = 1; m <= 12; m++) {
+            month_start[y][m] = count;
+            for (int day = 1; day <= calendar_length(y, m); day++) {
+                CalcDate now = {y, m, day}, next;
+                int got;
+                if (date_days(start, now, &got) != CALC_OK || got != count) {
+                    CHECK(false);
+                    return;
+                }
+                if (count && (date_shift(last, false, 0, 0, 1, &next) != CALC_OK || !same_date(now, next))) {
+                    CHECK(false);
+                    return;
+                }
+                last = now;
+                count++;
+            }
+        }
+    }
+    CHECK(count == 3067671);
+    int days;
+    CHECK(date_days(end, start, &days) == CALC_OK && days == 3067670);
+    CHECK(expected_difference(start, end, (DateDifference){8398, 11, 4, 2, 3067670}));
+    CHECK(expected_difference(end, end, (DateDifference){0}));
+    CHECK(expected_difference((CalcDate){2025, 1, 31}, (CalcDate){2025, 3, 1},
+                              (DateDifference){0, 1, 0, 1, 29}));
+    CHECK(expected_difference((CalcDate){2028, 8, 8}, (CalcDate){2026, 12, 17},
+                              (DateDifference){1, 7, 3, 1, 600}));
+    CHECK(expected_difference((CalcDate){2024, 2, 29}, (CalcDate){2028, 2, 28},
+                              (DateDifference){3, 11, 4, 3, 1460}));
+    CHECK(expected_difference((CalcDate){1900, 2, 28}, (CalcDate){2000, 3, 1},
+                              (DateDifference){100, 0, 0, 2, 36526}));
+    uint32_t seed = 11;
+    for (int trial = 0; trial < 100000; trial++) {
+        CalcDate a = sample_date(&seed), b = sample_date(&seed);
+        if (day_index(a) > day_index(b)) {
+            CalcDate tmp = a;
+            a = b;
+            b = tmp;
+        }
+        int years = b.year - a.year;
+        CalcDate anniversary = calendar_move(a, years, 0);
+        if (day_index(anniversary) > day_index(b)) anniversary = calendar_move(a, --years, 0);
+        int months = 0;
+        while (months < 11) {
+            CalcDate next = calendar_move(anniversary, 0, months + 1);
+            if (next.year > 9999 || day_index(next) > day_index(b)) break;
+            months++;
+        }
+        int remaining = day_index(b) - day_index(calendar_move(anniversary, 0, months));
+        DateDifference want = {years, months, remaining / 7, remaining % 7, day_index(b) - day_index(a)};
+        if (!expected_difference(a, b, want) || !expected_difference(b, a, want)) {
+            CHECK(false);
+            return;
+        }
+        /* Whole Gregorian cycles preserve 29 February and fit the entry boxes. */
+        CalcDate reconstructed = a;
+        DateDifference got;
+        CHECK(!date_difference(a, b, &got));
+        while (got.years > 999) {
+            CHECK(!date_shift(reconstructed, false, 800, 0, 0, &reconstructed));
+            got.years -= 800;
+        }
+        if (date_shift(reconstructed, false, got.years, got.months, 7 * got.weeks + got.days,
+                       &reconstructed) ||
+            !same_date(reconstructed, b)) {
+            CHECK(false);
+            return;
+        }
+    }
+    static const struct {
+        CalcDate from;
+        bool subtract;
+        int years, months, days;
+        CalcDate want;
+    } cases[] = {{{2025, 1, 31}, false, 0, 1, 0, {2025, 2, 28}},
+                 {{2024, 2, 29}, false, 1, 1, 0, {2025, 3, 28}},
+                 {{2024, 2, 29}, true, 1, 1, 1, {2023, 1, 27}},
+                 {{2024, 3, 31}, true, 0, 1, 0, {2024, 2, 29}},
+                 {{2024, 1, 1}, true, 0, 0, 1, {2023, 12, 31}},
+                 {{1999, 12, 31}, false, 0, 0, 1, {2000, 1, 1}},
+                 {{2024, 2, 29}, true, 1, 0, 0, {2023, 2, 28}},
+                 {{2024, 2, 29}, false, 4, 0, 0, {2028, 2, 29}},
+                 {{2000, 1, 31}, false, 999, 999, 999, {3085, 1, 23}},
+                 {{3000, 1, 31}, true, 999, 999, 999, {1915, 2, 5}},
+                 {{1601, 1, 1}, true, 0, 0, 0, {1601, 1, 1}},
+                 {{9999, 12, 31}, false, 0, 0, 0, {9999, 12, 31}}};
+    CalcDate result = start;
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        CHECK(!date_shift(cases[i].from, cases[i].subtract, cases[i].years, cases[i].months, cases[i].days,
+                          &result));
+        CHECK(same_date(result, cases[i].want));
+    }
+    static const CalcDate invalid[] = {{1600, 12, 31},       {10000, 1, 1},       {2025, 4, 31},
+                                       {2025, 2, 29},        {1900, 2, 29},       {2020, 0, 1},
+                                       {2020, 13, 1},        {2020, 1, 0},        {INT32_MAX, 1, 1},
+                                       {2020, INT32_MIN, 1}, {2020, 1, INT32_MAX}};
+    DateDifference prior = {1, 2, 3, 4, 5}, diff = prior;
+    for (size_t i = 0; i < sizeof invalid / sizeof *invalid; i++) {
+        CHECK(date_days(start, invalid[i], &days) == CALC_INVALID && days == 3067670);
+        CHECK(date_difference(invalid[i], end, &diff) == CALC_INVALID && !memcmp(&diff, &prior, sizeof diff));
+        CHECK(date_shift(invalid[i], false, 0, 0, 0, &result) == CALC_INVALID && same_date(result, end));
+    }
+    int bad[] = {-1, 1000, INT32_MIN, INT32_MAX};
+    for (int i = 0; i < 4; i++) {
+        CHECK(date_shift(start, false, bad[i], 0, 0, &result) == CALC_INVALID && same_date(result, end));
+        CHECK(date_shift(start, false, 0, bad[i], 0, &result) == CALC_INVALID && same_date(result, end));
+        CHECK(date_shift(end, true, 0, 0, bad[i], &result) == CALC_INVALID && same_date(result, end));
+    }
+    CHECK(date_shift(start, true, 0, 0, 1, &result) == CALC_OVERFLOW && same_date(result, end));
+    CHECK(date_shift(end, false, 0, 0, 1, &result) == CALC_OVERFLOW && same_date(result, end));
+    CHECK(date_shift(start, true, 999, 999, 999, &result) == CALC_OVERFLOW && same_date(result, end));
+    CHECK(date_shift(end, false, 999, 999, 999, &result) == CALC_OVERFLOW && same_date(result, end));
+    CHECK(date_days(start, end, NULL) == CALC_INVALID && date_difference(start, end, NULL) == CALC_INVALID);
+    CHECK(date_shift(start, false, 0, 0, 1, NULL) == CALC_INVALID);
+    CHECK(!date_shift(start, false, 0, 0, 0, &result) && same_date(result, start));
+}
+
 int im_main(void) {
+    test_dates();
     test_standard_surface();
     test_display_failures();
     test_display_threads();

@@ -175,10 +175,10 @@ The engine has no dates. It gets the two calculations of the design.
 1. Write `engine/dates.c`. Done when: every day of 400 years is right.
 2. Cover it in `tests/engine_tests.c`. Done when: the checks fail on a planted fault.
 
-- [ ] Count the days between two dates from 1 January 1601 to 31 December 9999 in `engine/dates.c`. Done when: every day of 400 years agrees with a day by day count. Cheaper substitute: the system's functions.
-- [ ] Give the difference in years, months, weeks and days. Done when: adding it to the first date gives the second for 100,000 pairs, and 31 January to 1 March 2025 is 1 month and 1 day. Cheaper substitute: days divided by 30.
-- [ ] Add and subtract years, months and days. Done when: 31 January and a month is the last of February, and 29 February 2024 and a year and a month is 28 March 2025. Cheaper substitute: an overflow into March.
-- [ ] Refuse a date out of range. Done when: the table of limits passes and the last right value stays. Cheaper substitute: wrapping.
+- [x] Count the days between two dates from 1 January 1601 to 31 December 9999 in `engine/dates.c`. Done when: every day of 400 years agrees with a day by day count. Cheaper substitute: the system's functions.
+- [x] Give the difference in years, months, weeks and days. Done when: adding it to the first date gives the second for 100,000 pairs, and 31 January to 1 March 2025 is 1 month and 1 day. Cheaper substitute: days divided by 30.
+- [x] Add and subtract years, months and days. Done when: 31 January and a month is the last of February, and 29 February 2024 and a year and a month is 28 March 2025. Cheaper substitute: an overflow into March.
+- [x] Refuse a date out of range. Done when: the table of limits passes and the last right value stays. Cheaper substitute: wrapping.
 - [ ] Commit: `engine: dates`
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
