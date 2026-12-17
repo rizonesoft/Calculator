@@ -211,6 +211,34 @@ static void test_keys(im_window *w, im_canvas *canvas) {
     point(w, 13, IM_POINTER_CANCEL);
 }
 
+static void test_resources(const im_palette *palette) {
+    bool light = palette->theme == IM_LIGHT;
+#define RESOURCE(name, dark_value, light_value) \
+    TEST(im_brush_over(palette, IM_BRUSH_##name, 0, 0, IM_ONE) == (light ? light_value : dark_value))
+    RESOURCE(TextFillColorPrimary, 0xffffffff, 0xe4000000);
+    RESOURCE(TextFillColorSecondary, 0xc5ffffff, 0x9e000000);
+    RESOURCE(TextFillColorTertiary, 0x87ffffff, 0x72000000);
+    RESOURCE(TextFillColorDisabled, 0x5dffffff, 0x5c000000);
+    RESOURCE(SubtleFillColorSecondary, 0x0fffffff, 0x09000000);
+    RESOURCE(SubtleFillColorTertiary, 0x0affffff, 0x06000000);
+    RESOURCE(ControlFillColorDefault, 0x0fffffff, 0xb3ffffff);
+    RESOURCE(ControlFillColorSecondary, 0x15ffffff, 0x80f9f9f9);
+    RESOURCE(ControlFillColorTertiary, 0x08ffffff, 0x4df9f9f9);
+    RESOURCE(ControlStrokeColorDefault, 0x12ffffff, 0x0f000000);
+    RESOURCE(ControlStrokeColorSecondary, 0x18ffffff, 0x29000000);
+    RESOURCE(ControlStrongStrokeColorDefault, 0x8bffffff, 0x72000000);
+    RESOURCE(ControlAltFillColorSecondary, 0x19000000, 0x06000000);
+    RESOURCE(SolidBackgroundFillColorBase, 0xff202020, 0xfff3f3f3);
+    RESOURCE(LayerFillColorDefault, 0x4c3a3a3a, 0x80ffffff);
+    RESOURCE(CardBackgroundFillColorDefault, 0x0dffffff, 0xb3ffffff);
+    RESOURCE(CardStrokeColorDefault, 0x19000000, 0x0f000000);
+    RESOURCE(DividerStrokeColorDefault, 0x15ffffff, 0x0f000000);
+    RESOURCE(SurfaceStrokeColorFlyout, 0x33000000, 0x0f000000);
+    RESOURCE(SurfaceStrokeColorDefault, 0x66757575, 0x66757575);
+    RESOURCE(SmokeFillColorDefault, 0x4d000000, 0x4d000000);
+#undef RESOURCE
+}
+
 static void test_appearance(im_window *w) {
     Calculator *a = w->user;
     w->active = true;
@@ -231,6 +259,7 @@ static void test_appearance(im_window *w) {
         system_style.palette.theme = light ? IM_LIGHT : IM_DARK;
         im_palette palette = system_style.palette;
         Colors c = calculator_colours(&palette, FOLLOW_SYSTEM);
+        test_resources(&palette);
         TEST(c.ink == (light ? 0xe4000000 : 0xffffffff) && c.dim == (light ? 0x9e000000 : 0xc5ffffff));
         TEST(c.disabled == (light ? 0x5c000000 : 0x5dffffff));
         TEST(c.num == (light ? 0xe6ffffff : 0x14ffffff) && c.sub == (light ? 0x8cffffff : 0x0bffffff));
@@ -297,31 +326,38 @@ static void test_appearance(im_window *w) {
         }
     }
     w->backdrop_active = false;
-    a->theme = FORCE_DARK;
-    system_style.palette.theme = IM_LIGHT;
-    w->paint(w, &canvas);
-    check_background(&canvas, false, false, false);
-    a->theme = FORCE_LIGHT;
-    system_style.palette.theme = IM_DARK;
-    w->paint(w, &canvas);
-    check_background(&canvas, true, false, false);
-    system_style.palette.theme = IM_CONTRAST;
-    system_style.palette.slot[IM_SLOT_COLOR_WINDOW] = 0xff111111;
-    system_style.palette.slot[IM_SLOT_COLOR_BUTTON_FACE] = 0xff112233;
-    system_style.palette.slot[IM_SLOT_COLOR_HIGHLIGHT] = 0xffffff00;
-    system_style.palette.slot[IM_SLOT_COLOR_HIGHLIGHT_TEXT] = 0xff000000;
-    w->paint(w, &canvas);
-    TEST((canvas.pixels[0] & 0xffffff) == 0x111111);
-    TEST((canvas.pixels[306 * 320 + 18] & 0xffffff) == 0x112233);
-    TEST((canvas.pixels[450 * 320 + 250] & 0xffffff) == 0x112233);
-    TEST((canvas.pixels[120 * 320 + 28] & 0xffffff) == 0x111111);
-    int equals_ink = 0;
-    for (int y = 440; y < 460; y++)
-        for (int x = 265; x < 285; x++)
-            if ((canvas.pixels[320 * y + x] & 0xffffff) == 0xffffff) equals_ink++;
-    TEST(equals_ink > 10);
-    if (im_has_argument(L"--frames"))
-        TEST(im_write("contrast.raw", canvas.pixels, 320 * 481 * 4, false, "frame") == IM_OK);
+    const ThemeChoice choices[] = {FOLLOW_SYSTEM, FORCE_DARK, FORCE_LIGHT};
+    for (int choice = 0; choice < 3; choice++) {
+        a->theme = choices[choice];
+        system_style.palette.theme = choice == 2 ? IM_DARK : IM_LIGHT;
+        theme_frame(w, &canvas);
+        check_background(&canvas, choice != 1, false, false);
+        retained(w, &count);
+        system_style.palette.theme = IM_CONTRAST;
+        system_style.palette.slot[IM_SLOT_COLOR_WINDOW] = 0xff111111;
+        system_style.palette.slot[IM_SLOT_COLOR_BUTTON_FACE] = 0xff112233;
+        system_style.palette.slot[IM_SLOT_COLOR_HIGHLIGHT] = 0xffffff00;
+        system_style.palette.slot[IM_SLOT_COLOR_HIGHLIGHT_TEXT] = 0xff000000;
+        theme_frame(w, &canvas);
+        TEST((canvas.pixels[0] & 0xffffff) == 0x111111);
+        TEST((canvas.pixels[306 * 320 + 18] & 0xffffff) == 0x112233);
+        TEST((canvas.pixels[450 * 320 + 250] & 0xffffff) == 0x112233);
+        TEST((canvas.pixels[120 * 320 + 28] & 0xffffff) == 0x111111);
+        int equals_ink = 0;
+        for (int y = 440; y < 460; y++)
+            for (int x = 265; x < 285; x++)
+                if ((canvas.pixels[320 * y + x] & 0xffffff) == 0xffffff) equals_ink++;
+        TEST(equals_ink > 10);
+        if (choice == 2 && im_has_argument(L"--frames"))
+            TEST(im_write("contrast.raw", canvas.pixels, 320 * 481 * 4, false, "frame") == IM_OK);
+        TEST(a->theme == choices[choice]);
+        retained(w, &count);
+        system_style.palette.theme = choice == 1 ? IM_LIGHT : IM_DARK;
+        theme_frame(w, &canvas);
+        TEST(a->theme == choices[choice] && a->light == (choice == 2));
+        check_background(&canvas, choice == 2, false, false);
+        retained(w, &count);
+    }
     system_style.palette.theme = IM_DARK;
     for (int i = 0; i < 2; i++) {
         a->focus = 13;
