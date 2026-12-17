@@ -107,35 +107,33 @@ static void label(Paint *p, PadRect box, const char *text, int weight, int size,
     im_text_layout_destroy(&layout);
 }
 
-static void symbol(Paint *p, PadRect box, im_icon_id icon) {
-    int side = px(p, 20);
-    PadRect r = {box.x + (box.w - side) / 2, box.y + (box.h - side) / 2, side, side};
-    /* Unlike the shape API, im_icon_draw applies the surface scale to its bounds.
-     * The hit rectangle above is already in device pixels. */
-    im_surface pixels = p->surface;
-    pixels.scale = IM_ONE;
-    if (!im_icon_draw(&pixels, p->alloc, icon, IM_ICON_REGULAR, bounds(r), p->colors.ink, p->colors.accent,
-                      false))
-        p->app->failed = true;
-}
-
-static void identity(Paint *p, bool dim) {
-    int n = px(p, 18);
-    const uint32_t *art = n == 18   ? identity_18
-                          : n == 23 ? identity_23
-                          : n == 27 ? identity_27
-                          : n == 36 ? identity_36
-                          : n == 54 ? identity_54
-                                    : identity_64;
-    int source = art == identity_64 ? 64 : n;
-    for (int y = 0; y < n; y++)
-        for (int x = 0; x < n; x++) {
-            uint32_t color = art[(y * source / n) * source + x * source / n];
-            if (dim) color = (color & (UINT32_MAX >> 8)) | ((color >> 25) << 24);
-            if (color >> 24)
-                im_fill_argb(&p->surface, bounds((PadRect){px(p, 12) + x, px(p, 9) + y, 1, 1}), corners(0),
-                             color);
+static void first_row(Paint *p) {
+    Calculator *a = p->app;
+    for (int i = 0; i < a->row.count; ++i) {
+        RowItem *item = &a->row.items[i];
+        item->ink = item->text && item->control == PAGE_ACTION ? p->colors.accent : p->colors.ink;
+        PadRect r = row_bounds(item, p->dpi);
+        if (item->control != NO_CONTROL) {
+            im_button_state state = a->down == item->control    ? IM_PRESSED
+                                    : a->hover == item->control ? IM_HOVER
+                                                                : IM_REST;
+            im_draw_button(&p->surface, bounds(r), IM_BUTTON_SUBTLE, state);
+            if (a->focus == item->control) {
+                int offset = px(p, 3);
+                PadRect ring = {r.x - offset, r.y - offset, r.w + 2 * offset, r.h + 2 * offset};
+                im_stroke_argb(&p->surface, bounds(ring), corners(px(p, item->radius + 3)), px(p, 2) * IM_ONE,
+                               p->colors.focus);
+            }
         }
+        if (item->icon) {
+            im_surface pixels = p->surface;
+            pixels.scale = IM_ONE;
+            if (!im_icon_draw(&pixels, p->alloc, item->icon, IM_ICON_REGULAR, bounds(r), item->ink,
+                              p->colors.accent, false))
+                a->failed = true;
+        }
+        if (item->text) label(p, r, item->text, item->weight, item->size, item->ink, false, false);
+    }
 }
 
 static void control(Paint *p, int i) {
@@ -188,14 +186,7 @@ static void control(Paint *p, int i) {
     if (!contrast && enabled && a->hover == i && (!k || i < 5))
         im_fill_argb(&p->surface, rect, radius,
                      im_brush_over(&p->surface.palette, IM_BRUSH_SubtleFillColorSecondary, 0, 0, IM_ONE));
-    if (i == THEME)
-        symbol(p, r, a->light ? IM_ICON_QUIET_HOURS : IM_ICON_BRIGHTNESS);
-    else if (i == HISTORY)
-        symbol(p, r, IM_ICON_HISTORY);
-    else if (i == MODE) {
-        label(p, (PadRect){r.x, r.y, px(p, 82), r.h}, "Standard", 600, 18, c.ink, false, false);
-        symbol(p, (PadRect){r.x + px(p, 78), r.y, px(p, 20), r.h}, IM_ICON_CHEVRON_DOWN_SMALL);
-    } else if (i == RESULT)
+    if (i == RESULT)
         label(p, r, a->shown, 600, 43, c.ink, true, true);
     else if (k) {
         const char *name = k->action == STD_KEY_BACKSPACE ? "Backspace" : k->label;
@@ -221,6 +212,11 @@ void calculator_paint(im_window *window, im_canvas *canvas) {
         a->failed = true;
         return;
     }
+    if ((a->width != canvas->width || a->dpi != dpi) &&
+        !calculator_row(a, a->page, (canvas->width * 96 + dpi / 2) / dpi, &a->row)) {
+        a->failed = true;
+        return;
+    }
     a->width = canvas->width;
     a->height = canvas->height;
     a->dpi = dpi;
@@ -243,17 +239,21 @@ void calculator_paint(im_window *window, im_canvas *canvas) {
     calculator_surface(&p.surface, &layer, p.alloc, &c, window->backdrop_active,
                        appearance.transparency_enabled, window->active);
     if (!window->painted) im_window_set_icon_rgba(window, identity_64, 64, 64);
-    bool dim = !window->active && palette.theme != IM_CONTRAST;
-    identity(&p, dim);
-    uint32_t title = dim ? im_brush_over(&palette, IM_BRUSH_TextFillColorTertiary, 0, 0, IM_ONE) : c.ink;
-    label(&p, (PadRect){px(&p, 34), 0, px(&p, 62), px(&p, 36)}, "Calculator", 400, 12, title, false, false);
-    if (std_has_memory(&a->calc))
-        label(&p, (PadRect){px(&p, 100), 0, px(&p, 24), px(&p, 36)}, "M", 700, 12, c.accent, false, false);
-    label(&p, (PadRect){px(&p, 9), px(&p, 77), a->width - 2 * px(&p, 9), px(&p, 27)},
-          a->notice ? a->notice : a->expression, 400, 15, c.dim, true, false);
-    im_fill_argb(&p.surface, bounds((PadRect){px(&p, 9), px(&p, 156), a->width - 2 * px(&p, 9), px(&p, 1)}),
-                 corners(0), c.rule);
-    for (int i = 0; i <= HISTORY; i++)
-        control(&p, i);
+    first_row(&p);
+    if (a->page == STANDARD_PAGE) {
+        label(&p, (PadRect){px(&p, 9), px(&p, 77), a->width - 2 * px(&p, 9), px(&p, 27)},
+              a->notice ? a->notice : a->expression, 400, 15, c.dim, true, false);
+        im_fill_argb(&p.surface,
+                     bounds((PadRect){px(&p, 9), px(&p, 156), a->width - 2 * px(&p, 9), px(&p, 1)}),
+                     corners(0), c.rule);
+        for (int i = 0; i <= RESULT; i++)
+            control(&p, i);
+    } else if (a->page == SCIENTIFIC_PAGE || a->page == PROGRAMMER_PAGE) {
+        const char *text = a->page == PROGRAMMER_PAGE                          ? a->prog.display
+                           : a->sci.finished || a->sci.error || !a->sci.length ? a->sci.display
+                                                                               : a->sci.text;
+        label(&p, (PadRect){px(&p, 9), px(&p, 96), a->width - 2 * px(&p, 9), px(&p, 58)}, text, 600, 43,
+              c.ink, true, true);
+    }
     if (window->backdrop_active) calculator_present(&p.surface);
 }

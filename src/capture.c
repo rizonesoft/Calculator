@@ -1,0 +1,152 @@
+#include "parts/png/png.h"
+#include "standard.h"
+#include <impossible/file.h>
+#include <impossible/text.h>
+
+static void number(im_text *out, unsigned n) { im_add_number(out, n, 1); }
+
+static void coordinate(im_text *out, im_fixed n) {
+    unsigned hundredths = (unsigned)(((int64_t)n * 100 + IM_ONE / 2) / IM_ONE);
+    number(out, hundredths / 100);
+    im_add(out, ".");
+    im_add_number(out, hundredths % 100, 2);
+}
+
+static void ink(im_text *out, uint32_t color) {
+    unsigned alpha = color >> 24;
+    im_add(out, alpha == 255 ? "rgb(" : "rgba(");
+    for (int shift = 16; shift >= 0; shift -= 8) {
+        if (shift != 16) im_add(out, ", ");
+        number(out, (color >> shift) & 255);
+    }
+    if (alpha != 255) {
+        im_add(out, ", 0.");
+        im_add_number(out, (alpha * 1000 + 127) / 255, 3);
+    }
+    im_add(out, ")");
+}
+
+/* The labels in the row are fixed app strings, never user input. */
+static void layout(im_text *out, const Calculator *a) {
+    im_add(out, "{\"");
+    im_add(out, pages[a->page].state);
+    im_add(out, "\":{\"size\":[");
+    number(out, a->width);
+    im_add(out, ",");
+    number(out, a->height);
+    im_add(out, "],\"items\":[");
+    for (int i = 0; i < a->row.count; i++) {
+        const RowItem *item = &a->row.items[i];
+        if (i) im_add(out, ",");
+        im_add(out, "{\"name\":\"");
+        im_add(out, item->name);
+        im_add(out, "\",\"box\":[");
+        coordinate(out, item->x);
+        im_add(out, ",");
+        coordinate(out, item->y);
+        im_add(out, ",");
+        coordinate(out, item->width);
+        im_add(out, ",");
+        coordinate(out, item->height);
+        im_add(out, "],\"radius\":");
+        number(out, item->radius);
+        if (item->text) {
+            im_add(out, ",\"text\":\"");
+            im_add(out, item->text);
+            im_add(out, "\",\"type\":[");
+            number(out, item->size);
+            im_add(out, ",");
+            number(out, item->weight);
+            im_add(out, "]");
+        }
+        im_add(out, ",\"ink\":\"");
+        ink(out, item->ink);
+        im_add(out, "\",\"fill\":\"");
+        if (item->fill) ink(out, item->fill);
+        im_add(out, "\"}");
+    }
+    im_add(out, "]}}");
+}
+
+static im_host_result fixed_style(void *ctx, im_appearance *style) {
+    (void)ctx;
+    im_appearance_defaults(style);
+    style->transparency_enabled = false;
+    return IM_HOST_OK;
+}
+
+static bool save(Calculator *a, im_canvas *canvas, const char *dir) {
+    im_text png = {0}, json = {0}, data = {0}, unique = {0};
+    im_add(&png, dir);
+    im_add(&png, "\\");
+    im_add(&png, pages[a->page].state);
+    im_add(&png, a->light ? "-light.png" : "-dark.png");
+    im_add(&json, dir);
+    im_add(&json, "\\layout.json");
+    im_add_number(&unique, im_now(), 1);
+    layout(&data, a);
+    im_image image = {.width = a->width,
+                      .height = a->height,
+                      .stride = a->width * 4,
+                      .format = IM_PIXEL_BGRA8,
+                      .pixels = (uint8_t *)canvas->pixels,
+                      .byte_size = (size_t)a->width * a->height * 4};
+    for (int i = 0; i < a->width * a->height; i++)
+        canvas->pixels[i] |= 255u << 24;
+    im_png_write_options options = {.mode = IM_PNG_WRITE_RGB, .effort = IM_DEFLATE_BALANCED};
+    im_png_alloc alloc = {a->host.alloc, a->host.free, a->host.ctx};
+    uint8_t *bytes = NULL;
+    size_t length = 0;
+    bool ok = false;
+    if (!data.failed && !unique.failed && !png.failed && !json.failed &&
+        im_png_encode(&image, &options, &alloc, &bytes, &length) == IM_IMAGE_OK &&
+        im_write(png.data, bytes, length, false, unique.data) == IM_OK) {
+        ok = im_write(json.data, data.data, data.length, false, unique.data) == IM_OK;
+        if (!ok) im_delete(png.data);
+    }
+    if (bytes) alloc.free(alloc.ctx, bytes, length);
+    im_text_free(&data);
+    im_text_free(&png);
+    im_text_free(&json);
+    im_text_free(&unique);
+    return ok;
+}
+
+static bool capture(int count, char **args) {
+    if (count != 7 || !im_equal(args[1], "--design-state") || !im_equal(args[3], "--theme") ||
+        !im_equal(args[5], "--out") || !*args[6] || im_is_link(args[6]))
+        return false;
+    Page page = STANDARD_PAGE;
+    while (page < PAGE_COUNT && !im_equal(args[2], pages[page].state))
+        page++;
+    bool light = im_equal(args[4], "light");
+    if (page == PAGE_COUNT || (!light && !im_equal(args[4], "dark"))) return false;
+    Calculator a;
+    im_window w;
+    if (!calculator_init(&a, &w)) return false;
+    a.host.appearance = fixed_style;
+    a.theme = light ? FORCE_LIGHT : FORCE_DARK;
+    w.active = true;
+    bool ok = false;
+    if (calculator_switch(&w, page)) {
+        im_canvas canvas = {.width = a.width,
+                            .height = a.height,
+                            .scale = 1,
+                            .pixels = im_alloc((size_t)a.width * a.height * 4)};
+        if (canvas.pixels) {
+            w.paint(&w, &canvas);
+            ok = !a.failed && save(&a, &canvas, args[6]);
+            im_free(canvas.pixels);
+        }
+    }
+    calculator_free(&a);
+    return ok;
+}
+
+int im_main(void) {
+    int count = 0;
+    char **args = im_args(&count);
+    bool ok = args && capture(count, args);
+    im_args_free(args);
+    return ok ? 0 : 2;
+}

@@ -34,6 +34,7 @@ typedef struct {
 void *calc_alloc(size_t bytes);
 void calc_free(void *memory);
 void calc_fail_allocation(long number, bool onwards);   /* counts from now; 0 turns it off */
+size_t calc_live_bytes(void);
 long calc_allocation_count(void);                       /* allocations since the last call that armed or reset */
 void calc_set_memory_limit(size_t bytes);               /* 0 for no limit */
 

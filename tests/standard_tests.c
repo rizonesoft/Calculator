@@ -85,7 +85,8 @@ static void test_paint(im_window *w) {
         uint32_t base = canvas.pixels[width / 2];
         if (i == 5) TEST((base & 0xffffff) == 0x111111);
         int side = 20 * dpi / 96;
-        TEST(colored(&canvas, width - 36 * dpi / 96, 8 * dpi / 96, side, i != 5) > 10);
+        TEST(colored(&canvas, width - 36 * dpi / 96, 8 * dpi / 96, side, i != 5) == 0);
+        TEST(colored(&canvas, 14 * dpi / 96, 42 * dpi / 96, side, i != 5) > 10);
         TEST(colored(&canvas, width - 36 * dpi / 96, 45 * dpi / 96, side, i != 5) > 10);
         PadRect r;
         TEST(calculator_bounds(a, 5, &r) && r.x == (9 * dpi + 48) / 96);
@@ -213,7 +214,7 @@ static void test_keys(im_window *w, im_canvas *canvas) {
 
 static void test_resources(const im_palette *palette) {
     bool light = palette->theme == IM_LIGHT;
-#define RESOURCE(name, dark_value, light_value) \
+#define RESOURCE(name, dark_value, light_value)                                                              \
     TEST(im_brush_over(palette, IM_BRUSH_##name, 0, 0, IM_ONE) == (light ? light_value : dark_value))
     RESOURCE(TextFillColorPrimary, 0xffffffff, 0xe4000000);
     RESOURCE(TextFillColorSecondary, 0xc5ffffff, 0x9e000000);
@@ -408,6 +409,155 @@ static void test_activation(void) {
     calculator_free(&a);
 }
 
+static void row_states(im_window *w) {
+    Calculator *a = w->user;
+    a->theme = FORCE_LIGHT;
+    system_style.palette.theme = IM_LIGHT;
+    system_style.palette.slot[IM_SLOT_ACCENT] = 0xff00ff11;
+    a->host.appearance = appearance;
+    a->focus = NO_CONTROL;
+    a->hover = NO_CONTROL;
+    im_canvas canvas = {.width = 320, .height = 481, .scale = 1, .pixels = im_alloc(320 * 481 * 4)};
+    if (!canvas.pixels) {
+        TEST(false);
+        return;
+    }
+    w->paint(w, &canvas);
+    uint32_t rest = canvas.pixels[52 * 320 + 9];
+    key(w, 9, 0);
+    w->paint(w, &canvas);
+    TEST(a->focus == MODE);
+    TEST((canvas.pixels[52 * 320 + 1] & 0xffffff) == 0x00ff11);
+    TEST((canvas.pixels[52 * 320 + 3] & 0xffffff) != 0x00ff11);
+    point(w, MODE, IM_POINTER_MOVE);
+    w->paint(w, &canvas);
+    uint32_t hover = canvas.pixels[52 * 320 + 9];
+    TEST(rest != hover);
+    im_event pen = {
+        .kind = IM_POINTER_DOWN, .pointer_kind = IM_POINTER_KIND_PEN, .x = 20, .y = 50, .pointer_id = 9};
+    w->event(w, &pen);
+    w->paint(w, &canvas);
+    TEST(a->focus == NO_CONTROL && a->down == MODE && canvas.pixels[52 * 320 + 9] != hover);
+    TEST((canvas.pixels[52 * 320 + 1] & 0xffffff) != 0x00ff11);
+    w->event(w, &(im_event){.kind = IM_WINDOW_FOCUS_LOST});
+    pen.kind = IM_POINTER_UP;
+    w->event(w, &pen);
+    TEST(a->command == NO_CONTROL);
+    a->command = NO_CONTROL;
+    click(w, HISTORY);
+    TEST(a->command == HISTORY && txt_eq(a->notice, "History unavailable"));
+    a->command = NO_CONTROL;
+    point(w, HISTORY, IM_POINTER_UP);
+    TEST(a->command == NO_CONTROL);
+    im_free(canvas.pixels);
+}
+
+static void pages_test(im_window *w) {
+    Calculator *a = w->user;
+    key(w, 27, 0);
+    type(w, "1/3=");
+    key(w, '2', IM_MOD_ALT);
+    TEST(a->page == SCIENTIFIC_PAGE && a->sci.finished);
+    type(w, "*3=");
+    TEST(txt_eq(a->sci.display, "1") && txt_eq(a->sci.text, "ans*3"));
+    type(w, "1/3=");
+    key(w, '1', IM_MOD_ALT);
+    type(w, "*3=");
+    TEST(txt_eq(a->shown, "1"));
+    type(w, "2+3");
+    key(w, '2', IM_MOD_ALT);
+    TEST(txt_eq(a->sci.display, "3"));
+    type(w, "7=");
+    key(w, '1', IM_MOD_ALT);
+    TEST(txt_eq(a->shown, "3") && a->calc.pending == STD_OP_ADD);
+    type(w, "=");
+    TEST(txt_eq(a->shown, "5"));
+    key(w, '2', IM_MOD_ALT);
+    type(w, "3+");
+    key(w, '3', IM_MOD_ALT);
+    type(w, "4");
+    TEST(txt_eq(a->prog.display, "4"));
+    key(w, '1', IM_MOD_ALT);
+    TEST(txt_eq(a->shown, "5"));
+    type(w, "8");
+    key(w, '2', IM_MOD_ALT);
+    TEST(txt_eq(a->sci.text, "3+"));
+    type(w, "9=");
+    TEST(txt_eq(a->sci.display, "12"));
+    click(w, PAGE_ACTION);
+    TEST(a->sci.angle == ANGLE_RAD);
+    key(w, '1', IM_MOD_ALT);
+    TEST(txt_eq(a->shown, "12"));
+    point(w, MODE, IM_POINTER_DOWN);
+    key(w, 27, 0);
+    point(w, MODE, IM_POINTER_UP);
+    TEST(a->command == NO_CONTROL && txt_eq(a->shown, "12"));
+    click(w, MODE);
+    TEST(a->command == MODE);
+    key(w, 'H', IM_MOD_ALT);
+    TEST(a->command == HISTORY && txt_eq(a->notice, "History unavailable"));
+    key(w, 9, 0);
+    TEST(a->focus == MODE);
+    key(w, 39, 0);
+    TEST(a->focus == PAGE_ACTION);
+    key(w, 32, 0);
+    TEST(a->command == PAGE_ACTION);
+    point(w, 8, IM_TOUCH_DOWN);
+    w->event(w, &(im_event){.kind = IM_KEY_DOWN, .key = '8'});
+    key(w, '2', IM_MOD_ALT);
+    TEST(a->down == NO_CONTROL && a->repeat_at == 0 && a->focus == NO_CONTROL);
+    w->tick(w);
+    w->event(w, &(im_event){.kind = IM_TOUCH_UP, .x = 295, .y = 210});
+    w->event(w, &(im_event){.kind = IM_KEY_DOWN, .key = '8'});
+    type(w, "8");
+    TEST(a->sci.finished && txt_eq(a->sci.display, "12"));
+    w->event(w, &(im_event){.kind = IM_KEY_UP, .key = '8'});
+    type(w, "8=");
+    TEST(txt_eq(a->sci.display, "8"));
+    key(w, '1', IM_MOD_ALT);
+    TEST(txt_eq(a->shown, "8"));
+    w->event(w, &(im_event){.kind = IM_KEY_DOWN, .key = 18, .mods = IM_MOD_ALT});
+    key(w, '2', IM_MOD_ALT);
+    type(w, "6=");
+    TEST(txt_eq(a->sci.display, "6"));
+    w->event(w, &(im_event){.kind = IM_KEY_UP, .key = 18});
+    key(w, '1', IM_MOD_ALT);
+    type(w, "8=");
+    key(w, '2', IM_MOD_ALT);
+    key(w, '1', IM_MOD_ALT);
+    type(w, "1/0=");
+    TEST(a->calc.error == CALC_DIV_ZERO);
+    key(w, '2', IM_MOD_ALT);
+    TEST(txt_eq(a->sci.display, "8"));
+    key(w, '1', IM_MOD_ALT);
+    TEST(a->calc.error == CALC_DIV_ZERO);
+    key(w, 27, 0);
+    type(w, "91");
+    a->focus = MODE;
+    calc_fail_allocation(1, true);
+    TEST(!calculator_switch(w, SCIENTIFIC_PAGE));
+    calc_fail_allocation(0, false);
+    TEST(a->page == STANDARD_PAGE && a->focus == MODE && txt_eq(a->sci.display, "8") &&
+         txt_eq(a->shown, "91"));
+    TEST(calculator_switch(w, SCIENTIFIC_PAGE) && txt_eq(a->sci.display, "91"));
+    TEST(calculator_switch(w, STANDARD_PAGE));
+    size_t bytes = calc_live_bytes();
+    int windows = im_window_open_count();
+    for (int i = 0; i < 500; i++) {
+        TEST(calculator_switch(w, SCIENTIFIC_PAGE));
+        TEST(calculator_switch(w, STANDARD_PAGE));
+        TEST(calc_live_bytes() == bytes && im_window_open_count() == windows);
+    }
+    TEST(calculator_switch(w, CONVERTER_PAGE));
+    for (int i = 0; i < units_category_count(); i++) {
+        a->category = i;
+        FirstRow row;
+        TEST(calculator_row(a, a->page, 360, &row));
+        TEST(txt_eq(row.items[2].name, i == 1 ? "Weight and mass" : units_category_name(i)));
+    }
+    TEST(calculator_switch(w, STANDARD_PAGE));
+}
+
 int im_main(void) {
     test_activation();
     Calculator a;
@@ -475,8 +625,12 @@ int im_main(void) {
     point(&w, 8, IM_POINTER_CANCEL);
     point(&w, 8, IM_POINTER_UP);
     TEST(txt_eq(a.shown, "12"));
-    click(&w, THEME);
-    TEST(a.light && txt_eq(a.shown, "12"));
+    w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .x = 296, .y = 18});
+    w.event(&w, &(im_event){.kind = IM_POINTER_UP, .x = 296, .y = 18});
+    TEST(a.theme == FOLLOW_SYSTEM && txt_eq(a.shown, "12"));
+    w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .x = 296, .y = 34});
+    TEST(a.down == HISTORY);
+    w.event(&w, &(im_event){.kind = IM_POINTER_CANCEL});
     type(&w, "/0=");
     key(&w, 'C', IM_MOD_CTRL);
     TEST(a.calc.error == CALC_DIV_ZERO && writes == 2);
@@ -497,6 +651,10 @@ int im_main(void) {
     }
     key(&w, 27, 0);
     key(&w, 9, 0);
+    TEST(a.focus == MODE);
+    key(&w, 9, 0);
+    key(&w, 9, 0);
+    key(&w, 9, 0);
     int focus = a.focus;
     key(&w, 13, 0);
     TEST(a.focus == focus && std_has_memory(&a.calc));
@@ -512,6 +670,9 @@ int im_main(void) {
     TEST(!a.held['7'] && !a.skip_text);
     test_appearance(&w);
     test_paint(&w);
+    row_states(&w);
+    pages_test(&w);
     calculator_free(&a);
+    TEST(calc_live_bytes() == 0 && im_window_open_count() == 0);
     return failures ? 1 : 0;
 }

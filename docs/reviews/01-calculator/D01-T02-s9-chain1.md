@@ -23,3 +23,13 @@ LENS plan: findings
 HIGHEST: P1
 PLAN: gaps
 OVERALL: needs-attention
+
+- Planned: exact value transfer and preservation in 24a7bdc
+- Planned: cancel outgoing input and repeat in 24a7bdc
+- Planned: dispatch and keyboard traversal in 24a7bdc
+- Planned: retire the theme action in 24a7bdc
+- Planned: verify complete first rows and small mode in 24a7bdc
+- Planned: actual window sizes and SDK resize request in 24a7bdc
+- Planned: separate capture target in 24a7bdc
+- Planned: capture arguments, failure and DPI in 24a7bdc
+- Planned: resource and visible page assertions in 24a7bdc

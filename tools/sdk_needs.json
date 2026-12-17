@@ -1,4 +1,11 @@
 {
+  "page-window": {
+    "what": "live client resizing and the authored 20 px optical grid for first-row symbols",
+    "sections": [
+      "D07 T01 §25",
+      "D01 T02 §17"
+    ]
+  },
   "caption": {
     "what": "the Windows 11 title bar",
     "sections": [

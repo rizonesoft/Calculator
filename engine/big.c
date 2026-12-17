@@ -46,6 +46,13 @@ void calc_fail_allocation(long number, bool onwards) {
     release_budget();
 }
 
+size_t calc_live_bytes(void) {
+    acquire_budget();
+    size_t bytes = live_bytes;
+    release_budget();
+    return bytes;
+}
+
 long calc_allocation_count(void) {
     acquire_budget();
     long count = allocations;

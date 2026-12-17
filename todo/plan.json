@@ -24,6 +24,7 @@
     "sdk-storage",
     "text",
     "uia",
+    "page-window",
     "caption",
     "menus",
     "settings",
@@ -74,6 +75,11 @@
       "python3",
       "tools/sdk_ready.py",
       "uia"
+    ],
+    "page-window": [
+      "python3",
+      "tools/sdk_ready.py",
+      "page-window"
     ],
     "caption": [
       "python3",

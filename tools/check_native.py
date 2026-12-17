@@ -212,7 +212,7 @@ def main():
     build = Path(os.getenv("IMPOSSIBLE_BUILD", ROOT / "build" / ("windows" if os.name == "nt" else "linux")))
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("states", nargs="*")
-    parser.add_argument("--program", type=Path, default=build / "Calculator.exe")
+    parser.add_argument("--program", type=Path, default=build / "Calculator-capture.exe")
     parser.add_argument("--below-title", action="store_true")
     parser.add_argument("--within")
     args = parser.parse_args()

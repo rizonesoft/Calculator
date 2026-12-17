@@ -1,13 +1,21 @@
 #pragma once
-#include <impossible/window.h>
-#include "host.h"
 #include "colours.h"
-#include "font.h"
 #include "engine.h"
+#include "font.h"
+#include "host.h"
+#include <impossible/window.h>
 
-enum { NO_CONTROL = -1, THEME = 29, RESULT = 30, MODE = 31, HISTORY = 32 };
+#include "window.h"
+
+enum { NO_CONTROL = -1, RESULT = 29, MODE, PAGE_ACTION, HISTORY };
 typedef struct {
     Standard calc;
+    Scientific sci;
+    Prog prog;
+    Page page;
+    FirstRow row;
+    int category, command;
+    bool blocked[256];
     History history;
     im_host host;
     im_font thin, regular, semibold, bold, math;
@@ -31,3 +39,9 @@ void calculator_tick(im_window *window);
 void calculator_paint(im_window *window, im_canvas *canvas);
 bool calculator_bounds(const Calculator *app, int control, PadRect *r);
 bool calculator_enabled(const Calculator *app, int control);
+bool calculator_switch(im_window *w, Page page);
+bool calculator_row(Calculator *app, Page page, int width, FirstRow *row);
+void calculator_cancel(Calculator *app);
+void calculator_present_value(Calculator *app);
+bool page_input(Calculator *app, const im_event *event);
+PadRect row_bounds(const RowItem *item, int dpi);
