@@ -199,12 +199,16 @@ One format for mode, values, history, memory and settings.
 
 ## 7. Native frames and layouts against the design
 
+> **Started:** 2026-12-17T02:07Z
+
 The design is in `design/`. This is the tool that will judge the built program. The program's own side, the start that shows one state, comes with its window.
 
 **Phase:** 0
 **Needs:** none
 **Surface:** no
-**Threat model:** frames come from our own program; the checker runs in WSL and drives Windows; another Chromium may be installed.
+**Threat model:** Frames come from a trusted local program in WSL driving Windows. Other Chromium versions, invalid state names, wrong dimensions, mismatched layouts, stale or partial output, file locks, interrupted writes, failed launches and orphaned child processes can invalidate evidence. Use a fresh scratch directory per run, a separate empty folder per invocation, no linked inputs, no overwrites, bounded reads and a nonzero result on failure. Preserve the approved references.
+
+**Corrected 2026-12-17:** Use `IMPOSSIBLE_BUILD` or the default local build, with an explicit program override for tests. Normalize state names with the design checker and default to every state. Reject unknown or duplicate states. Each invocation receives a state slug, dark or light theme and a Windows-readable output path. It writes only `<state>-<theme>.png` and `layout.json` keyed by that slug in the format accepted by the approved checker. Require exact full image sizes even for partial comparisons and identical layouts across themes. Pass both restriction switches through unchanged. Retain diagnostic paths by state including mismatches in size or layout. Prove fresh retry, nonzero exit, malformed or missing files, hung child cleanup and unchanged references. Retire old capture names from executable code, tests and active usage instructions while preserving historical reviews and withdrawn contracts. Keep the ordinary launch smoke test. The native producer belongs to §9.
 
 **Build order:**
 
