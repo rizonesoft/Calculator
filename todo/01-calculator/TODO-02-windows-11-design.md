@@ -227,7 +227,7 @@ The units are there. This decides how results are rounded and which others are s
 One format for mode, values, history, memory and settings.
 
 **Phase:** 1
-**Needs:** none
+**Needs:** sdk-storage
 **Surface:** no
 **Threat model:** the file can be missing, cut short, damaged, read-only or written by a newer version; two copies of the program can run; the program can be killed during a write. Denial, sharing violations, allocation failure, short writes, exhausted storage and failed flush or replacement can occur at any step.
 
@@ -242,6 +242,8 @@ One format for mode, values, history, memory and settings.
 **Corrected 2026-12-17:** Include Programmer accumulator, both operations, last operand, entry flags and error. Exercise partial input and repeated Equals. Preserve Scientific finished and error state and test fresh digits, continuation operators and recovery. Validate the editable Converter decimal against its exact input, including trailing points, zeros and negative zero. Resume typing and Backspace on both sides. Conversion overflow with a valid input is a restorable state.
 
 **Corrected 2026-12-17:** A valid snapshot must load. Each prefix, checksum failure or invalid known field is damaged. Unsupported versions, failed allocation and failed reads are distinct refusals. Leave the destination untouched on every refusal. Forbid saves after a failed initial read until a successful explicit reload resolves it. Test edit, retry and close without altering the unread original. Before binding the dependent file service adopt the SDK user folder, process coordination and distinct allocation status in a separate pin commit with green build.yml and local build.
+
+**Parked 2026-12-17:** Impossible SDK requests 1797480648103685-307e5f and 1797480793963444-5b5fc8. At c98d017 the SDK lacks a per-user application folder, crash-released writer coordination and a distinct im_read allocation failure. The codec and file operations for an already coordinated path are implemented and exercised in isolated Windows directories. Bind them under the SDK lock after adoption. Verify separate user roots, simultaneous quarantine and replacement, abandoned staging files, distinct read failures, short writes, failed flush and deterministic interruption inside the SDK transaction. Preserve the completed 200 random kill tests. Run the section round and completion on resumption.
 
 **Build order:**
 

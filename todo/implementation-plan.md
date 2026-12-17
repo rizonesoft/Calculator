@@ -18,16 +18,16 @@ Sections: 1 | Checklist items: 7
 
 Sections: 8 | Checklist items: 41
 
-| Status | Reference  | Deliverable                    | Needs | Items |
-| ------ | ---------- | ------------------------------ | ----- | ----- |
-| [x]    | D01 T01 §1 | Keypad layout and key map      | none  | 4     |
-| [x]    | D01 T01 §2 | Display fitting                | none  | 4     |
-| [x]    | D01 T02 §1 | Keypads of the approved design | none  | 6     |
-| [x]    | D01 T02 §2 | Several values in memory       | none  | 4     |
-| [x]    | D01 T02 §3 | History of a thousand          | none  | 5     |
-| [x]    | D01 T02 §4 | Dates                          | none  | 5     |
-| [x]    | D01 T02 §5 | Converter results              | none  | 6     |
-| [ ]    | D01 T02 §6 | Everything that is kept        | none  | 7     |
+| Status | Reference  | Deliverable                    | Needs       | Items |
+| ------ | ---------- | ------------------------------ | ----------- | ----- |
+| [x]    | D01 T01 §1 | Keypad layout and key map      | none        | 4     |
+| [x]    | D01 T01 §2 | Display fitting                | none        | 4     |
+| [x]    | D01 T02 §1 | Keypads of the approved design | none        | 6     |
+| [x]    | D01 T02 §2 | Several values in memory       | none        | 4     |
+| [x]    | D01 T02 §3 | History of a thousand          | none        | 5     |
+| [x]    | D01 T02 §4 | Dates                          | none        | 5     |
+| [x]    | D01 T02 §5 | Converter results              | none        | 6     |
+| [ ]    | D01 T02 §6 | Everything that is kept        | sdk-storage | 7     |
 
 ### Phase 2: Window
 
