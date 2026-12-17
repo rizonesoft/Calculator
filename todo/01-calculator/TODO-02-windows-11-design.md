@@ -390,6 +390,12 @@ The SDK's title bar, with the program's icon and name, and nothing drawn in its 
 
 The approved page. Press, hold, cancel and repeat are in `src/standard.c` already and are kept.
 
+**Requested-by:** impossible/apps 1797516880405580-d92104
+
+Calculator 29f4bc6 pins the implementation of shared tracking, OpenType tabular digits, GSUB shaping and bundled Lato and Liberation Sans at SDK f28a9b2. SDK stamp 696ea41 differs only in reviews and the plan. Its live job 154373434815 failed. Adopt the stamp when green or a green descendant that also satisfies the text probe. SDK request 1797517705461012-02a33d tracks the build. Keep the approved Selenium UI and Argon faces.
+
+Verify all ten digit advances with explicit `tnum` in Selenium UI Semibold at 43 px and Light at 40 px. The approved page still gives unequal widths in those weights. SDK request 1797517405780447-4259c6 tracks the font correction. Use `im_text_style.letter_spacing` for the result and remove the manual glyph shifts in `src/paint.c`. Preserve the approved references and comparison limits.
+
 **Phase:** 2
 **Needs:** display-session, text
 **Surface:** yes
