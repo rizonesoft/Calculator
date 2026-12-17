@@ -81,4 +81,4 @@ Sections: 1 | Checklist items: 3
 
 Progress: 3/38 verified sections, 8 withdrawn, 6 ready to run now.
 
-Checklist: 17/217 items completed (includes Commit items).
+Checklist: 22/217 items completed (includes Commit items).

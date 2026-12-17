@@ -9,7 +9,7 @@ static const DisplayLocale locale = {GROUP_COMMA, '.'};
 static int scale(const Calculator *app, int value) { return (int)((value * (int64_t)app->dpi + 48) / 96); }
 
 bool calculator_bounds(const Calculator *app, int control, PadRect *r) {
-    int x = scale(app, 9), y = scale(app, 157);
+    int x = scale(app, 9), y = scale(app, 156);
     int width = app->width;
     switch (control) {
     case THEME:
@@ -25,9 +25,7 @@ bool calculator_bounds(const Calculator *app, int control, PadRect *r) {
         *r = (PadRect){width - scale(app, 43), scale(app, 36), scale(app, 34), scale(app, 38)};
         break;
     default:
-        if (!pad_rect(PAD_STD, control, width - 2 * x, app->height - y - x, app->dpi, r)) return false;
-        r->x += x;
-        r->y += y;
+        if (!pad_rect(PAD_STD, control, width, app->height, app->dpi, r)) return false;
     }
     return true;
 }
@@ -264,12 +262,12 @@ bool calculator_event(im_window *window, const im_event *e) {
 
 bool calculator_init(Calculator *a, im_window *window) {
     *a = (Calculator){
-        .width = 320, .height = 478, .dpi = 96, .focus = NO_CONTROL, .hover = NO_CONTROL, .down = NO_CONTROL};
+        .width = 320, .height = 481, .dpi = 96, .focus = NO_CONTROL, .hover = NO_CONTROL, .down = NO_CONTROL};
     *window = (im_window){.title = L"Calculator",
                           .width = 320,
-                          .height = 478,
+                          .height = 481,
                           .min_width = 320,
-                          .min_height = 478,
+                          .min_height = 481,
                           .user = a,
                           .paint = calculator_paint,
                           .event = calculator_event,

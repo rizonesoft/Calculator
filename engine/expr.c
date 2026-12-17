@@ -205,9 +205,13 @@ static Num parse_postfix(Parser *P) {
     Num v = parse_primary(P);
     for (;;) {
         skip_space(P);
-        if (num_err(&v) || P->p >= P->end || *P->p != '!') return v;
-        P->p++;
-        v = unary(num_fact, v);
+        if (num_err(&v)) return v;
+        if (match(P, "!")) v = unary(num_fact, v);
+        else if (match(P, "²")) {
+            Num square = num_mul(&v, &v);
+            num_free(&v);
+            v = square;
+        } else return v;
     }
 }
 
@@ -319,7 +323,7 @@ void sci_set_angle(Scientific *s, Angle angle) {
  * + * / ^ % ! x and the division sign, the word mod, or a lone minus (hyphen or minus sign).
  * Blanks before it do not matter. */
 static bool continues_result(const char *text) {
-    static const char *const operators[] = {"+", "*", "/", "^", "%", "!", "\xC3\x97", "\xC3\xB7"};
+    static const char *const operators[] = {"+", "*", "/", "^", "%", "!", "²", "\xC3\x97", "\xC3\xB7"};
     while (*text == ' ' || *text == '\t') text++;
     for (size_t i = 0; i < sizeof operators / sizeof operators[0]; i++) {
         size_t n = 0;

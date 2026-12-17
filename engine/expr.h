@@ -1,7 +1,7 @@
 /* Scientific mode: an expression evaluator with precedence and parentheses.
  *
  *   + - * / (also the x and division signs), mod and %, ^ (right to left, -2^2 is -4),
- *   postfix !, implicit multiplication (2pi, 3(4+1)), constants pi and e, ans,
+ *   postfix ! and ², implicit multiplication (2pi, 3(4+1)), constants pi and e, ans,
  *   functions sqrt cbrt root(x,n) abs exp ln log (base 10) sin cos tan asin acos atan,
  *   and the square root sign before a number. Trigonometry uses the angle mode. */
 #pragma once

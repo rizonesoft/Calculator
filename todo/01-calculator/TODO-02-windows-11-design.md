@@ -82,11 +82,11 @@ title: "TODO-02 -- Calculator on Windows 11"
 1. Change `engine/layout.c`. Done when: every key is where `design/layout.json` has it.
 2. Cover it in `tests/engine_tests.c`. Done when: the checks fail on a planted fault.
 
-- [ ] Set Standard, Scientific, Programmer, Converter and the small window by `design/SPEC.md` "Keypads" in `engine/layout.c`. Done when: every key box equals `design/layout.json` at 96 DPI. Cheaper substitute: stretching one grid.
-- [ ] Give Scientific its last row of brackets, power, factorial, absolute value and remainder. Done when: each key inserts what the engine evaluates. Cheaper substitute: three wide keys.
-- [ ] Give Programmer its 36 keys, digits of a smaller base disabled. Done when: the table of four bases passes. Cheaper substitute: hiding them.
-- [ ] Grow all keys evenly in a larger window. Done when: 1,000 sizes from 100 to 300 percent have no gap but four pixels, three in the small window, and no key under its least size. Cheaper substitute: a fixed size.
-- [ ] Keep the key map whole in `engine/keys.c`. Done when: each mode's keys and shortcuts round trip, with & | ^ ~ < > in Programmer. Cheaper substitute: digits only.
+- [x] Set Standard, Scientific, Programmer, Converter and the small window by `design/SPEC.md` "Keypads" in `engine/layout.c`. Done when: every key box equals `design/layout.json` at 96 DPI. Cheaper substitute: stretching one grid.
+- [x] Give Scientific its last row of brackets, power, factorial, absolute value and remainder. Done when: each key inserts what the engine evaluates. Cheaper substitute: three wide keys.
+- [x] Give Programmer its 36 keys, digits of a smaller base disabled. Done when: the table of four bases passes. Cheaper substitute: hiding them.
+- [x] Grow all keys evenly in a larger window. Done when: 1,000 sizes from 100 to 300 percent have no gap but four pixels, three in the small window, and no key under its least size. Cheaper substitute: a fixed size.
+- [x] Keep the key map whole in `engine/keys.c`. Done when: each mode's keys and shortcuts round trip, with & | ^ ~ < > in Programmer. Cheaper substitute: digits only.
 - [ ] Commit: `engine: keypads of the approved design`
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.

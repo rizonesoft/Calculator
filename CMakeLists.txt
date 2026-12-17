@@ -15,5 +15,10 @@ add_custom_command(OUTPUT "${ICON_HEADER}"
 include_directories("${CMAKE_CURRENT_BINARY_DIR}")
 set(STANDARD src/standard.c src/paint.c src/faces.c "${ICON_HEADER}")
 impossible_add_program(Calculator WINDOW TIER 2 SOURCES src/main.c ${STANDARD} ${ENGINE})
-impossible_add_program(engine-tests CONSOLE TIER 0 SOURCES tests/engine_tests.c ${ENGINE})
+set(KEYPAD_FIXTURE "${CMAKE_CURRENT_BINARY_DIR}/keypad_fixture.h")
+add_custom_command(OUTPUT "${KEYPAD_FIXTURE}"
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/keypad_fixture.py"
+            "${CMAKE_CURRENT_SOURCE_DIR}/design/layout.json" "${KEYPAD_FIXTURE}"
+    DEPENDS tests/keypad_fixture.py design/layout.json VERBATIM)
+impossible_add_program(engine-tests CONSOLE TIER 0 SOURCES tests/engine_tests.c "${KEYPAD_FIXTURE}" ${ENGINE})
 impossible_add_program(standard-tests CONSOLE TIER 2 SOURCES tests/standard_tests.c ${STANDARD} ${ENGINE})

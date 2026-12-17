@@ -71,7 +71,7 @@ static void test_paint(im_window *w) {
     for (int i = 0; i < 6; i++) {
         int dpi = (int[]){96, 120, 144, 192, 288, 96}[i];
         if (i == 5) a->host.appearance = contrast;
-        int width = (320 * dpi + 48) / 96, height = (478 * dpi + 48) / 96;
+        int width = (320 * dpi + 48) / 96, height = (481 * dpi + 48) / 96;
         im_canvas canvas = {.width = width, .height = height, .scale = (float)dpi / 96.0f};
         canvas.pixels = im_alloc((size_t)width * height * 4);
         if (!canvas.pixels) {
@@ -87,7 +87,7 @@ static void test_paint(im_window *w) {
         TEST(colored(&canvas, width - 36 * dpi / 96, 45 * dpi / 96, side, base) > 10);
         PadRect r;
         TEST(calculator_bounds(a, 5, &r) && r.x == (9 * dpi + 48) / 96);
-        TEST(r.y == (191 * dpi + 48) / 96);
+        TEST(r.y == (156 * dpi + 48) / 96 + (34 * dpi + 48) / 96 + (4 * dpi + 48) / 96);
         im_free(canvas.pixels);
     }
 }

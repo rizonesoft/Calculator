@@ -2125,26 +2125,28 @@ static void test_standard_surface(void) {
     CHECK_TEXT(s.display, "1234.5");
     num_free(&operand);
     std_free(&s);
-    int left[] = {0, 77, 153, 230}, right[] = {73, 149, 226, 302};
-    PadRect r;
-    for (int i = 0; i < 29; i++) {
-        CHECK(pad_rect(PAD_STD, i, 302, 312, 96, &r));
-        if (i < 5)
-            CHECK(r.y == 0 && r.h == 34);
-        else {
-            int col = (i - 5) % 4;
-            CHECK(r.x == left[col] && r.x + r.w == right[col]);
-            CHECK(r.y == 34 + 47 * ((i - 5) / 4) && r.h == 43);
-        }
-    }
+}
+
+static const struct {
+    const char *label;
+    PadBox box;
+} fixture[PAD_MODES][47] = {
+#include "keypad_fixture.h"
+};
+
+static int scaled(int dip, int dpi) { return (dip * dpi + 48) / 96; }
+
+static bool close_edge(int64_t actual, int64_t expected) {
+    return actual >= expected - 30 && actual <= expected + 30;
 }
 
 static void test_geometry(PadMode mode) {
+    static const int widths[] = {320, 474, 400, 360, 248}, heights[] = {481, 528, 589, 499, 305};
+    static const int tops[] = {156, 156, 302, 306, 104}, rows[] = {7, 8, 6, 4, 5}, cols[] = {4, 6, 6, 4, 4};
     uint32_t seed = 37;
-    int rows = pad_rows(mode);
-    int widest = mode == PAD_STD ? 5 : 6;
     PadRect r = {1, 2, 3, 4};
-    CHECK(!pad_rect((PadMode)3, 0, 1000, 1000, 96, &r));
+    CHECK(pad_rows(mode) == rows[mode]);
+    CHECK(!pad_rect(PAD_MODES, 0, 1000, 1000, 96, &r));
     CHECK(!pad_rect(mode, 0, 1000, -1, 96, &r));
     CHECK(!pad_rect(mode, 0, 1000, 1000, -1, &r));
     CHECK(!pad_rect(mode, -1, 1000, 1000, 96, &r));
@@ -2153,47 +2155,65 @@ static void test_geometry(PadMode mode) {
     CHECK(!pad_rect(mode, 0, INT32_MAX, INT32_MAX, INT32_MAX, &r));
     CHECK(!pad_rect(mode, 0, 1000, 1000, 0, &r));
     CHECK(r.x == 1 && r.y == 2 && r.w == 3 && r.h == 4);
+    for (int i = 0; i < pad_count(mode); i++) {
+        PadBox got, want = fixture[mode][i].box;
+        CHECK_TEXT(pad_key(mode, i)->label, fixture[mode][i].label);
+        if (!pad_box(mode, i, widths[mode], heights[mode], 96, &got)) {
+            CHECK(false);
+            return;
+        }
+        CHECK(close_edge(got.x, want.x) && close_edge(got.y, want.y) && close_edge(got.w, want.w) &&
+              close_edge(got.h, want.h));
+    }
     for (int trial = 0; trial < 1000; trial++) {
         seed = seed * 1664525u + 1013904223u;
-        int dpi = 1 + (int)(seed % 480);
-        int gap = (dpi + 24) / 48, min = (dpi * 5 + 11) / 12;
-        int w = widest * (min + gap) - gap, h = rows * (min + gap) - gap;
+        int dpi = 96 + trial % 193, gap = scaled(mode == PAD_SMALL ? 3 : 4, dpi), inset = scaled(9, dpi);
+        int w = scaled(widths[mode], dpi), h = scaled(heights[mode], dpi);
         r = (PadRect){1, 2, 3, 4};
-        int memory = (34 * dpi + 48) / 96;
-        if (!memory) memory = 1;
-        if (mode == PAD_STD) {
-            gap = (dpi + 12) / 24;
-            w = 5 * min;
-            h = memory + 6 * min + 5 * gap;
-        }
-        CHECK(!pad_rect(mode, 0, w - 1, h, dpi, &r));
-        CHECK(r.x == 1 && r.y == 2 && r.w == 3 && r.h == 4);
-        CHECK(!pad_rect(mode, 0, w, h - 1, dpi, &r));
+        CHECK(!pad_rect(mode, 0, w - 1, h, dpi, &r) && !pad_rect(mode, 0, w, h - 1, dpi, &r));
         CHECK(r.x == 1 && r.y == 2 && r.w == 3 && r.h == 4);
         CHECK(pad_rect(mode, 0, w, h, dpi, &r));
-        w += (int)(seed >> 20);
-        h += (int)((seed >> 8) & 4095);
-        if (!trial) w = h = INT32_MAX;
-        int i = 0, bottom = -gap;
-        for (int row = 0; row < rows; row++) {
-            bool strip = mode == PAD_STD && row == 0;
-            int spacing = strip ? 0 : gap;
-            int right = -spacing,
-                top = row == 0                      ? 0
-                      : mode == PAD_STD && row == 1 ? memory
-                                                    : bottom + gap,
-                height = 0;
-            for (int col = 0; col < pad_columns(mode, row); col++, i++) {
-                CHECK(pad_rect(mode, i, w, h, dpi, &r));
-                if (!col) height = r.h;
-                CHECK(r.x == right + spacing && r.y == top && r.h == height);
-                CHECK(r.w >= min && (strip ? r.h == memory : r.h >= min) && r.x <= w - r.w && r.y <= h - r.h);
-                right = r.x + r.w;
-            }
-            CHECK(right == w);
-            bottom = top + height;
+        if (mode == PAD_SMALL) {
+            int max = scaled(400, dpi);
+            CHECK(!pad_rect(mode, 0, max + 1, h, dpi, &r) && !pad_rect(mode, 0, w, h + 1, dpi, &r));
+            w += trial ? (int)(seed % (uint32_t)(max - w + 1)) : max - w;
+        } else {
+            w += (int)(seed >> 20);
+            h += (int)((seed >> 8) & 4095);
+            if (!trial) w = h = INT32_MAX;
         }
-        CHECK(i == pad_count(mode) && bottom == h);
+        int i = 0, top = scaled(tops[mode], dpi), min_h = INT32_MAX, max_h = 0;
+        for (int row = 0; row < rows[mode]; row++) {
+            bool strip = mode <= PAD_SCI && !row;
+            int n = strip ? 5 : cols[mode], spacing = strip ? 0 : gap;
+            int count = n - (mode == PAD_CONVERTER && row == 3);
+            CHECK(pad_columns(mode, row) == count);
+            int left = inset, height = 0, min_w = INT32_MAX, max_w = 0;
+            for (int col = 0; col < count; col++, i++) {
+                if (!pad_rect(mode, i, w, h, dpi, &r)) {
+                    CHECK(false);
+                    return;
+                }
+                if (!col) height = r.h;
+                CHECK(r.x == left && r.y == top && r.h == height);
+                CHECK(r.w >= scaled(50, dpi) && (strip ? r.h == scaled(34, dpi) : r.h >= scaled(32, dpi)));
+                CHECK(r.x <= w - r.w && r.y <= h - r.h);
+                if (r.w < min_w) min_w = r.w;
+                if (r.w > max_w) max_w = r.w;
+                left = r.x + r.w + spacing;
+            }
+            CHECK(max_w - min_w <= 1);
+            if (n == count)
+                CHECK(left - spacing == w - inset);
+            else
+                CHECK(w - inset - left >= min_w - 1 && w - inset - left <= max_w + 1);
+            if (!strip) {
+                if (height < min_h) min_h = height;
+                if (height > max_h) max_h = height;
+            }
+            top += height + gap;
+        }
+        CHECK(max_h - min_h <= 1 && i == pad_count(mode) && top - gap == h - inset);
     }
 }
 
@@ -2212,7 +2232,7 @@ static void test_keyboard(PadMode mode) {
             CHECK(false);
     }
     CHECK(pad_input(mode, false, 13, 0) == pad_lookup(mode, '='));
-    CHECK(pad_input(mode, false, 46, 0) == pad_lookup(mode, mode == PAD_SCI ? 27 : 127));
+    CHECK(pad_input(mode, false, 46, 0) == pad_lookup(mode, 127));
     CHECK(pad_input(mode, true, 13, 0) < 0 && pad_input(mode, true, UINT32_MAX, 0) < 0);
     CHECK(pad_input(mode, true, '7', PAD_ALT_MOD) < 0 && pad_input(mode, false, 13, PAD_CTRL_MOD) < 0);
     CHECK(pad_input(mode, false, 8, 0) == pad_lookup(mode, 8));
@@ -2268,40 +2288,50 @@ static void test_keyboard(PadMode mode) {
 }
 
 static void test_layout(void) {
-    static const char *labels[][41] = {
-        {"MC", "MR", "M+", "M−", "MS", "%", "CE", "C", "⌫", "1/x", "x²", "√x", "÷", "7", "8",
-         "9",  "×",  "4",  "5",  "6",  "−", "1",  "2", "3", "+",   "±",  "0",  ".", "="},
-        {"sin", "asin", "(",  ")",  "C",    "⌫",    "cos", "acos", "7", "8", "9",   "÷",   "tan", "atan",
-         "4",   "5",    "6",  "×",  "log",  "10^x", "1",   "2",    "3", "−", "ln",  "e^x", "0",   ".",
-         "=",   "+",    "√x", "∛x", "root", ",",    "abs", "ans",  "π", "e", "x^y", "n!",  "mod"},
-        {"A",   "B",   "C",  "D",     "E",   "F",   "AND", "OR", "XOR", "NOT", "NAND", "NOR", "LSH",
-         "LSR", "ASR", "CE", "Clear", "⌫",   "ROL", "ROR", "7",  "8",   "9",   "÷",    "RCL", "RCR",
-         "4",   "5",   "6",  "×",     "mod", "1",   "2",   "3",  "−",   "±",   "0",    "=",   "+"}};
     static const int std_index[] = {26, 21, 22, 23, 17, 18, 19, 13, 14, 15, 27, 25, 24, 20, 16,
                                     12, 5,  9,  10, 11, 28, 6,  7,  8,  0,  1,  4,  2,  3};
-    static const int prog_index[] = {36, 31, 32, 33, 26, 27, 28, 20, 21, 22, 0,  1,  2,
-                                     3,  4,  5,  9,  35, 37, 15, 16, 17, 38, 34, 29, 23,
-                                     30, 6,  7,  8,  10, 11, 12, 13, 14, 18, 19, 24, 25};
-    static const char *tokens[] = {"sin(", "asin(", "(", ")",     "",      "",      "cos(", "acos(", "7",
-                                   "8",    "9",     "/", "tan(",  "atan(", "4",     "5",    "6",     "*",
-                                   "log(", "(10)^(",  "1", "2",     "3",     "-",     "ln(",  "exp(",  "0",
-                                   ".",    "",      "+", "sqrt(", "cbrt(", "root(", ",",    "abs(",  "(ans)",
-                                   "(pi)",   "(e)",     "^", "!",     "%"};
-    static const int columns[][7] = {{5, 4, 4, 4, 4, 4, 4}, {6, 6, 6, 6, 6, 6, 5}, {6, 6, 6, 6, 6, 5, 4}};
-    static const int counts[] = {29, 41, 39};
-    CHECK(!pad_key((PadMode)-1, 0) && !pad_key((PadMode)3, 0));
-    for (int m = 0; m < 3; m++) {
+    static const int prog_index[] = {33, 26, 27, 28, 20, 21, 22, 14, 15, 16, 6,  7,  12,
+                                     13, 18, 19, 3,  32, 35, 4,  10, 5,  29, 23, 17, 11,
+                                     34, 0,  1,  2,  24, 25, 8,  9,  9,  30, 31, 30, 31};
+    static const char *tokens[] = {
+        "",       "",      "",  "",      "",  "sin(", "asin(", "/(100)", "",  "",     "",  "cos(",
+        "acos(",  "(1)/(", "²", "sqrt(", "/", "tan(", "atan(", "7",      "8", "9",    "*", "log(",
+        "(10)^(", "4",     "5", "6",     "-", "ln(",  "exp(",  "1",      "2", "3",    "+", "(pi)",
+        "(e)",    "-",     "0", ".",     "",  "(",    ")",     "^",      "!", "abs(", "%"};
+    static const int counts[] = {29, 47, 36, 15, 20}, sign[] = {25, 37, 32, 12, 16};
+    CHECK(!pad_key((PadMode)-1, 0) && !pad_key(PAD_MODES, 0));
+    for (int m = 0; m < PAD_MODES; m++) {
         PadMode mode = (PadMode)m;
-        CHECK(pad_count(mode) == counts[m] && pad_rows(mode) == 7);
-        for (int r = 0; r < 7; r++)
-            CHECK(pad_columns(mode, r) == columns[m][r]);
+        CHECK(pad_count(mode) == counts[m]);
+        if (pad_count(mode) != counts[m]) return;
+        CHECK(pad_input(mode, false, 0x78, 0) == sign[m]);
+        CHECK(pad_input(mode, false, 0x78, PAD_ALT_MOD) < 0);
         for (int i = 0; i < counts[m]; i++) {
             const PadKey *k = pad_key(mode, i);
-            CHECK(k != NULL);
-            if (k) CHECK_TEXT(k->label, labels[m][i]);
+            CHECK(k && k->shortcut && pad_lookup(mode, k->shortcut) == i);
         }
-        test_keyboard(mode);
+        if (mode <= PAD_SCI)
+            for (int i = 0; i < 5; i++)
+                CHECK(pad_input(mode, false, (uint32_t)"LRPQM"[i], PAD_CTRL_MOD) == i);
+        if (mode <= PAD_PROG) test_keyboard(mode);
         test_geometry(mode);
+    }
+    static const int converter[] = {7, 8, 9, CONV_ERASE, 4,           5, 6,         CONV_CE,
+                                    1, 2, 3, CONV_SWAP,  CONV_NEGATE, 0, CONV_POINT};
+    for (int i = 0; i < 15; i++)
+        CHECK(pad_key(PAD_CONVERTER, i)->action == converter[i]);
+    for (int i = 0; i < 20; i++)
+        CHECK(pad_key(PAD_SMALL, i) == pad_key(PAD_STD, i < 3 ? 6 + i : 9 + i));
+    for (int i = 0; i < 4; i++) {
+        Standard small;
+        CHECK(std_init(&small, NULL));
+        if (!i)
+            for (const char *c = "200+"; *c; c++)
+                CHECK(pad_small_input(&small, true, (uint32_t)*c, 0));
+        CHECK(pad_small_input(&small, true, '4', 0));
+        CHECK(pad_small_input(&small, true, (uint32_t)"%RQ@"[i], 0));
+        CHECK_TEXT(small.display, ((const char *[]){"8", "0.25", "16", "2"})[i]);
+        std_free(&small);
     }
     for (int i = 0; i <= STD_KEY_MMINUS; i++) {
         Standard a, b;
@@ -2322,34 +2352,68 @@ static void test_layout(void) {
         prog_set_base(&a, 16);
         prog_key(&a, PROG_KEY_3);
         b = a;
-        CHECK(pad_key(PAD_PROG, prog_index[i])->action == i);
-        CHECK(pad_programmer(&a, prog_index[i]));
+        if (i == PROG_KEY_SHR_ARITHMETIC || i == PROG_KEY_RCL || i == PROG_KEY_RCR)
+            CHECK(pad_programmer_alternate(&a, prog_index[i]));
+        else {
+            CHECK(pad_key(PAD_PROG, prog_index[i])->action == i);
+            CHECK(pad_programmer(&a, prog_index[i]));
+        }
         prog_key(&b, (ProgKey)i);
         CHECK_TEXT(a.display, b.display);
         CHECK(a.pending == b.pending && a.value == b.value && a.error == b.error);
     }
     Scientific sc;
     CHECK(sci_init(&sc, NULL));
-    for (int i = 0; i < 41; i++) {
+    for (int i = 5; i < 47; i++) {
         sci_clear(&sc);
         sci_insert(&sc, "12");
         CHECK(pad_scientific(&sc, i));
-        if (i == 28) {
+        if (i == 40) {
             CHECK(sc.finished);
             CHECK_TEXT(sc.display, "12");
-        } else if (i == 4)
+        } else if (i == 8 || i == 9)
             CHECK_TEXT(sc.text, "");
-        else if (i == 5)
+        else if (i == 10)
             CHECK_TEXT(sc.text, "1");
         else {
             CHECK(sc.length == 2 + txt_len(tokens[i]));
             CHECK_TEXT(sc.text + 2, tokens[i]);
         }
     }
-    static const int scripts[][6] = {{21,37,29,22,28,-1}, {21,19,22,3,28,-1}};
+    static const struct {
+        const char *before;
+        int key;
+        const char *after, *result;
+    } actions[] = {{"50", 7, "", "0.5"},  {"17", 46, "5", "2"},    {"", 13, "4", "0.25"},
+                   {"12", 14, "", "144"}, {"", 37, "3", "-3"},     {"3+42.7", 8, "5", "8"},
+                   {"3+4", 9, "5", "5"},  {"3+42", 10, "", "7"},   {"3+sin(", 10, "4", "7"},
+                   {"", 45, "-3", "3"},   {"3", 44, "", "6"},      {"2", 43, "3", "8"},
+                   {"", 41, "2+3", "5"},  {"(2+3", 42, "*4", "20"}};
+    for (size_t i = 0; i < sizeof actions / sizeof *actions; i++) {
+        sci_clear(&sc);
+        sci_insert(&sc, actions[i].before);
+        CHECK(pad_scientific(&sc, actions[i].key));
+        sci_insert(&sc, actions[i].after);
+        CHECK(pad_scientific(&sc, 40));
+        CHECK_TEXT(sc.display, actions[i].result);
+    }
+    static const char *typed[] = {"sin(30)", "root(3, 8)", "cbrt(8)", "ans"};
+    for (int i = 0; i < 4; i++) {
+        sci_clear(&sc);
+        CHECK(!pad_scientific_text(&sc, 's', PAD_CTRL_MOD));
+        for (const char *c = typed[i]; *c; c++)
+            CHECK(pad_scientific_text(&sc, (uint32_t)*c, 0));
+        CHECK_TEXT(sc.text, typed[i]);
+        CHECK(pad_scientific_text(&sc, '=', 0));
+        CHECK_TEXT(sc.display, i == 0 ? "0.5" : i == 1 ? "1.1472026904398770894730586135366" : "2");
+    }
+    CHECK(pad_scientific(&sc, 14) && pad_scientific(&sc, 40));
+    CHECK_TEXT(sc.display, "4");
+    static const int scripts[][6] = {{32, 36, 34, 33, 40, -1}, {32, 24, 33, 42, 40, -1}};
     for (int j = 0; j < 2; j++) {
         sci_clear(&sc);
-        for (int i = 0; scripts[j][i] >= 0; i++) CHECK(pad_scientific(&sc, scripts[j][i]));
+        for (int i = 0; scripts[j][i] >= 0; i++)
+            CHECK(pad_scientific(&sc, scripts[j][i]));
         CHECK_TEXT(sc.display, j ? "2000" : "8.4365636569180904707205749427053");
     }
     Standard st;
@@ -2365,23 +2429,23 @@ static void test_layout(void) {
     sci_clear(&sc);
     sci_insert(&sc, "2+3");
     calc_fail_allocation(1, true);
-    CHECK(!pad_scientific(&sc, 28));
+    CHECK(!pad_scientific(&sc, 40));
     calc_fail_allocation(0, false);
     CHECK_TEXT(sc.text, "2+3");
-    CHECK(pad_scientific(&sc, 28));
+    CHECK(pad_scientific(&sc, 40));
     CHECK_TEXT(sc.display, "5");
     sci_clear(&sc);
     for (int i = 0; i < SCI_MAX_EXPRESSION - 3; i++)
         sci_insert(&sc, "1");
-    CHECK(!pad_scientific(&sc, 0) && sc.length == SCI_MAX_EXPRESSION - 3 && !sc.text[sc.length]);
-    CHECK(pad_scientific(&sc, 5) && pad_scientific(&sc, 0) && sc.length == SCI_MAX_EXPRESSION);
+    CHECK(!pad_scientific(&sc, 5) && sc.length == SCI_MAX_EXPRESSION - 3 && !sc.text[sc.length]);
+    CHECK(pad_scientific(&sc, 10) && pad_scientific(&sc, 5) && sc.length == SCI_MAX_EXPRESSION);
     sci_free(&sc);
     CHECK(pad_lookup(PAD_STD, 127) == 6 && pad_lookup(PAD_STD, 27) == 7 && pad_lookup(PAD_STD, 8) == 8);
-    CHECK(pad_lookup(PAD_PROG, 127) == 15 && pad_lookup(PAD_PROG, 27) == 16 && pad_lookup(PAD_PROG, 8) == 17);
-    CHECK(pad_lookup(PAD_SCI, 27) == 4 && pad_lookup(PAD_SCI, 8) == 5);
-    static const int symbols[] = {6, 7, 8, 9, 12, 13};
-    for (int i = 0; i < 6; i++)
-        CHECK(pad_input(PAD_PROG, true, (uint32_t)"&|^~<>"[i], PAD_SHIFT_MOD) == symbols[i]);
+    CHECK(pad_lookup(PAD_PROG, 127) == 4 && pad_lookup(PAD_PROG, 27) == 10 && pad_lookup(PAD_PROG, 8) == 5);
+    CHECK(pad_lookup(PAD_SCI, 27) == 9 && pad_lookup(PAD_SCI, 8) == 10);
+    static const int symbols[] = {0, 1, 2, 3, 8, 9, 34};
+    for (int i = 0; i < 7; i++)
+        CHECK(pad_input(PAD_PROG, true, (uint32_t)"&|^~<>%"[i], PAD_SHIFT_MOD) == symbols[i]);
     Prog p;
     for (int base = 2; base <= 16; base = base == 2 ? 8 : base == 8 ? 10 : base == 10 ? 16 : 17) {
         prog_init(&p, NULL);
@@ -2401,7 +2465,7 @@ static void test_layout(void) {
         prog_set_bits(&p, 8);
         prog_set_base(&p, 16);
         for (const char *c = arithmetic ? "80S1=" : "80>1="; *c; c++)
-            CHECK(pad_programmer(&p, pad_lookup(PAD_PROG, *c)));
+            CHECK(*c == 'S' ? pad_programmer_alternate(&p, 9) : pad_programmer(&p, pad_lookup(PAD_PROG, *c)));
         CHECK(p.value == (arithmetic ? 192u : 64u));
     }
 }

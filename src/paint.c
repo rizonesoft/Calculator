@@ -191,7 +191,7 @@ void calculator_paint(im_window *window, im_canvas *canvas) {
         label(&p, (PadRect){px(&p, 100), 0, px(&p, 24), px(&p, 36)}, "M", &a->bold, 12, c.accent, false, false);
     label(&p, (PadRect){px(&p, 9), px(&p, 77), a->width - 2 * px(&p, 9), px(&p, 27)},
           a->notice ? a->notice : a->expression, &a->regular, 16, c.dim, true, false);
-    im_fill_argb(&p.surface, bounds((PadRect){px(&p, 9), px(&p, 157), a->width - 2 * px(&p, 9), px(&p, 1)}),
+    im_fill_argb(&p.surface, bounds((PadRect){px(&p, 9), px(&p, 156), a->width - 2 * px(&p, 9), px(&p, 1)}),
                  corners(0), c.rule);
     for (int i = 0; i <= HISTORY; i++)
         control(&p, i);
