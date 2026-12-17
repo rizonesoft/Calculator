@@ -2137,7 +2137,8 @@ static const struct {
 static int scaled(int dip, int dpi) { return (dip * dpi + 48) / 96; }
 
 static bool close_edge(int64_t actual, int64_t expected) {
-    return actual >= expected - 30 && actual <= expected + 30;
+    expected *= PAD_UNIT / 60;
+    return actual >= expected - PAD_UNIT / 2 && actual <= expected + PAD_UNIT / 2;
 }
 
 static void test_geometry(PadMode mode) {
@@ -2167,12 +2168,24 @@ static void test_geometry(PadMode mode) {
     }
     for (int trial = 0; trial < 1000; trial++) {
         seed = seed * 1664525u + 1013904223u;
-        int dpi = 96 + trial % 193, gap = scaled(mode == PAD_SMALL ? 3 : 4, dpi), inset = scaled(9, dpi);
+        int dpi = 96 + trial % 193, gap = mode == PAD_SMALL ? 3 : 4, inset = scaled(9, dpi);
+        int right = scaled(widths[mode] - 9, dpi), bottom = scaled(heights[mode] - 9, dpi);
         int w = scaled(widths[mode], dpi), h = scaled(heights[mode], dpi);
         r = (PadRect){1, 2, 3, 4};
         CHECK(!pad_rect(mode, 0, w - 1, h, dpi, &r) && !pad_rect(mode, 0, w, h - 1, dpi, &r));
         CHECK(r.x == 1 && r.y == 2 && r.w == 3 && r.h == 4);
         CHECK(pad_rect(mode, 0, w, h, dpi, &r));
+        if (trial < 193) {
+            for (int i = 0; i < pad_count(mode); i++) {
+                int j = i - (mode <= PAD_SCI ? 5 : 0);
+                int key_h = j < 0 ? 34 : mode == PAD_SMALL ? 36 : 43;
+                int y = tops[mode];
+                if (j >= 0)
+                    y += (mode <= PAD_SCI ? 38 : 0) + j / cols[mode] * (key_h + (mode == PAD_SMALL ? 3 : 4));
+                CHECK(pad_rect(mode, i, w, h, dpi, &r));
+                CHECK(r.y == scaled(y, dpi) && r.y + r.h == scaled(y + key_h, dpi));
+            }
+        }
         if (mode == PAD_SMALL) {
             int max = scaled(400, dpi);
             CHECK(!pad_rect(mode, 0, max + 1, h, dpi, &r) && !pad_rect(mode, 0, w, h + 1, dpi, &r));
@@ -2182,38 +2195,49 @@ static void test_geometry(PadMode mode) {
             h += (int)((seed >> 8) & 4095);
             if (!trial) w = h = INT32_MAX;
         }
+        right += w - scaled(widths[mode], dpi);
+        bottom += h - scaled(heights[mode], dpi);
         int i = 0, top = scaled(tops[mode], dpi), min_h = INT32_MAX, max_h = 0;
         for (int row = 0; row < rows[mode]; row++) {
             bool strip = mode <= PAD_SCI && !row;
             int n = strip ? 5 : cols[mode], spacing = strip ? 0 : gap;
             int count = n - (mode == PAD_CONVERTER && row == 3);
             CHECK(pad_columns(mode, row) == count);
-            int left = inset, height = 0, min_w = INT32_MAX, max_w = 0;
+            int left = inset, row_y = 0, height = 0, min_w = INT32_MAX, max_w = 0;
             for (int col = 0; col < count; col++, i++) {
                 if (!pad_rect(mode, i, w, h, dpi, &r)) {
                     CHECK(false);
                     return;
                 }
-                if (!col) height = r.h;
-                CHECK(r.x == left && r.y == top && r.h == height);
-                CHECK(r.w >= scaled(50, dpi) && (strip ? r.h == scaled(34, dpi) : r.h >= scaled(32, dpi)));
+                if (!col) {
+                    height = r.h;
+                    row_y = r.y;
+                }
+                int xgap = col ? spacing * dpi : 0, ygap = row ? gap * dpi : 0;
+                CHECK(r.x - left >= xgap / 96 && r.x - left <= (xgap + 95) / 96);
+                CHECK(r.y - top >= ygap / 96 && r.y - top <= (ygap + 95) / 96);
+                CHECK(r.y == row_y && height == r.h);
+                int least = strip ? 34 : mode == PAD_SMALL ? 36 : 43;
+                CHECK(r.w >= scaled(50, dpi) && r.h >= least * dpi / 96);
+                if (strip) CHECK(r.y + r.h == scaled(190, dpi));
                 CHECK(r.x <= w - r.w && r.y <= h - r.h);
                 if (r.w < min_w) min_w = r.w;
                 if (r.w > max_w) max_w = r.w;
-                left = r.x + r.w + spacing;
+                left = r.x + r.w;
             }
             CHECK(max_w - min_w <= 1);
             if (n == count)
-                CHECK(left - spacing == w - inset);
+                CHECK(left == right);
             else
-                CHECK(w - inset - left >= min_w - 1 && w - inset - left <= max_w + 1);
+                CHECK(right - left >= min_w - 1 + gap * dpi / 96 &&
+                      right - left <= max_w + 1 + (gap * dpi + 95) / 96);
             if (!strip) {
                 if (height < min_h) min_h = height;
                 if (height > max_h) max_h = height;
             }
-            top += height + gap;
+            top = row_y + height;
         }
-        CHECK(max_h - min_h <= 1 && i == pad_count(mode) && top - gap == h - inset);
+        CHECK(max_h - min_h <= 1 && i == pad_count(mode) && top == bottom);
     }
 }
 
@@ -2294,10 +2318,10 @@ static void test_layout(void) {
                                      13, 18, 19, 3,  32, 35, 4,  10, 5,  29, 23, 17, 11,
                                      34, 0,  1,  2,  24, 25, 8,  9,  9,  30, 31, 30, 31};
     static const char *tokens[] = {
-        "",       "",      "",  "",      "",  "sin(", "asin(", "/(100)", "",  "",     "",  "cos(",
-        "acos(",  "(1)/(", "²", "sqrt(", "/", "tan(", "atan(", "7",      "8", "9",    "*", "log(",
-        "(10)^(", "4",     "5", "6",     "-", "ln(",  "exp(",  "1",      "2", "3",    "+", "(pi)",
-        "(e)",    "-",     "0", ".",     "",  "(",    ")",     "^",      "!", "abs(", "%"};
+        "",      "",      "",  "",      "",  "sin(", "asin(", "/(100)", "",  "",     "",  "cos(",
+        "acos(", "(1)/(", "²", "sqrt(", "/", "tan(", "atan(", "7",      "8", "9",    "*", "log(",
+        "(10)^", "4",     "5", "6",     "-", "ln(",  "(e)^",  "1",      "2", "3",    "+", "(pi)",
+        "(e)",   "-",     "0", ".",     "",  "(",    ")",     "^",      "!", "abs(", "%"};
     static const int counts[] = {29, 47, 36, 15, 20}, sign[] = {25, 37, 32, 12, 16};
     CHECK(!pad_key((PadMode)-1, 0) && !pad_key(PAD_MODES, 0));
     for (int m = 0; m < PAD_MODES; m++) {
@@ -2316,6 +2340,22 @@ static void test_layout(void) {
         if (mode <= PAD_PROG) test_keyboard(mode);
         test_geometry(mode);
     }
+    for (int i = 0; i < 2; i++) {
+        PadMode m = i ? PAD_SMALL : PAD_CONVERTER;
+        const char *keys = i ? " /789*456-123+ 0.=" : "789 456 123  0.";
+        int start = i ? 2 : 0;
+        for (int j = 0; keys[j]; j++)
+            if (keys[j] != ' ') CHECK(pad_input(m, true, (uint32_t)keys[j], 0) == start + j);
+        for (int digit = 0; digit <= 9; digit++)
+            CHECK(pad_lookup(m, KP_0 + digit) == pad_input(m, true, (uint32_t)('0' + digit), 0));
+        CHECK(pad_input(m, false, 8, 0) == (i ? 2 : 3));
+        CHECK(pad_input(m, false, 46, 0) == (i ? 0 : 7));
+        CHECK(pad_input(m, true, '7', PAD_CTRL_MOD) < 0);
+        CHECK(pad_input(m, true, ',', 0) == (i ? 18 : 14));
+    }
+    CHECK(pad_input(PAD_CONVERTER, false, 'S', PAD_CTRL_MOD) == 11);
+    CHECK(pad_input(PAD_SMALL, false, 27, 0) == 1 && pad_input(PAD_SMALL, false, 13, 0) == 19);
+    CHECK(pad_input(PAD_STD, true, ',', 0) == 27);
     static const int converter[] = {7, 8, 9, CONV_ERASE, 4,           5, 6,         CONV_CE,
                                     1, 2, 3, CONV_SWAP,  CONV_NEGATE, 0, CONV_POINT};
     for (int i = 0; i < 15; i++)
@@ -2384,11 +2424,11 @@ static void test_layout(void) {
         const char *before;
         int key;
         const char *after, *result;
-    } actions[] = {{"50", 7, "", "0.5"},  {"17", 46, "5", "2"},    {"", 13, "4", "0.25"},
-                   {"12", 14, "", "144"}, {"", 37, "3", "-3"},     {"3+42.7", 8, "5", "8"},
-                   {"3+4", 9, "5", "5"},  {"3+42", 10, "", "7"},   {"3+sin(", 10, "4", "7"},
-                   {"", 45, "-3", "3"},   {"3", 44, "", "6"},      {"2", 43, "3", "8"},
-                   {"", 41, "2+3", "5"},  {"(2+3", 42, "*4", "20"}};
+    } actions[] = {
+        {"", 24, "2+3", "103"}, {"", 30, "0+3", "4"},  {"50", 7, "", "0.5"},     {"17", 46, "5", "2"},
+        {"", 13, "4", "0.25"},  {"12", 14, "", "144"}, {"", 37, "3", "-3"},      {"3+42.7", 8, "5", "8"},
+        {"3+4", 9, "5", "5"},   {"3+42", 10, "", "7"}, {"3+sin(", 10, "4", "7"}, {"", 45, "-3", "3"},
+        {"3", 44, "", "6"},     {"2", 43, "3", "8"},   {"", 41, "2+3", "5"},     {"(2+3", 42, "*4", "20"}};
     for (size_t i = 0; i < sizeof actions / sizeof *actions; i++) {
         sci_clear(&sc);
         sci_insert(&sc, actions[i].before);
@@ -2409,7 +2449,7 @@ static void test_layout(void) {
     }
     CHECK(pad_scientific(&sc, 14) && pad_scientific(&sc, 40));
     CHECK_TEXT(sc.display, "4");
-    static const int scripts[][6] = {{32, 36, 34, 33, 40, -1}, {32, 24, 33, 42, 40, -1}};
+    static const int scripts[][6] = {{32, 36, 34, 33, 40, -1}, {32, 24, 33, 40, -1}};
     for (int j = 0; j < 2; j++) {
         sci_clear(&sc);
         for (int i = 0; scripts[j][i] >= 0; i++)

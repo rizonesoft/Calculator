@@ -2,6 +2,7 @@
 #include "text.h"
 
 int pad_lookup(PadMode mode, int code) {
+    if (code == ',' && mode != PAD_SCI) code = '.';
     if (code >= KP_0 && code <= KP_ENTER)
         code = "0123456789.+-*/="[code - KP_0];
     else if (code == 13)

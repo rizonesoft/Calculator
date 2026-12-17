@@ -58,13 +58,13 @@ static const PadKey scientific[] = {M("MC", 'L'),
                                     D(9),
                                     T("×", '*', "*"),
                                     T("log", CTRL('G'), "log("),
-                                    T("10ˣ", CTRL('X'), "(10)^("),
+                                    T("10ˣ", CTRL('X'), "(10)^"),
                                     D(4),
                                     D(5),
                                     D(6),
                                     T("−", '-', "-"),
                                     T("ln", CTRL('N'), "ln("),
-                                    T("eˣ", CTRL('E'), "exp("),
+                                    T("eˣ", CTRL('E'), "(e)^"),
                                     D(1),
                                     D(2),
                                     D(3),
@@ -138,31 +138,35 @@ bool pad_box(PadMode mode, int index, int width, int height, int dpi, PadBox *ou
     const Grid *g = &grids[mode];
     if (width < scale(g->width, dpi) || height < scale(g->height, dpi)) return false;
     if (mode == PAD_SMALL && (width > scale(400, dpi) || height != scale(g->height, dpi))) return false;
-    int64_t inset = scale(9, dpi), top = scale(g->top, dpi);
-    int64_t gap = scale(mode == PAD_SMALL ? 3 : 4, dpi);
-    int cols = g->columns, rows = pad_rows(mode) - g->memory;
+    /* Each extra physical pixel grows the whole grid by exactly one pixel.
+     * Do not distribute rounding of the minimum client across its children. */
+    int64_t unit = (int64_t)dpi * (PAD_UNIT / 96);
+    int64_t span = (g->width - 18) * unit + (width - scale(g->width,dpi)) * PAD_UNIT;
+    int64_t top = g->top * unit, gap = (mode == PAD_SMALL ? 3 : 4) * unit;
     if (g->memory && index < 5) {
-        int64_t cell = (width - 2 * inset) * 12;
-        if (cell < 60 || !scale(34, dpi)) return false;
-        *out = (PadBox){inset * 60 + cell * index, top * 60, cell, scale(34, dpi) * 60};
+        int64_t cell = span / 5;
+        if (cell < PAD_UNIT || 34 * unit < PAD_UNIT) return false;
+        *out = (PadBox){9 * unit + cell * index, top, cell, 34 * unit};
         return true;
     }
     if (g->memory) {
-        top += scale(34, dpi) + gap;
+        top += 34 * unit + gap;
         index -= 5;
     }
-    int64_t dx = (width - 2 * inset + gap) * 60 / cols;
-    int64_t dy = (height - top - inset + gap) * 60 / rows;
-    if (dx < 60 * (gap + 1) || dy < 60 * (gap + 1)) return false;
-    *out =
-        (PadBox){inset * 60 + index % cols * dx, top * 60 + index / cols * dy, dx - gap * 60, dy - gap * 60};
+    int64_t available = (g->height - 9) * unit - top + (height - scale(g->height,dpi)) * PAD_UNIT;
+    int64_t dx = (span + gap) / g->columns;
+    int64_t dy = (available + gap) / (pad_rows(mode) - g->memory);
+    if (dx < gap + PAD_UNIT || dy < gap + PAD_UNIT) return false;
+    *out = (PadBox){9 * unit + index % g->columns * dx, top + index / g->columns * dy, dx - gap, dy - gap};
     return true;
 }
+
+static int pixel(int64_t edge) { return (int)((edge + PAD_UNIT / 2) / PAD_UNIT); }
 
 bool pad_rect(PadMode mode, int index, int width, int height, int dpi, PadRect *out) {
     PadBox b;
     if (!out || !pad_box(mode, index, width, height, dpi, &b)) return false;
-    int x = (int)((b.x + 30) / 60), y = (int)((b.y + 30) / 60);
-    *out = (PadRect){x, y, (int)((b.x + b.w + 30) / 60) - x, (int)((b.y + b.h + 30) / 60) - y};
+    int x = pixel(b.x), y = pixel(b.y);
+    *out = (PadRect){x, y, pixel(b.x + b.w) - x, pixel(b.y + b.h) - y};
     return true;
 }

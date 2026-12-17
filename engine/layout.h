@@ -46,8 +46,9 @@ typedef struct {
     int x, y, w, h;
 } PadRect;
 
-/* Both APIs take the entire client in physical pixels. Retain sixtieths of a pixel
- * for layout readback (divisible by four, five and six), round shared edges for hit tests. */
+/* Full client in physical pixels. 420 divides evenly among all grid dimensions.
+ * Keep scaled edges exact until pad_rect rounds them for painting and input. */
+enum { PAD_UNIT = 96 * 420 };
 typedef struct {
     int64_t x, y, w, h;
 } PadBox;

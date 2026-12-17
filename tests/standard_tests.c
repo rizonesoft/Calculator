@@ -87,7 +87,7 @@ static void test_paint(im_window *w) {
         TEST(colored(&canvas, width - 36 * dpi / 96, 45 * dpi / 96, side, base) > 10);
         PadRect r;
         TEST(calculator_bounds(a, 5, &r) && r.x == (9 * dpi + 48) / 96);
-        TEST(r.y == (156 * dpi + 48) / 96 + (34 * dpi + 48) / 96 + (4 * dpi + 48) / 96);
+        TEST(r.y == (194 * dpi + 48) / 96);
         im_free(canvas.pixels);
     }
 }
