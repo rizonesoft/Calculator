@@ -36,7 +36,7 @@ title: "TODO-02 -- Calculator on Windows 11"
 | 1 | §1 | Keypads of the approved design | T01 §1 | [x] |
 | 2 | §2 | Several values in memory | T01 §1 | [x] |
 | 3 | §3 | History of a thousand | T01 §1 | [x] |
-| 4 | §4 | Dates | -- | [ ] |
+| 4 | §4 | Dates | -- | [x] |
 | 5 | §5 | Converter results | T01 §2 | [ ] |
 | 6 | §6 | Everything that is kept | §2, §3, §5 | [ ] |
 | 7 | §7 | Native frames and layouts against the design | -- | [x] |
@@ -179,9 +179,12 @@ The engine has no dates. It gets the two calculations of the design.
 - [x] Give the difference in years, months, weeks and days. Done when: adding it to the first date gives the second for 100,000 pairs, and 31 January to 1 March 2025 is 1 month and 1 day. Cheaper substitute: days divided by 30.
 - [x] Add and subtract years, months and days. Done when: 31 January and a month is the last of February, and 29 February 2024 and a year and a month is 28 March 2025. Cheaper substitute: an overflow into March.
 - [x] Refuse a date out of range. Done when: the table of limits passes and the last right value stays. Cheaper substitute: wrapping.
-- [ ] Commit: `engine: dates`
+- [x] Commit: `engine: dates`
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-17 | §4 | f4f18fc2fcc884ba63c0526412d1790dd7d52ab3
+> **Review:** `docs/reviews/d01-t02-s4.json`
 
 ## 5. Converter results
 
