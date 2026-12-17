@@ -337,6 +337,10 @@ One typeface and one table of colours. Lato and Liberation Sans, which `src/face
 
 ## 9. Window, first row and pages
 
+> **Started:** 2026-12-17T22:54Z
+
+**Corrected 2026-12-18:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-17T22:54Z; its review chain is kept as `docs/reviews/01-calculator/D01-T02-s9-chain1.md`.
+
 The window that `src/standard.c` opens draws its own header. It gets the frame all pages share.
 
 **Phase:** 2
@@ -346,7 +350,15 @@ The window that `src/standard.c` opens draws its own header. It gets the frame a
 **Job:** know the mode and change it.
 **Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
 **Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
-**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files. Capture arguments may be malformed, repeated or quoted. Output paths may be inaccessible or occupied, writes short or storage full. Allocation, numeric transfer and native resizing can fail mid-switch.
+
+**Corrected 2026-12-18:** Build the shell, sizes, live first row and page routing here. Navigation content belongs to §14, History and memory to §15, Scientific controls to §16, Programmer to §17, Converter to §18, Date to §19, Settings to §20 and the small always-on-top mode to §21. Test button dispatch to those boundaries, including menu, Alt+H, angle and keep-on-top. Use SDK controls, Tab and arrow traversal, Enter and Space, pointer cancellation and visible keyboard focus. Remove the old theme button from painting, hit testing, activation and traversal. Prove its former location does nothing and system appearance still updates.
+
+**Corrected 2026-12-18:** Route Alt+1 through Alt+4 in navigation order. Use the exact typed or current Standard operand and Scientific answer, never formatted text. Preserve pending Standard operations and unfinished Scientific input on return. Do not transfer errors or incomplete expressions. Failed numeric transfers or native resize must leave the original page and state intact. Test both directions by continuing calculation, including thirds and pending input. Keep unrelated pages independent. Cancel outgoing presses, repeats, capture, focus and held keys before switching. Deliver delayed releases to neither action. Check touch, pen, keyboard, focus loss, positive visible input and repaint, and 1,000 switches with allocation and window counts back at baseline after teardown.
+
+**Corrected 2026-12-18:** Verify actual live client and minimum sizes in both directions, including the two Date heights. Use the SDK resize capability requested in 1797548056709367-630357. The small window has no first row. Register a capture-only Calculator target and Windows tests in CMake and the proof suite. Ordinary launches have no fixtures. Reject capture options in release and malformed, unknown, duplicate or incomplete options in capture. Use SDK argument parsing, a fresh output directory, exclusive writes, a valid PNG and layout.json only as a complete pair. Refuse locked or failed outputs. Check quoted paths and reproducible bytes at 96 DPI with greyscale text and fixed time, no motion or transparency, independently of normal interactive scaling at 100 and 150 percent.
+
+**Corrected 2026-12-18:** Verify the complete ordered list of live first-row elements for each page in both themes against design/layout.json, including heading, symbols, absence of extras and converter category changes. Compare visible row components with the existing design thresholds below the title, including repeated symbol boxes by position within their owning buttons. Plant missing controls, wrong dimensions, theme and live layout faults. Whole-page comparisons follow in the sections that own the page bodies.
 
 **Build order:**
 
