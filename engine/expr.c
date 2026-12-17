@@ -387,7 +387,7 @@ int sci_equals(Scientific *s) {
         num_free(&r);
         return err;
     }
-    err = history_add(s->history, HISTORY_SCIENTIFIC, s->text, shown, &r);
+    err = history_add_scientific(s->history, s->text, shown, &r, &s->ans, s->angle);
     if (err) {
         num_free(&r);
         return err;
@@ -441,6 +441,22 @@ static int insert_saved(Scientific *s, const Num *v) {
     calc_free(n);
     calc_free(d);
     return err;
+}
+
+int sci_recall_expression(Scientific *s, const HistoryEntry *entry) {
+    if (!s || !entry || entry->mode != HISTORY_SCIENTIFIC) return CALC_INVALID;
+    Num ans = num_copy(&entry->previous);
+    int err = num_err(&ans);
+    if (err) {
+        num_free(&ans);
+        return err;
+    }
+    sci_clear(s);
+    num_free(&s->ans);
+    s->ans = ans;
+    s->angle = entry->angle;
+    sci_insert(s, entry->expression);
+    return CALC_OK;
 }
 
 int sci_recall(Scientific *s, const Num *saved) {

@@ -514,6 +514,46 @@ static void test_recording(History *h) {
     CHECK(!sci_equals(&sc) && num_is_integer(&sc.ans));
     CHECK_TEXT(sc.display, "1");
 
+    sci_clear(&sc);
+    sci_insert(&sc, "2+3");
+    CHECK(!sci_equals(&sc));
+    sci_insert(&sc, "*4");
+    CHECK(!sci_equals(&sc));
+    const HistoryEntry *saved_ans = history_get(h, 0);
+    sci_insert(&sc, "sin(30)");
+    CHECK(!sci_equals(&sc));
+    const HistoryEntry *degrees = history_get(h, 0);
+    sci_set_angle(&sc, ANGLE_RAD);
+    sci_insert(&sc, "7");
+    CHECK(!sci_equals(&sc));
+    calc_fail_allocation(1, true);
+    CHECK(sci_recall_expression(&sc, saved_ans) == CALC_MEMORY);
+    calc_fail_allocation(0, false);
+    CHECK(sc.angle == ANGLE_RAD);
+    CHECK_TEXT(sc.display, "7");
+    CHECK(!sci_recall_expression(&sc, saved_ans) && !sci_equals(&sc));
+    CHECK_TEXT(sc.display, "20");
+    sci_set_angle(&sc, ANGLE_RAD);
+    CHECK(!sci_recall_expression(&sc, degrees) && sc.angle == ANGLE_DEG);
+    sc.text[4] = '9';
+    CHECK(!sci_equals(&sc));
+    CHECK_TEXT(sc.display, "1");
+    CHECK_TEXT(degrees->expression, "sin(30)");
+    press(&s, "C2+1");
+    for (int i = 0; i < 20; i++)
+        press(&s, "x");
+    press(&s, "=");
+    CHECK_TEXT(s.display, "3");
+    CHECK(txt_len(history_get(h, 0)->expression) == 105);
+    press(&s, "C1");
+    for (int i = 0; i < 184; i++)
+        CHECK(std_key(&s, STD_KEY_SQUARE) == CALC_OK);
+    saved = s;
+    CHECK(std_key(&s, STD_KEY_SQUARE) == CALC_OVERFLOW && !memcmp(&s, &saved, sizeof s));
+    prog_press(&p, "c1/0");
+    CHECK(prog_key(&p, PROG_KEY_ADD) == CALC_DIV_ZERO);
+    prog_press(&p, "c1/0");
+    CHECK(prog_key(&p, PROG_KEY_EQUALS) == CALC_DIV_ZERO);
     CHECK(history_count(h) == 1000);
     history_set_enabled(h, false);
     CHECK(!history_count(h) && !history_get(h, 0));
@@ -536,6 +576,32 @@ static void test_recording(History *h) {
     std_free(&s);
 }
 
+static int model_record(History *h, uint32_t n) {
+    char name[24];
+    txt_from_u64(name, sizeof name, n);
+    if (n % 3 == 2) return history_add_word(h, name, name, (HistoryWord){n, 10, 32, true});
+    Num x = num_from_i64(n);
+    int err = n % 3 ? history_add_scientific(h, name, name, &x, &x, ANGLE_RAD)
+                    : history_add(h, HISTORY_STANDARD, name, name, &x);
+    num_free(&x);
+    return err;
+}
+
+static bool model_matches(const HistoryEntry *entry, uint32_t n) {
+    char name[24];
+    txt_from_u64(name, sizeof name, n);
+    if (!entry || entry->mode != (HistoryMode)(n % 3) || !txt_eq(entry->expression, name) ||
+        !txt_eq(entry->result, name))
+        return false;
+    if (n % 3 == 2)
+        return entry->word.value == n && entry->word.base == 10 && entry->word.bits == 32 &&
+               entry->word.is_signed;
+    int64_t v;
+    if (n % 3 == 1 && (entry->angle != ANGLE_RAD || !num_to_i64(&entry->previous, &v) || v != n))
+        return false;
+    return num_to_i64(&entry->exact, &v) && v == n;
+}
+
 static void test_history(void) {
     CHECK(HISTORY_CAPACITY == 1000);
     History h;
@@ -544,11 +610,8 @@ static void test_history(void) {
     uint32_t model[1000], seed = 47;
     char name[24];
     for (uint32_t i = 1; i <= 3 * HISTORY_CAPACITY + 11; i++) {
-        txt_from_u64(name, sizeof name, i);
-        Num x = num_from_i64(i);
         History previous = h;
-        CHECK(!history_add(&h, HISTORY_STANDARD, name, name, &x));
-        num_free(&x);
+        CHECK(!model_record(&h, i));
         uint32_t changed = 0;
         for (int j = 0; j < HISTORY_CAPACITY; j++)
             if (previous.items[j] != h.items[j]) changed++;
@@ -571,8 +634,7 @@ static void test_history(void) {
             model[j] = model[j + 1];
         for (uint32_t j = 0; j < 999; j++) {
             const HistoryEntry *entry = history_get(&h, j);
-            int64_t actual;
-            if (!entry || !num_to_i64(&entry->exact, &actual) || actual != model[j]) {
+            if (!model_matches(entry, model[j])) {
                 CHECK(false);
                 break;
             }
@@ -581,10 +643,7 @@ static void test_history(void) {
         for (int j = 999; j > 0; j--)
             model[j] = model[j - 1];
         model[0] = 4000 + step;
-        Num x = num_from_i64(model[0]);
-        txt_from_u64(name, sizeof name, model[0]);
-        CHECK(!history_add(&h, HISTORY_STANDARD, name, name, &x));
-        num_free(&x);
+        CHECK(!model_record(&h, model[0]));
     }
     History previous = h;
     Num v = num_from_i64(7);

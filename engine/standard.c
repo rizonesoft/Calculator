@@ -196,6 +196,10 @@ static void key_unary(Tx *t, StdKey key) {
         return;
     }
     if (!settle(t, F_CUR, result)) return;
+    if (txt_len(before) + txt_len(inner) + 1 >= sizeof w->operand_text) {
+        t->err = CALC_OVERFLOW;
+        return;
+    }
     txt_set(w->operand_text, sizeof w->operand_text, before);
     txt_cat(w->operand_text, sizeof w->operand_text, inner);
     txt_cat(w->operand_text, sizeof w->operand_text, ")");

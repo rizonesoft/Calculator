@@ -28,8 +28,8 @@ typedef struct {
     StdOp pending, last_op;
     bool after_op;          /* the last key was an operator */
     int error;              /* CALC_OK or the error shown */
-    char operand_text[96];  /* operand written as sqr(...), 1/(...) after a unary key */
-    char expression[200];
+    char operand_text[HISTORY_EXPR_MAX - NUM_TEXT_MAX - 5];  /* operand written as sqr(...), 1/(...) after a unary key */
+    char expression[HISTORY_EXPR_MAX + 2];
     char display[NUM_TEXT_MAX];
     History *history;       /* may be NULL */
 } Standard;

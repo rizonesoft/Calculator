@@ -1,6 +1,6 @@
 /* One owner per ring. Initialize once and clear before destruction. */
 #pragma once
-#include "num.h"
+#include "func.h"
 
 #define HISTORY_CAPACITY 1000
 #define HISTORY_EXPR_MAX 1025
@@ -19,6 +19,8 @@ typedef struct {
     HistoryMode mode;
     Num exact;   /* Standard and Scientific */
     HistoryWord word;
+    Num previous; /* Scientific ans before evaluation */
+    Angle angle;
 } HistoryEntry;
 
 typedef struct {
@@ -32,6 +34,8 @@ void history_clear(History *h);
 void history_set_enabled(History *h, bool enabled);
 /* No entry is evicted until its replacement is complete. */
 int history_add(History *h, HistoryMode mode, const char *expression, const char *result, const Num *value);
+int history_add_scientific(History *h, const char *expression, const char *result,
+                           const Num *value, const Num *previous, Angle angle);
 bool history_word_valid(HistoryWord word);
 int history_add_word(History *h, const char *expression, const char *result, HistoryWord word);
 uint32_t history_count(const History *h);

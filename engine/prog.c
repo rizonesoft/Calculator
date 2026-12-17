@@ -321,7 +321,7 @@ int prog_key(Prog *p, ProgKey key) {
         }
     }
     refresh(p);
-    return CALC_OK;
+    return p->error;
 }
 
 bool prog_recall(Prog *p, const HistoryEntry *entry) {

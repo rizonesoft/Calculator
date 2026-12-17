@@ -29,6 +29,7 @@ typedef struct {
 } Scientific;
 
 bool sci_init(Scientific *s, History *history, Memory *memory);
+int sci_recall_expression(Scientific *s, const HistoryEntry *entry);
 int sci_recall(Scientific *s, const Num *saved);
 int sci_memory(Scientific *s, MemoryKey key, int index);
 void sci_free(Scientific *s);

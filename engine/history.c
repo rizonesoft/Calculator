@@ -7,6 +7,7 @@ void history_init(History *h) { memset(h, 0, sizeof *h); }
 static void release_entry(HistoryEntry *entry) {
     if (!entry) return;
     if (entry->mode != HISTORY_PROGRAMMER) num_free(&entry->exact);
+    if (entry->mode == HISTORY_SCIENTIFIC) num_free(&entry->previous);
     calc_free(entry);
 }
 
@@ -42,11 +43,17 @@ void history_set_enabled(History *h, bool enabled) {
     h->disabled = !enabled;
 }
 
+static bool terminated(const char *s, size_t cap) {
+    for (size_t i = 0; i < cap; i++)
+        if (!s[i]) return true;
+    return false;
+}
+
 static int append(History *h, HistoryMode mode, const char *expression, const char *result, const Num *value,
-                  HistoryWord word) {
+                  HistoryWord word, const Num *previous, Angle angle) {
     if (!h || h->disabled) return CALC_OK;
     if (h->count > HISTORY_CAPACITY || !expression || !result) return CALC_INVALID;
-    if (txt_len(expression) >= HISTORY_EXPR_MAX || txt_len(result) >= HISTORY_RESULT_MAX)
+    if (!terminated(expression, HISTORY_EXPR_MAX) || !terminated(result, HISTORY_RESULT_MAX))
         return CALC_OVERFLOW;
     HistoryEntry *next = calc_alloc(sizeof *next);
     if (!next) return CALC_MEMORY;
@@ -55,6 +62,15 @@ static int append(History *h, HistoryMode mode, const char *expression, const ch
     if (value) {
         next->exact = num_copy(value);
         int err = num_err(&next->exact);
+        if (err) {
+            release_entry(next);
+            return err;
+        }
+    }
+    if (previous) {
+        next->angle = angle;
+        next->previous = num_copy(previous);
+        int err = num_err(&next->previous);
         if (err) {
             release_entry(next);
             return err;
@@ -74,8 +90,14 @@ static int append(History *h, HistoryMode mode, const char *expression, const ch
 }
 
 int history_add(History *h, HistoryMode mode, const char *expression, const char *result, const Num *value) {
-    if (!value || (mode != HISTORY_STANDARD && mode != HISTORY_SCIENTIFIC)) return CALC_INVALID;
-    return append(h, mode, expression, result, value, (HistoryWord){0});
+    if (!value || mode != HISTORY_STANDARD) return CALC_INVALID;
+    return append(h, mode, expression, result, value, (HistoryWord){0}, NULL, ANGLE_DEG);
+}
+
+int history_add_scientific(History *h, const char *expression, const char *result, const Num *value,
+                           const Num *previous, Angle angle) {
+    if (!value || !previous || (unsigned)angle > ANGLE_GRAD) return CALC_INVALID;
+    return append(h, HISTORY_SCIENTIFIC, expression, result, value, (HistoryWord){0}, previous, angle);
 }
 
 bool history_word_valid(HistoryWord word) {
@@ -86,5 +108,5 @@ bool history_word_valid(HistoryWord word) {
 
 int history_add_word(History *h, const char *expression, const char *result, HistoryWord word) {
     if (!history_word_valid(word)) return CALC_INVALID;
-    return append(h, HISTORY_PROGRAMMER, expression, result, NULL, word);
+    return append(h, HISTORY_PROGRAMMER, expression, result, NULL, word, NULL, ANGLE_DEG);
 }

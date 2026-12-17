@@ -17,7 +17,7 @@ typedef struct {
     bool light, repeated, scroll_start, failed;
     int places;
     const char *notice;
-    char shown[256], expression[512];
+    char shown[256], expression[2 * HISTORY_EXPR_MAX];
 } Calculator;
 
 bool calculator_faces(Calculator *app);

@@ -147,7 +147,7 @@ static void activate(im_window *window, int control) {
                key != STD_KEY_MMINUS)
         places = 0;
     int err = std_key(s, key);
-    if (err == CALC_MEMORY || (key >= STD_KEY_MC && err)) {
+    if (err && (err == CALC_MEMORY || !s->error)) {
         notify(window, calc_error_text(err));
         return;
     }
