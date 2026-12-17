@@ -7,6 +7,7 @@
 #include "ui/text.h"
 
 #include "surface.h"
+#include "transform.h"
 
 typedef struct {
     im_surface surface;
@@ -145,10 +146,17 @@ static void control(Paint *p, int i) {
     bool pressed = enabled && i == a->down;
     bool contrast = p->surface.palette.theme == IM_CONTRAST;
     Colors c = p->colors;
-    if (pressed) r.y += px(p, 1);
-    im_rect rect = bounds(r);
-    im_radii radius = corners(px(p, 6));
     const PadKey *k = pad_key(PAD_STD, i);
+    bool shrink = pressed && k && i >= 5 && !contrast;
+    im_rect rect = bounds(r);
+    im_transform transform;
+    if (shrink) {
+        im_fixed factor = 97 * IM_ONE / 100;
+        transform = im_transform_scale_at(factor, factor, rect.left + (rect.right - rect.left) / 2,
+                                          rect.top + (rect.bottom - rect.top) / 2);
+        p->surface.transform = &transform;
+    }
+    im_radii radius = corners(px(p, 6));
     bool equals = k && k->action == STD_KEY_EQUALS;
     bool number = k && k->action <= STD_KEY_NEGATE;
     bool op = k && k->action >= STD_KEY_ADD && k->action <= STD_KEY_DIVIDE;
@@ -167,10 +175,15 @@ static void control(Paint *p, int i) {
             im_gradient_fill_rect_linear(&p->surface, rect, radius, &gradient);
         } else
             im_fill_argb(&p->surface, rect, radius,
-                         a->hover == i && enabled ? c.hot
+                         a->hover == i && enabled ? c.grid_hot
                          : number                 ? c.num
                                                   : c.sub);
-        im_stroke_edges_argb(&p->surface, rect, radius, 0, IM_ONE, 0, 0, c.rule);
+        if (a->light) {
+            im_fixed edge = p->surface.scale;
+            im_rect outer = {rect.left - edge, rect.top - edge, rect.right + edge, rect.bottom + edge};
+            im_stroke_argb(&p->surface, outer, corners(px(p, 7)), edge, c.outline);
+        } else
+            im_stroke_edges_argb(&p->surface, rect, radius, 0, IM_ONE, 0, 0, c.rule);
     }
     if (!contrast && enabled && a->hover == i && (!k || i < 5))
         im_fill_argb(&p->surface, rect, radius,
@@ -194,7 +207,10 @@ static void control(Paint *p, int i) {
                                            : c.button_text;
         label(p, r, name, number || equals || i < 5 ? 600 : 400, size, color, false, false);
     }
-    if (pressed && !contrast) im_fill_argb(&p->surface, rect, radius, c.shadow);
+    if (shrink) {
+        im_fill_argb(&p->surface, rect, radius, c.pressed);
+        p->surface.transform = NULL;
+    }
     if (i == a->focus) im_stroke_argb(&p->surface, rect, radius, px(p, 2) * IM_ONE, c.focus);
 }
 
@@ -224,11 +240,8 @@ void calculator_paint(im_window *window, im_canvas *canvas) {
                            .palette = palette,
                            .scale = (im_fixed)((int64_t)dpi * IM_ONE / 96)}};
     im_layer_ctx layer;
-    if (!calculator_surface(&p.surface, &layer, p.alloc, &c, window->backdrop_active,
-                            appearance.transparency_enabled, window->active)) {
-        a->failed = true;
-        return;
-    }
+    calculator_surface(&p.surface, &layer, p.alloc, &c, window->backdrop_active,
+                       appearance.transparency_enabled, window->active);
     if (!window->painted) im_window_set_icon_rgba(window, identity_64, 64, 64);
     bool dim = !window->active && palette.theme != IM_CONTRAST;
     identity(&p, dim);
@@ -242,5 +255,5 @@ void calculator_paint(im_window *window, im_canvas *canvas) {
                  corners(0), c.rule);
     for (int i = 0; i <= HISTORY; i++)
         control(&p, i);
-    if (window->backdrop_active) calculator_present(&layer);
+    if (window->backdrop_active) calculator_present(&p.surface);
 }

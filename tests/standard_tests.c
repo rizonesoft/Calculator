@@ -49,11 +49,11 @@ static void click(im_window *w, int index) {
     point(w, index, IM_POINTER_DOWN);
     point(w, index, IM_POINTER_UP);
 }
-static int colored(const im_canvas *canvas, int x, int y, int side, uint32_t base) {
+static int colored(const im_canvas *canvas, int x, int y, int side, bool light) {
     int n = 0;
     for (int row = y; row < y + side; row++)
         for (int col = x; col < x + side; col++)
-            if ((canvas->pixels[row * canvas->width + col] & 0xffffff) != (base & 0xffffff)) n++;
+            if ((((canvas->pixels[row * canvas->width + col] >> 8) & 255) < 128) == light) n++;
     return n;
 }
 
@@ -85,8 +85,8 @@ static void test_paint(im_window *w) {
         uint32_t base = canvas.pixels[width / 2];
         if (i == 5) TEST((base & 0xffffff) == 0x111111);
         int side = 20 * dpi / 96;
-        TEST(colored(&canvas, width - 36 * dpi / 96, 8 * dpi / 96, side, base) > 10);
-        TEST(colored(&canvas, width - 36 * dpi / 96, 45 * dpi / 96, side, base) > 10);
+        TEST(colored(&canvas, width - 36 * dpi / 96, 8 * dpi / 96, side, i != 5) > 10);
+        TEST(colored(&canvas, width - 36 * dpi / 96, 45 * dpi / 96, side, i != 5) > 10);
         PadRect r;
         TEST(calculator_bounds(a, 5, &r) && r.x == (9 * dpi + 48) / 96);
         TEST(r.y == (194 * dpi + 48) / 96);
@@ -157,6 +157,60 @@ static void check_background(im_canvas *canvas, bool light, bool mica, bool back
     }
 }
 
+/* The SDK schedules a full repaint only for unhandled, undamaged theme events. */
+static void theme_frame(im_window *w, im_canvas *canvas) {
+    bool handled = w->event(w, &(im_event){.kind = IM_THEME_CHANGED});
+    TEST(!handled);
+    if (!handled) w->paint(w, canvas);
+}
+
+static void retained(im_window *w, size_t *count) {
+    Calculator *a = w->user;
+    TEST(txt_eq(a->shown, "45") && *count == history_count(&a->history));
+    const HistoryEntry *entry = history_get(&a->history, *count - 1);
+    TEST(entry && txt_eq(entry->result, "15"));
+    type(w, "+1=");
+    TEST(txt_eq(a->shown, "46"));
+    entry = history_get(&a->history, 0);
+    TEST(entry && txt_eq(entry->result, "46"));
+    (*count)++;
+    type(w, "45");
+}
+
+static int refused;
+static im_alloc_fn allocate;
+static void *limit_frame(void *ctx, size_t bytes) {
+    if (bytes == 320 * 481 * 4) {
+        refused++;
+        return NULL;
+    }
+    return allocate(ctx, bytes);
+}
+
+static void test_keys(im_window *w, im_canvas *canvas) {
+    Calculator *a = w->user;
+    PadRect key;
+    TEST(calculator_bounds(a, 13, &key));
+    int row = (key.y + 12) * 320;
+    uint32_t *pixels = canvas->pixels;
+    TEST(colored(canvas, 191, 260, 8, a->light) >= 8);
+    TEST(colored(canvas, 191, 254, 5, a->light) == 0);
+    if (a->light) {
+        TEST((pixels[row + key.x - 1] & 255) + 5 < (pixels[row + key.x - 2] & 255));
+        TEST((pixels[row + key.x + key.w] & 255) + 5 < (pixels[row + key.x + key.w + 1] & 255));
+    }
+    point(w, 13, IM_POINTER_MOVE);
+    w->paint(w, canvas);
+    if (a->light) TEST((pixels[row + key.x + 10] & 0xffffff) == 0xffffff);
+    point(w, 13, IM_POINTER_DOWN);
+    w->paint(w, canvas);
+    if (a->light) {
+        TEST(near_colour(pixels[row + key.x + 10], 0xdbdbdb));
+        TEST((pixels[row + key.x] & 255) > 220);
+    }
+    point(w, 13, IM_POINTER_CANCEL);
+}
+
 static void test_appearance(im_window *w) {
     Calculator *a = w->user;
     w->active = true;
@@ -164,6 +218,7 @@ static void test_appearance(im_window *w) {
     a->theme = FOLLOW_SYSTEM;
     im_appearance_defaults(&system_style);
     key(w, 27, 0);
+    history_clear(&a->history);
     type(w, "12+3=45");
     size_t count = history_count(&a->history);
     TEST(count > 0 && txt_eq(a->shown, "45"));
@@ -187,8 +242,7 @@ static void test_appearance(im_window *w) {
         for (int state = 0; state < 3; state++) {
             w->backdrop_active = state != 0;
             system_style.transparency_enabled = state != 2;
-            TEST(w->event(w, &(im_event){.kind = IM_THEME_CHANGED}));
-            w->paint(w, &canvas);
+            theme_frame(w, &canvas);
             TEST(!a->failed && a->light == light);
             check_background(&canvas, light, state == 1, w->backdrop_active);
             PadRect r;
@@ -200,14 +254,27 @@ static void test_appearance(im_window *w) {
             TEST(calculator_bounds(a, 28, &r));
             TEST(near_colour(canvas.pixels[(r.y + 2) * 320 + r.x + 10], 0xffb165));
             TEST(near_colour(canvas.pixels[(r.y + r.h - 3) * 320 + r.x + 10], 0xff9b3f));
-            TEST(txt_eq(a->shown, "45") && count == history_count(&a->history));
+            retained(w, &count);
+            if (!state) test_keys(w, &canvas);
+            w->paint(w, &canvas);
             if (im_has_argument(L"--frames")) {
                 const char *names[2][3] = {{"dark.raw", "dark-mica.raw", "dark-off.raw"},
                                            {"light.raw", "light-mica.raw", "light-off.raw"}};
                 TEST(im_write(names[light][state], canvas.pixels, 320 * 481 * 4, false, "frame") == IM_OK);
             }
         }
+        allocate = a->host.alloc;
+        a->host.alloc = limit_frame;
+        refused = 0;
+        w->paint(w, &canvas);
+        TEST(!refused && !a->failed);
         system_style.transparency_enabled = true;
+        memset(canvas.pixels, 0, 320 * 481 * 4);
+        w->paint(w, &canvas);
+        TEST(refused == 1 && !a->failed);
+        check_background(&canvas, light, false, true);
+        TEST((canvas.pixels[450 * 320 + 250] >> 24) == 255);
+        a->host.alloc = allocate;
         for (int mica = 0; mica < 2; mica++) {
             w->backdrop_active = mica != 0;
             point(w, 8, IM_POINTER_DOWN);
@@ -226,7 +293,7 @@ static void test_appearance(im_window *w) {
             point(w, 8, IM_POINTER_UP);
             w->paint(w, &canvas);
             check_background(&canvas, light, mica, mica);
-            TEST(txt_eq(a->shown, "45") && count == history_count(&a->history));
+            retained(w, &count);
         }
     }
     w->backdrop_active = false;
@@ -256,18 +323,18 @@ static void test_appearance(im_window *w) {
     if (im_has_argument(L"--frames"))
         TEST(im_write("contrast.raw", canvas.pixels, 320 * 481 * 4, false, "frame") == IM_OK);
     system_style.palette.theme = IM_DARK;
-    a->focus = 13;
     for (int i = 0; i < 2; i++) {
+        a->focus = 13;
         uint32_t accent = i ? 0xffff0011 : 0xff00ff11;
         system_style.palette.slot[IM_SLOT_ACCENT] = accent;
-        TEST(w->event(w, &(im_event){.kind = IM_THEME_CHANGED}));
-        w->paint(w, &canvas);
+        theme_frame(w, &canvas);
         check_background(&canvas, true, false, false);
         int hits = 0;
         for (int j = 0; j < 320 * 481; j++)
             if ((canvas.pixels[j] & 0xffffff) == (accent & 0xffffff)) hits++;
         TEST(hits > 30);
-        TEST(!a->failed && txt_eq(a->shown, "45") && count == history_count(&a->history));
+        TEST(!a->failed);
+        retained(w, &count);
     }
     im_free(canvas.pixels);
 }
@@ -398,7 +465,7 @@ int im_main(void) {
     key(&w, 13, 0);
     TEST(a.focus == focus && std_has_memory(&a.calc));
     TEST(w.backdrop == IM_BACKDROP_MICA);
-    TEST(w.event(&w, &(im_event){.kind = IM_THEME_CHANGED}));
+    TEST(!w.event(&w, &(im_event){.kind = IM_THEME_CHANGED}));
     TEST(im_font_glyph_index(&a.regular, '1') != 0);
     im_glyph_metrics glyph;
     TEST(im_font_glyph_metrics(&a.regular, im_font_glyph_index(&a.regular, '1'), &glyph));

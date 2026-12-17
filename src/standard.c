@@ -182,7 +182,8 @@ bool calculator_event(im_window *window, const im_event *e) {
     int target = hit(a, e->x, e->y);
     switch (e->kind) {
     case IM_THEME_CHANGED:
-        return true;
+        /* Leave this unhandled so the SDK invalidates the entire window. */
+        return false;
     case IM_TOUCH_DOWN:
     case IM_POINTER_DOWN:
         a->focus = NO_CONTROL;

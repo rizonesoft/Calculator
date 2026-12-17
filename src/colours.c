@@ -21,6 +21,7 @@ static const Colors light = {
     .num = 0xe6ffffff,
     .sub = 0x8cffffff,
     .hot = 0x66ffffff,
+    .outline = 0x0d0b2540,
     .rule = 0x170b2540,
     .shadow = 0x1f0b2540,
     .background = {{0, 0xffeef4fa}, {55 * IM_ONE / 100, 0xffeaf0f7}, {IM_ONE, 0xffe6eef8}}};
@@ -51,6 +52,8 @@ Colors calculator_colours(im_palette *p, ThemeChoice choice) {
     c.ink = c.button_text = im_brush_over(p, IM_BRUSH_TextFillColorPrimary, 0, 0, IM_ONE);
     c.dim = im_brush_over(p, IM_BRUSH_TextFillColorSecondary, 0, 0, IM_ONE);
     c.disabled = im_brush_over(p, IM_BRUSH_TextFillColorDisabled, 0, 0, IM_ONE);
+    c.grid_hot = p->theme == IM_LIGHT ? 0xffffffff : c.hot;
+    c.pressed = 0x24000000;
     c.focus = p->slot[IM_SLOT_ACCENT];
     c.action[0] = (im_gradient_stop){0, 0xffffb267};
     c.action[1] = (im_gradient_stop){IM_ONE, 0xffff9a3d};

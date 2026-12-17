@@ -98,7 +98,7 @@ Converter      7 8 9 ⌫ / 4 5 6 CE / 1 2 3 ⇅ / ± 0 .
 
 Digits are 21 Semibold on `key`, operators cyan 23, words 14 to 16 on `key2`, equals 25 Semibold on orange. The operator that waits for a number has a cyan ring of 1.5 until the next digit. In Programmer the digits a base does not have are disabled; C under « » is Clear and C beside D is the digit.
 
-A key acts on release. Leaving it, losing the focus or pressing Escape cancels it. Digits and Backspace repeat after 450 ms, every 75 ms. A pressed key is 3 percent smaller and darker.
+A key acts on release. Leaving it, losing the focus or pressing Escape cancels it. Digits and Backspace repeat after 450 ms, every 75 ms. A pressed key scales to 97 percent at 86 percent brightness. In Light the keypad overrides `hot` with opaque white on hover and uses a continuous 1 px `#0b25400d` outline at rest.
 
 ## History and memory
 
