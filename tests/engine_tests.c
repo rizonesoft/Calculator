@@ -2069,7 +2069,7 @@ static void test_allocation_failure(void) {
     for (size_t i = 0; i < sizeof units / sizeof units[0]; i++) sweep_text(units[i].value, probe_unit, &units[i]);
 
     static const char *const standard_scripts[] = {
-        "12.5+3*2==", "1/3*3=", "2+3x=n", "9v+1=", "100m200+300=Rp+R=", "9m8m7m6p5uRZ", "200+10%=", "7n+2=<", "5/0=3", "2*3=E4=", "0.1+0.2-0.3=", "4iiZ",
+        "12.5+3*2==", "1/3*3=", "2+3x=n", "9v+1=", "100m200+300=Rp+R=", "9m8m7m6p5uRZ", "3+4mpu=", "200+10%=", "7n+2=<", "5/0=3", "2*3=E4=", "0.1+0.2-0.3=", "4iiZ",
     };
     for (size_t i = 0; i < sizeof standard_scripts / sizeof standard_scripts[0]; i++) sweep_standard(standard_scripts[i]);
     static const char *const first[] = {"2+3", "=", "*4", "=", "7", "sin(30)", "=", "1/0", "=", "\xE2\x88\x92", "2", "=", "(", "=", "ans+1", "="};
@@ -2186,7 +2186,26 @@ static void test_shared_memory(void) {
     Scientific sc;
     CHECK(std_init(&s, NULL) && sci_init(&sc, NULL, s.memory));
     CHECK(!pad_scientific(&sc, 0) && !pad_scientific(&sc, 1));
-    press(&s, "1/3=");
+    press(&s, "3+4");
+    CHECK(pad_standard(&s, 4));
+    check_list(s.memory, (int[]){7}, 1);
+    CHECK(pad_standard(&s, 2));
+    check_list(s.memory, (int[]){14}, 1);
+    CHECK(pad_standard(&s, 3));
+    check_list(s.memory, (int[]){7}, 1);
+    CHECK(s.pending == STD_OP_ADD);
+    CHECK_TEXT(s.display, "4");
+    press(&s, "=");
+    CHECK_TEXT(s.display, "7");
+    press(&s, "C3/0");
+    CHECK(std_key(&s, STD_KEY_MS) == CALC_DIV_ZERO);
+    check_list(s.memory, (int[]){7}, 1);
+    press(&s, "ZC1/3m");
+    CHECK(pad_scientific(&sc, 1));
+    sci_insert(&sc, "*3");
+    CHECK(!sci_equals(&sc) && num_is_integer(&sc.ans));
+    CHECK_TEXT(sc.display, "1");
+    press(&s, "ZC1/3=");
     CHECK(pad_standard(&s, 4) && pad_scientific(&sc, 1));
     sci_insert(&sc, "*3");
     CHECK(sci_equals(&sc) == CALC_OK && num_is_integer(&sc.ans));

@@ -343,8 +343,16 @@ static void refresh(Tx *t) {
 
 static int commit_key(Standard *s, Tx *t) {
     if (!t->err) refresh(t);
-    if (!t->err && t->write_memory)
-        t->err = memory_write(s->memory, t->memory_key, 0, &t->n.cur);
+    if (!t->err && t->write_memory) {
+        /* Evaluate without consuming the operation, repeating equals or recording history. */
+        if (t->n.pending == STD_OP_NONE) {
+            t->err = memory_write(s->memory, t->memory_key, 0, &t->n.cur);
+        } else {
+            Num result = apply(&t->n.acc, t->n.pending, &t->n.cur);
+            t->err = memory_write(s->memory, t->memory_key, 0, &result);
+            num_free(&result);
+        }
+    }
     if (t->err) {                              /* abandon the key: free what it built, change nothing */
         for (int f = 0; f < F_COUNT; f++) {
             if (t->replaced & (1u << f)) num_free(field(&t->n, f));
