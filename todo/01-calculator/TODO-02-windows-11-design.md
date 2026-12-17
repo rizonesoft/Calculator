@@ -188,12 +188,18 @@ The engine has no dates. It gets the two calculations of the design.
 
 ## 5. Converter results
 
+> **Started:** 2026-12-17T03:38Z
+
 The units are there. This decides how results are rounded and which others are shown.
 
 **Phase:** 1
 **Needs:** none
 **Surface:** no
 **Threat model:** the engine runs in a program and in a kernel: no system call, no floating point, no unbounded loop; every input, seed and stored byte is untrusted; one thread per game or calculation.
+
+**Corrected 2026-12-17:** Register the Converter API, production source and executable tests. Keep the engine number for copying and further calculations. Match the approved page with half-up display rounding to ten significant digits (five below 0.001 in magnitude), trimming trailing zeros within the fifteen-digit ceiling. Test both signs, ties, carry, tiny numbers and recurring results. Choose up to three other units in order at absolute values from 0.01 inclusive to 1,000,000 exclusive. Show four significant digits below 100 and whole numbers otherwise. Cover all counts, boundaries, negative and zero inputs and stale results.
+
+**Corrected 2026-12-17:** Start every category at units zero and one. Support editing either side, keep the last input authoritative and move it with its unit when swapping. Test both sides after each swap, offsets, edits and switching categories. Reject bad selections atomically, clear invalid results on conversion errors, skip out-of-range supplementary values and preserve state on allocation failure. Validate all twelve pairs during restoration. Verify all 101 labels against the approved table without changing the conversion identifiers. Plant independent faults for each behaviour.
 
 **Build order:**
 
@@ -223,7 +229,7 @@ One format for mode, values, history, memory and settings.
 1. Write `engine/store.c`. Done when: every broken file is survived.
 2. Write `src/store_file.c`. Done when: a kill leaves the old or the new file.
 
-- [ ] Write the format with a version and a checksum in `engine/store.c`. Done when: mode, current value, history, memory, units, angle, settings, both dates, date calculation mode, Add or Subtract and three offsets read back equal. Reject damaged dates and offsets. Cheaper substitute: plain text with no check.
+- [ ] Write the format with a version and a checksum in `engine/store.c`. Done when: mode, current value, history, memory, all twelve validated Converter pairs including swaps, angle, settings, both dates, date calculation mode, Add or Subtract and three offsets read back equal. Reject damaged dates and offsets. Cheaper substitute: plain text with no check.
 - [ ] Read any bytes in `engine/store.c`. Done when: each cut-off prefix and 100,000 random files give a clean start or the data and never a crash. Cheaper substitute: trusting the file.
 - [ ] Keep what a newer version wrote and this one does not know. Done when: an unknown field is still there after a save. Cheaper substitute: dropping it.
 - [ ] Replace the file in one step in `src/store_file.c`. Done when: killing the program at 200 random moments leaves the old or the new file. Cheaper substitute: writing in place.
