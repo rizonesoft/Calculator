@@ -382,11 +382,13 @@ int num_to_text(const Num *x, char *out, size_t cap) {
 }
 
 int num_format_sig(const Num *x, int precision, int plain_limit, char *out, size_t cap) {
-    if (!x || !out || !cap || precision < 1 || precision > NUM_SHOWN_DIGITS ||
-        plain_limit < 1 || plain_limit > NUM_SHOWN_DIGITS) return CALC_INVALID;
+    if (!out || !cap) return CALC_INVALID;
     out[0] = 0;
+    if (!x || precision < 1 || precision > NUM_SHOWN_DIGITS ||
+        plain_limit < 1 || plain_limit > NUM_SHOWN_DIGITS) return CALC_INVALID;
     if (num_err(x)) return num_err(x);
     if (num_is_zero(x)) {
+        if (cap < 2) return CALC_OVERFLOW;
         txt_set(out, cap, "0");
         return CALC_OK;
     }
@@ -428,6 +430,7 @@ int num_format_sig(const Num *x, int precision, int plain_limit, char *out, size
         }
     }
     calc_free(digits);
+    if (txt_len(text) >= cap) return CALC_OVERFLOW;
     txt_set(out, cap, text);
     return CALC_OK;
 }

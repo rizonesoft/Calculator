@@ -3649,15 +3649,23 @@ static void test_converter(void) {
           converter_edit(&c, 2, &c.value[0]) == CALC_INVALID);
     CHECK(!memcmp(&c, &previous, sizeof c));
     Num sample = parse("26.2");
+    char short_text[3] = "xx";
+    CHECK(num_format_sig(&sample, 10, 15, short_text, sizeof short_text) == CALC_OVERFLOW && !short_text[0]);
+    Num zero = num_zero();
+    CHECK(num_to_text(&zero, short_text, 1) == CALC_OVERFLOW && !short_text[0]);
+    num_free(&zero);
     calc_fail_allocation(0, false);
-    CHECK(!converter_edit(&c, 0, &sample));
+    CHECK(!converter_edit(&c, 1, &sample));
     long total = calc_allocation_count();
+    CHECK(total > 0);
+    CHECK(!converter_edit(&c, 0, &sample));
     for (long i = 1; i <= total; i += total / 50 + 1) {
         previous = c;
         calc_fail_allocation(i, true);
         int err = converter_edit(&c, 1, &sample);
         calc_fail_allocation(0, false);
-        if (err) CHECK(err == CALC_MEMORY && !memcmp(&previous, &c, sizeof c));
+        CHECK(err == CALC_MEMORY && !memcmp(&previous, &c, sizeof c));
+        CHECK(!converter_edit(&c, 1, &sample) && c.input == 1);
         CHECK(!converter_edit(&c, 0, &sample));
     }
     num_free(&sample);
