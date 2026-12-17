@@ -23,6 +23,7 @@ LAYOUT = json.loads((DESIGN / "layout.json").read_text())
 FAKE = r'''
 import json, os, sys, time
 from pathlib import Path
+assert sys.argv[1::2] == ["--design-state", "--theme", "--out"]
 _, state, _, theme, _, folder = sys.argv[1:]
 out = Path(folder)
 assert not list(out.iterdir())
@@ -44,6 +45,8 @@ source = Path(DESIGN)
 frame = out / (key + ".png")
 original = source / "frames" / frame.name
 layout = json.loads((source / "layout.json").read_text())[state]
+if fault == "collision":
+    (out.parent / frame.name).write_bytes(b"prior")
 if fault == "link":
     frame.symlink_to(original)
 elif fault == "oversize":
@@ -77,8 +80,10 @@ class Native(unittest.TestCase):
         self.program = self.home / "fake.py"
         self.program.write_text("DESIGN = " + repr(str(DESIGN)) + "\n" + FAKE)
         self.source = DESIGN / "frames/standard-dark.png"
-        self.original = self.source.read_bytes()
-        self.addCleanup(lambda: self.assertEqual(self.source.read_bytes(), self.original))
+        def references():
+            return {path: native.digest(path) for path in [DESIGN / "layout.json", *(DESIGN / "frames").glob("*.png")]}
+        before = references()
+        self.addCleanup(lambda: self.assertEqual(references(), before))
 
     def check(self, fault="", states=("Standard",), options=(), ok=False, timeout=30):
         (self.home / "fault").write_text(fault)
@@ -104,6 +109,15 @@ class Native(unittest.TestCase):
         for states in (["wrong"], ["standard", "Standard"]):
             self.assertIn("unknown", self.check(states=states))
         self.assertFalse((self.home / "calls").exists())
+        if os.name != "nt":
+            linked = self.home / "dir"
+            linked.symlink_to(self.home, target_is_directory=True)
+            with self.assertRaisesRegex(ValueError, "linked"):
+                native.run(linked / "fake.py", [], [])
+            alias = self.home / "alias.py"
+            alias.hardlink_to(self.program)
+            with self.assertRaisesRegex(ValueError, "linked"):
+                native.run(alias, [], [])
         self.program.unlink()
         self.assertIn("missing", self.check())
 
@@ -115,19 +129,34 @@ class Native(unittest.TestCase):
         self.assertIn("standard-dark", self.check("sleep", timeout=.3))
         self.check(ok=True)
 
+    def diagnostic(self, output):
+        path = next(line.split("difference: ")[1] for line in output.splitlines()
+                    if line.startswith("standard-dark difference: "))
+        with Image.open(path) as image:
+            self.assertIsNotNone(image.getbbox())
+            return image.copy()
+
+    def test_geometry(self):
+        for fault in ("move", "layout-size", "mixed"):
+            with self.subTest(fault=fault):
+                picture = self.diagnostic(self.check(fault))
+                self.assertEqual(picture.size, (320, 481))
+                self.assertEqual(picture.getpixel((0, 0)), (255, 0, 0))
+
     def test_faults_and_diagnostics(self):
         with Image.open(self.source) as image:
             image = image.convert("RGB")
         path = self.home / "changed.png"
+        image.save(path, transparency=image.getpixel((0, 0)))
+        self.assertIn("nonopaque", self.check("plant"))
         image.crop((0, 0, 319, 481)).save(path)
-        self.assertIn("image size", self.check("plant", options=["--below-title"]))
+        output = self.check("plant", options=["--below-title"])
+        self.assertIn("image size", output)
+        self.assertEqual(self.diagnostic(output).getpixel((319, 100)), image.getpixel((319, 100)))
         brighter = ImageChops.add(image, Image.new("RGB", image.size, (3, 3, 3)))
         brighter.save(path)
         output = self.check("plant")
-        diff = next(line.split("difference: ")[1] for line in output.splitlines()
-                    if line.startswith("standard-dark difference: "))
-        with Image.open(diff) as found:
-            self.assertEqual(found.getpixel((2, 100)), (3, 3, 3))
+        self.assertEqual(self.diagnostic(output).getpixel((2, 100)), (3, 3, 3))
         for rect, name, restriction in [((48, 8, 101, 24), "Calculator", ["--below-title"]),
                                         ((52, 40, 126, 64), "Standard", ["--within", "Calculator"])]:
             changed = image.copy()
@@ -141,15 +170,27 @@ class Native(unittest.TestCase):
     def test_refusal_and_retry(self):
         if os.name != "nt":
             self.assertIn("invalid", self.check("link"))
-        path = self.home / "existing"
-        path.write_bytes(b"old")
-        with self.assertRaises(FileExistsError):
-            native.write(path, b"new")
-        self.assertEqual(path.read_bytes(), b"old")
-        for error in (PermissionError("busy"), OSError("disk full"), InterruptedError("interrupted")):
-            with mock.patch.object(native, "write", side_effect=error):
-                self.assertIn(str(error), self.check())
+        self.assertIn("standard-dark", self.check("collision"))
+        original = Path.open
+        def failed_write(path, mode="r", *args, **kwargs):
+            if mode == "xb" and path.name == "standard-light.png":
+                with original(path, mode) as stream:
+                    stream.write(b"partial")
+                    raise failure
+            return original(path, mode, *args, **kwargs)
+        for failure in (PermissionError("busy"), OSError("disk full"), InterruptedError("interrupted")):
+            with mock.patch.object(Path, "open", failed_write):
+                self.assertIn(str(failure), self.check())
+        def evidence():
+            return {p: p.read_bytes() for p in self.home.glob("calculator-native-*/standard-*.png")}
+        prior = evidence()
+        self.assertEqual(list(prior.values()).count(b"partial"), 3)
+        self.assertIn(b"prior", prior.values())
         self.check(ok=True)
+        after = evidence()
+        self.assertEqual(len(after), len(prior) + 2)
+        for path, content in prior.items():
+            self.assertEqual(after[path], content)
 
     @unittest.skipUnless(os.name == "nt" or "microsoft" in platform.release().lower(), "Windows job")
     def test_windows_job(self):
@@ -165,7 +206,7 @@ if sys.argv[2] != 'early':
 """)
         for mode in ("early", "timeout", "interrupt"):
             marker = self.home / mode
-            command = ["python.exe" if os.name != "nt" else python, native.windows_path(child),
+            command = [native.windows_path(Path(python)), native.windows_path(child),
                        native.windows_path(marker), mode]
             if mode == "early":
                 native.launch(command, True, 5)

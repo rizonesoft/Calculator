@@ -10,7 +10,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "design"))
@@ -67,12 +67,19 @@ def write(path, data):
         stream.write(data)
 
 
-def difference(folder, key, image):
+def difference(folder, key, image=None, message=""):
     with Image.open(design.FRAMES / f"{key}.png") as ref:
         ref = ref.convert("RGB")
+    if image is None:
+        image = ref
     size = tuple(map(max, ref.size, image.size))
     box = (0, 0, *size)
     delta = ImageChops.difference(ref.crop(box), image.crop(box))
+    if message:
+        draw = ImageDraw.Draw(delta)
+        draw.rectangle((0, 0, size[0]-1, size[1]-1), outline="red")
+        import textwrap
+        draw.multiline_text((6, 6), textwrap.fill(message[:500], width=max(12, size[0] // 7)), fill="white")
     path = folder / f"{key}-diff.png"
     with path.open("xb") as stream:
         delta.save(stream, "PNG")
@@ -90,12 +97,22 @@ def capture_files(out, key, state, size, folder):
             raise ValueError("invalid PNG dimensions or format")
         probe.verify()
     with Image.open(io.BytesIO(data)) as frame:
-        if frame.mode == "RGBA" and frame.getextrema()[3] != (255, 255):
+        if frame.convert("RGBA").getextrema()[3] != (255, 255):
             raise ValueError("nonopaque PNG")
         image = frame.convert("RGB")
     if list(image.size) != size:
         difference(folder, key, image)
         raise ValueError(f"image size {image.size}, expected {size}")
+    try:
+        entry = read_layout(out, state, size)
+    except (OSError, TypeError, ValueError) as exc:
+        difference(folder, key, image, str(exc))
+        raise
+    write(folder / f"{key}.png", data)
+    return entry
+
+
+def read_layout(out, state, size):
     layout = json.loads(read_output(out / "layout.json", 4 << 20))
     if not isinstance(layout, dict) or list(layout) != [state]:
         raise ValueError(f"expected one layout named {state}")
@@ -105,7 +122,6 @@ def capture_files(out, key, state, size, folder):
     for item in entry["items"]:
         if not isinstance(item, dict) or not isinstance(item.get("name"), str) or not design.has_box(item):
             raise ValueError(f"malformed layout item {item!r}")
-    write(folder / f"{key}.png", data)
     return entry
 
 
@@ -127,15 +143,20 @@ def digest(program):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def executable_identity(program):
+    if (any(p.is_symlink() or p.is_junction() for p in (program, *program.parents))
+            or not program.is_file() or program.stat().st_nlink != 1):
+        raise ValueError(f"missing or linked program {program}")
+    return digest(program)
+
+
 def run(program, requested, restrictions, scratch=None, timeout=TIMEOUT):
     want = json.loads(design.LAYOUT.read_text(encoding="utf-8"))
     states = [design.slug(name) for name in requested] or list(want)
     if len(states) != len(set(states)) or not set(states) <= want.keys():
         raise ValueError(f"duplicate or unknown states: {states}")
     program = program.absolute()
-    if program.is_symlink() or not program.is_file():
-        raise ValueError(f"missing or linked program {program}")
-    identity = digest(program)
+    identity = executable_identity(program)
     folder = Path(tempfile.mkdtemp(prefix="calculator-native-", dir=scratch)).absolute()
     print(f"Candidate: {folder}", flush=True)
     windows = os.name == "nt" or program.suffix.lower() == ".exe"
@@ -144,7 +165,7 @@ def run(program, requested, restrictions, scratch=None, timeout=TIMEOUT):
         command.insert(0, sys.executable)
 
     def check_build():
-        if digest(program) != identity:
+        if executable_identity(program) != identity:
             raise ValueError("program changed during comparison")
 
     layouts = {}
@@ -165,6 +186,8 @@ def run(program, requested, restrictions, scratch=None, timeout=TIMEOUT):
         try:
             layouts[state] = join(*pair)
         except ValueError as exc:
+            for theme in design.THEMES:
+                difference(folder, f"{state}-{theme}", message=str(exc))
             raise ValueError(f"{state}: {exc}") from exc
     write(folder / "layout.json", json.dumps(layouts, allow_nan=False).encode())
     check_build()
@@ -176,9 +199,10 @@ def run(program, requested, restrictions, scratch=None, timeout=TIMEOUT):
         for state in states:
             for theme in design.THEMES:
                 key = f"{state}-{theme}"
-                if f"{key}:" in result.stdout or f"{state}:" in result.stdout:
+                layout_fault = next((line for line in result.stdout.splitlines() if line.startswith(f"{state}:")), "")
+                if f"{key}:" in result.stdout or layout_fault:
                     with Image.open(folder / f"{key}.png") as image:
-                        difference(folder, key, image.convert("RGB"))
+                        difference(folder, key, image.convert("RGB"), layout_fault)
         return 1
     return 0
 
