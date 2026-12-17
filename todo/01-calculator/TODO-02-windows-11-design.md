@@ -40,7 +40,7 @@ title: "TODO-02 -- Calculator on Windows 11"
 | 5 | §5 | Converter results | T01 §2 | [x] |
 | 6 | §6 | Everything that is kept | §2, §3, §5 | [ ] |
 | 7 | §7 | Native frames and layouts against the design | -- | [x] |
-| 8 | §8 | Selenium UI and the colours of the contract | §7 | [ ] |
+| 8 | §8 | Selenium UI and the colours of the contract | §7 | [x] |
 | 9 | §9 | Window, first row and pages | §7, §8, §1 | [ ] |
 | 10 | §10 | Windows 11 title bar | §9 | [ ] |
 | 11 | §11 | Standard | §9, §2, §12 | [ ] |
@@ -328,9 +328,12 @@ One typeface and one table of colours. Lato and Liberation Sans, which `src/face
 - [x] Draw the window's surface over Mica, and whole when transparency is off or the window is inactive, in `src/surface.c`. Done when: both forms equal the contract's fill at 20 points. Cheaper substitute: a flat grey.
 - [x] Follow the system's theme, contrast and accent while running in `src/colours.c`. Done when: each change is in the next frame and nothing typed or played is lost. Cheaper substitute: a restart.
 - [x] Remove Lato, Liberation Sans and their notices from `assets/fonts/` and `src/faces.c`. Done when: no shipped file or active README names them and the program is smaller. Cheaper substitute: leaving them.
-- [ ] Commit: `window: typeface, colours and surface`
+- [x] Commit: `window: typeface, colours and surface`
 
 **Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-18 | §8 | 4a345d5abe1f6f12d0686d3522d46fbd9c78f618
+> **Review:** `docs/reviews/d01-t02-s8.json`
 
 ## 9. Window, first row and pages
 
