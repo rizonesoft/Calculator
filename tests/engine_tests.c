@@ -3422,22 +3422,30 @@ static void test_dates(void) {
                                        {2025, 2, 29},        {1900, 2, 29},       {2020, 0, 1},
                                        {2020, 13, 1},        {2020, 1, 0},        {INT32_MAX, 1, 1},
                                        {2020, INT32_MIN, 1}, {2020, 1, INT32_MAX}};
+    CalcDate sentinel = {2024, 2, 29};
+    result = sentinel;
     DateDifference prior = {1, 2, 3, 4, 5}, diff = prior;
     for (size_t i = 0; i < sizeof invalid / sizeof *invalid; i++) {
+        CHECK(date_days(invalid[i], start, &days) == CALC_INVALID && days == 3067670);
+        CHECK(date_difference(end, invalid[i], &diff) == CALC_INVALID && !memcmp(&diff, &prior, sizeof diff));
         CHECK(date_days(start, invalid[i], &days) == CALC_INVALID && days == 3067670);
         CHECK(date_difference(invalid[i], end, &diff) == CALC_INVALID && !memcmp(&diff, &prior, sizeof diff));
-        CHECK(date_shift(invalid[i], false, 0, 0, 0, &result) == CALC_INVALID && same_date(result, end));
+        CHECK(date_shift(invalid[i], false, 0, 0, 0, &result) == CALC_INVALID && same_date(result, sentinel));
     }
     int bad[] = {-1, 1000, INT32_MIN, INT32_MAX};
     for (int i = 0; i < 4; i++) {
-        CHECK(date_shift(start, false, bad[i], 0, 0, &result) == CALC_INVALID && same_date(result, end));
-        CHECK(date_shift(start, false, 0, bad[i], 0, &result) == CALC_INVALID && same_date(result, end));
-        CHECK(date_shift(end, true, 0, 0, bad[i], &result) == CALC_INVALID && same_date(result, end));
+        CHECK(date_shift(start, false, bad[i], 0, 0, &result) == CALC_INVALID && same_date(result, sentinel));
+        CHECK(date_shift(start, false, 0, bad[i], 0, &result) == CALC_INVALID && same_date(result, sentinel));
+        CHECK(date_shift(end, true, 0, 0, bad[i], &result) == CALC_INVALID && same_date(result, sentinel));
     }
-    CHECK(date_shift(start, true, 0, 0, 1, &result) == CALC_OVERFLOW && same_date(result, end));
-    CHECK(date_shift(end, false, 0, 0, 1, &result) == CALC_OVERFLOW && same_date(result, end));
-    CHECK(date_shift(start, true, 999, 999, 999, &result) == CALC_OVERFLOW && same_date(result, end));
-    CHECK(date_shift(end, false, 999, 999, 999, &result) == CALC_OVERFLOW && same_date(result, end));
+    result = sentinel;
+    CHECK(date_shift(start, true, 0, 0, 1, &result) == CALC_OVERFLOW && same_date(result, sentinel));
+    result = sentinel;
+    CHECK(date_shift(end, false, 0, 0, 1, &result) == CALC_OVERFLOW && same_date(result, sentinel));
+    result = sentinel;
+    CHECK(date_shift(start, true, 999, 999, 999, &result) == CALC_OVERFLOW && same_date(result, sentinel));
+    result = sentinel;
+    CHECK(date_shift(end, false, 999, 999, 999, &result) == CALC_OVERFLOW && same_date(result, sentinel));
     CHECK(date_days(start, end, NULL) == CALC_INVALID && date_difference(start, end, NULL) == CALC_INVALID);
     CHECK(date_shift(start, false, 0, 0, 1, NULL) == CALC_INVALID);
     CHECK(!date_shift(start, false, 0, 0, 0, &result) && same_date(result, start));
