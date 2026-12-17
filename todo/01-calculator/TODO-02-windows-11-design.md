@@ -157,12 +157,18 @@ Memory becomes a list, newest first. Standard and Scientific share it.
 
 ## 4. Dates
 
+> **Started:** 2026-12-17T03:27Z
+
 The engine has no dates. It gets the two calculations of the design.
 
 **Phase:** 1
 **Needs:** none
 **Surface:** no
 **Threat model:** the engine runs in a program and in a kernel: no system call, no floating point, no unbounded loop; every input, seed and stored byte is untrusted; one thread per game or calculation.
+
+**Corrected 2026-12-17:** Expose dates through the engine header, register dates.c in CMake and run the tests from im_main. Count Gregorian days independently across the supported range (3,067,670 days between endpoints). Check canonical years, then months, weeks and residual days in either order, including equal dates, month ends and leap days. Reconstruct from the earlier date over 100,000 pairs.
+
+**Corrected 2026-12-17:** Check both directions and ordered clamping for individual and combined offsets, zero and 999. Reject impossible dates, fields outside 0 through 999, extreme integers and results outside either endpoint with an explicit status and intact previous output. Verify recovery and independent compiled arithmetic faults. Section 6 owns both dates, the calculation mode, Add or Subtract and three offsets in storage, including damaged field rejection. Section 22 owns restoration and recalculation.
 
 **Build order:**
 
@@ -214,7 +220,7 @@ One format for mode, values, history, memory and settings.
 1. Write `engine/store.c`. Done when: every broken file is survived.
 2. Write `src/store_file.c`. Done when: a kill leaves the old or the new file.
 
-- [ ] Write the format with a version and a checksum in `engine/store.c`. Done when: mode, current value, history, memory, units, angle and settings read back equal. Cheaper substitute: plain text with no check.
+- [ ] Write the format with a version and a checksum in `engine/store.c`. Done when: mode, current value, history, memory, units, angle, settings, both dates, date calculation mode, Add or Subtract and three offsets read back equal. Reject damaged dates and offsets. Cheaper substitute: plain text with no check.
 - [ ] Read any bytes in `engine/store.c`. Done when: each cut-off prefix and 100,000 random files give a clean start or the data and never a crash. Cheaper substitute: trusting the file.
 - [ ] Keep what a newer version wrote and this one does not know. Done when: an unknown field is still there after a save. Cheaper substitute: dropping it.
 - [ ] Replace the file in one step in `src/store_file.c`. Done when: killing the program at 200 random moments leaves the old or the new file. Cheaper substitute: writing in place.
@@ -661,7 +667,7 @@ Close it and find it as it was.
 2. Break the file. Done when: the program starts.
 
 - [ ] Save after each change, at most once a second, in `src/store_file.c`. Done when: a killed program loses no more than a second. Cheaper substitute: on closing only.
-- [ ] Come back to page, value, history, memory, units and window. Done when: each is read back for each page. Cheaper substitute: the page.
+- [ ] Come back to page, value, history, memory, units and window. Done when: each is read back for each page. Restore both dates, calculation mode, Add or Subtract and all three offsets and recalculate the result. Cheaper substitute: the page.
 - [ ] Start a new user with Standard and 0. Done when: no demo entry is ever there. Cheaper substitute: the fixture.
 - [ ] Bring the window back inside a screen that is still there. Done when: a removed monitor never hides it. Cheaper substitute: the old place.
 - [ ] Commit: `calculator: what waits for the next start`
