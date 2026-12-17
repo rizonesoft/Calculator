@@ -121,6 +121,23 @@ class Native(unittest.TestCase):
         self.program.unlink()
         self.assertIn("missing", self.check())
 
+    def test_launch_failure(self):
+        # A real file passes preflight, then the OS refuses to execute it.
+        producer = self.program
+        self.program = self.home / "not-executable"
+        self.program.write_bytes(b"invalid executable")
+        log = self.check()
+        self.assertIn("standard-dark", log)
+        self.assertFalse((self.home / "calls").exists())
+        failed, = self.home.glob("calculator-native-*")
+        self.assertTrue((failed / "standard-dark").is_dir())
+        self.assertFalse((failed / "layout.json").exists())
+        self.program = producer
+        self.check(ok=True)
+        self.assertEqual(len(list(self.home.glob("calculator-native-*"))), 2)
+        self.assertEqual(list((failed / "standard-dark").iterdir()), [])
+        self.assertFalse((failed / "layout.json").exists())
+
     def test_bad_producer(self):
         for fault in ("missing", "broken", "json", "mixed", "exit", "oversize", "change", "move"):
             with self.subTest(fault=fault):
