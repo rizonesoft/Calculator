@@ -126,12 +126,18 @@ Memory becomes a list, newest first. Standard and Scientific share it.
 
 ## 3. History of a thousand
 
+> **Started:** 2026-12-17T03:08Z
+
 `engine/history.h` holds 50 entries and cannot lose one of them.
 
 **Phase:** 1
 **Needs:** none
 **Surface:** no
 **Threat model:** the engine runs in a program and in a kernel: no system call, no floating point, no unbounded loop; every input, seed and stored byte is untrusted; one thread per game or calculation.
+
+**Corrected 2026-12-17:** Update the public history API and all three producers. Own the exact rational or word, mode, full expression, display and Programmer base, width and signedness. Exercise exact reuse of one third times three, changed Programmer settings and the longest Scientific expression. Bound storage and free it on eviction, removal, clearing, disabling and teardown. Prove that failed recording with a full ring leaves both calculation and list intact and permits retry.
+
+**Corrected 2026-12-17:** Use capacity-relative checks across repeated wraps. Insertion touches one slot and leaves the others in place. Compare every entry to a plain model through interleaved additions and 1,000 removals including first, middle and oldest. Reject invalid removals unchanged. Confirm disable clears a full list and suppresses all producers until re-enabled empty. Plant independent faults for capacity, eviction, order, metadata, exact recall, removal and disabling.
 
 **Build order:**
 
