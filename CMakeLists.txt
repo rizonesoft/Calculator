@@ -24,3 +24,12 @@ add_custom_command(OUTPUT "${KEYPAD_FIXTURE}"
 impossible_add_program(engine-tests CONSOLE TIER 0 SOURCES tests/engine_tests.c "${KEYPAD_FIXTURE}" ${ENGINE})
 impossible_add_program(standard-tests CONSOLE TIER 2 SOURCES tests/standard_tests.c ${STANDARD} ${ENGINE})
 impossible_add_program(store-tests CONSOLE TIER 0 SOURCES tests/store_tests.c src/store_file.c ${ENGINE})
+
+# Built only in the transaction test's temporary tree. Never part of app_build outputs.
+if(CALCULATOR_FILE_FAULTS)
+    add_executable(store-faults tests/store_tests.c src/store_file.c ${ENGINE})
+    _impossible_compile(store-faults)
+    target_compile_definitions(store-faults PRIVATE CALCULATOR_FILE_FAULTS)
+    target_link_options(store-faults PRIVATE -nostdlib -Wl,--entry=impossible_start -Wl,--subsystem,console -Wl,--gc-sections)
+    target_link_libraries(store-faults PRIVATE ImpossibleFileTest ImpossibleSDK)
+endif()

@@ -14,21 +14,41 @@ import zlib
 from pathlib import Path
 
 
+def build_faults(build, scratch):
+    # Reuse the app build's pinned toolchain in a separate, disposable test tree.
+    cache = {line.split(":", 1)[0]: line.split("=", 1)[1]
+             for line in (build / "CMakeCache.txt").read_text().splitlines()
+             if "=" in line and not line.startswith(("#", "/"))}
+    cmake = cache["CMAKE_COMMAND"]
+    keys = ("CMAKE_TOOLCHAIN_FILE", "CMAKE_MAKE_PROGRAM", "IMPOSSIBLE_LLVM", "IMPOSSIBLE_LLVM_RUNTIMES",
+            "IMPOSSIBLE_SDK_DIR", "Python3_EXECUTABLE", "CMAKE_BUILD_TYPE")
+    subprocess.check_call([cmake, "-S", Path(__file__).resolve().parents[1], "-B", scratch, "-G", "Ninja",
+                           "-DCALCULATOR_FILE_FAULTS=ON", *(f"-D{k}={cache[k]}" for k in keys)])
+    subprocess.check_call([cmake, "--build", scratch, "--target", "store-faults"])
+    return Path(scratch) / "store-faults.exe"
+
+
 class Storage(unittest.TestCase):
     @unittest.skipUnless(os.name == "nt" or "microsoft" in platform.release().lower(), "Windows host")
     def test_transactions(self):
         sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
         from check_native import launch, windows_path
         python = sys.executable if os.name == "nt" else os.getenv("WINDOWS_PYTHON", "python.exe")
-        launch([python, "-I", windows_path(Path(__file__).resolve()),
-                windows_path(Path(os.environ["IMPOSSIBLE_BUILD"]) / "store-tests.exe")], True, 180)
+        build = Path(os.environ["IMPOSSIBLE_BUILD"])
+        command = [python, "-I", windows_path(Path(__file__).resolve()), windows_path(build / "store-tests.exe")]
+        with tempfile.TemporaryDirectory() as scratch:
+            # prove.py runs Windows Python on a copy of the Linux build without the build toolchain.
+            if os.name != "nt" or build.name != "linux":
+                command.append(windows_path(build_faults(build, scratch)))
+            launch(command, True, 180)
 
 
 @contextlib.contextmanager
 def waiting(exe, path, value):
     with subprocess.Popen([exe, value, path], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as process:
         try:
-            assert process.stdout.readline().strip() == b"ready"
+            line = process.stdout.readline().strip()
+            assert line == b"ready", (value, line, process.poll())
             yield process
         finally:
             if process.poll() is None:
@@ -49,9 +69,10 @@ def save(exe, path, value):
     return path.read_bytes()
 
 
-def exercise(exe, root):
-    path = root / "Calculator data" / "state.bin"
-    path.parent.mkdir()
+def exercise(exe, root, faults):
+    os.environ["LOCALAPPDATA"] = str(root)
+    path = root / "Calculator" / "state.bin"
+    assert not path.parent.exists()
 
     def read(status, shown=b""):
         child = subprocess.run([exe, "--load", path], capture_output=True)
@@ -65,12 +86,48 @@ def exercise(exe, root):
     read(0, b"7")
     assert subprocess.call([exe, "--fail-memory", path]) == 0 and path.read_bytes() == new
 
+    other = root / "second profile"
+    other.mkdir()
+    alternate = other / "Calculator" / "state.bin"
+    env = dict(os.environ, LOCALAPPDATA=str(other))
+    subprocess.run([exe, "--three", alternate], cwd=other, env=env, input=b"x", capture_output=True, check=True)
+    assert alternate.read_bytes() == old and path.read_bytes() == new
+    assert subprocess.check_output([exe, "--load", path], cwd=other) == b"7"
+
+    if faults:
+        for option in ("--write", "--zero", "--flush", "--replace", "--abandon", "--short", "--collision", "--oom"):
+            path.write_bytes(new)
+            with waiting(faults, path, option) as writer:
+                assert path.read_bytes() == (old if option in ("--short", "--collision") else new), option
+                parts = list(path.parent.glob("state.bin.imtx-*.part"))
+                assert len(parts) == int(option == "--abandon"), option
+                release(writer)
+                assert writer.wait() == 0 and path.read_bytes() == old, option
+                assert not list(path.parent.glob("state.bin.imtx-*.part"))
+        for option in ("--write", "--flush", "--abandon", "--replace", "--short"):
+            path.write_bytes(new)
+            with waiting(faults, path, option) as writer:
+                writer.kill()
+                writer.wait()
+            assert path.read_bytes() == (old if option == "--short" else new)
+            read(0, b"3" if option == "--short" else b"7")
+            assert not list(path.parent.glob("state.bin.imtx-*.part"))
+        print("All eight SDK file faults verified with retry")
+
     damaged = path.with_name(path.name + ".damaged")
     path.write_bytes(b"broken")
     with path.open("rb") as held:
         read(16)
         assert held.read() == b"broken" and not damaged.exists()
-    read(2, b"0")
+    with waiting(exe, path, "--hold-lock") as owner:
+        with (subprocess.Popen([exe, "--load", path], stdout=subprocess.PIPE) as a,
+              subprocess.Popen([exe, "--load", path], stdout=subprocess.PIPE) as b):
+            time.sleep(.1)
+            assert a.poll() is None and b.poll() is None and path.read_bytes() == b"broken"
+            owner.kill()
+            owner.wait()
+            assert a.communicate()[0] == b.communicate()[0] == b"0"
+            assert sorted((a.returncode, b.returncode)) == [1, 2]
     assert damaged.read_bytes() == b"broken" and not path.exists()
     read(1, b"0")
     path.write_bytes(b"other")
@@ -88,6 +145,11 @@ def exercise(exe, root):
         release(writer)
         assert writer.wait() == 14 and path.read_bytes() == future
 
+    path.write_bytes(new)
+    with waiting(exe, path, "--three") as writer:
+        path.write_bytes(b"late damage")
+        release(writer)
+        assert writer.wait() == 18 and path.read_bytes() == b"late damage"
     path.write_bytes(new)
     path.chmod(stat.S_IREAD)
     try:
@@ -112,6 +174,18 @@ def exercise(exe, root):
             release(older)
             assert older.wait() == 0 and path.read_bytes() == (new if last == "--seven" else old)
 
+        with waiting(exe, path, first) as a, waiting(exe, path, last) as b:
+            release(a)
+            release(b)
+            assert a.wait() == b.wait() == 0 and path.read_bytes() in (old, new)
+
+        with waiting(exe, path, "--three") as a, waiting(exe, path, "--seven") as b:
+            victim, survivor = (a, b) if first == "--three" else (b, a)
+            victim.kill()
+            victim.wait()
+            release(survivor)
+            assert survivor.wait() == 0 and path.read_bytes() == (new if survivor is b else old)
+
     # Use a large, valid compatible extension to make the actual disk interval observable.
     def extend(snapshot):
         extra = b"X\0\0\0" + (131072).to_bytes(4, "little") + bytes(range(256)) * 512
@@ -121,8 +195,11 @@ def exercise(exe, root):
 
     save_reference = old
     old, new = extend(old), extend(new)
-    path.write_bytes(old)
-    assert save(exe, path, "--seven") == new
+    path.write_bytes(save_reference)
+    with waiting(exe, path, "--seven") as writer:
+        path.write_bytes(old)
+        release(writer)
+        assert writer.wait() == 0 and path.read_bytes() == new
     rng = random.Random(42)
     # Kill before the save, and immediately after publication, as well as during the random trials.
     for after in (False, True):
@@ -168,10 +245,16 @@ def exercise(exe, root):
         assert actual in (start, end)
         outcomes.add(actual == end)
     assert interrupted == 200 and outcomes == {False, True}, (interrupted, outcomes)
+    unrelated = path.with_name("state.bin.imtx-keep.part")
+    unrelated.write_bytes(b"keep")
+    read(0, b"7" if actual == new else b"3")
+    assert list(path.parent.glob("state.bin.imtx-*.part")) == [unrelated]
+    assert unrelated.read_bytes() == b"keep"
     print(f"200 whole snapshots, {interrupted} interrupted saves, both outcomes observed")
 
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
-        exercise(shutil.copyfile(sys.argv[1], root / "store-tests.exe"), root)
+        faults = shutil.copyfile(sys.argv[2], root / "store-faults.exe") if len(sys.argv) > 2 else None
+        exercise(shutil.copyfile(sys.argv[1], root / "store-tests.exe"), root, faults)

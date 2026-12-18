@@ -243,7 +243,9 @@ One format for mode, values, history, memory and settings.
 
 **Corrected 2026-12-17:** A valid snapshot must load. Each prefix, checksum failure or invalid known field is damaged. Unsupported versions, failed allocation and failed reads are distinct refusals. Leave the destination untouched on every refusal. Forbid saves after a failed initial read until a successful explicit reload resolves it. Test edit, retry and close without altering the unread original. Before binding the dependent file service adopt the SDK user folder, process coordination and distinct allocation status in a separate pin commit with green build.yml and local build.
 
-**Parked 2026-12-17:** Impossible SDK requests 1797480648103685-307e5f and 1797480793963444-5b5fc8. At c98d017 the SDK lacks a per-user application folder, crash-released writer coordination and a distinct im_read allocation failure. The codec and file operations for an already coordinated path are implemented and exercised in isolated Windows directories. Bind them under the SDK lock after adoption. Verify separate user roots, simultaneous quarantine and replacement, abandoned staging files, distinct read failures, short writes, failed flush and deterministic interruption inside the SDK transaction. Preserve the completed 200 random kill tests. Run the section round and completion on resumption.
+**Requested-by:** impossible/apps 1797580671486328-826e3f
+
+**Resolved 2026-12-18:** SDK D07 T01 §23 provides the per-user folder, transaction guard, distinct read allocation status and test-only file faults requested in 1797480648103685-307e5f and 1797480793963444-5b5fc8. Calculator adopted its green implementation 702bdfc in 23300e4.
 
 **Build order:**
 
@@ -253,10 +255,10 @@ One format for mode, values, history, memory and settings.
 - [x] Write the format with a version and a checksum in `engine/store.c`. Done when: mode, current value, history, memory, all twelve validated Converter pairs including swaps, angle, settings including System, Light or Dark preference, both dates, date calculation mode, Add or Subtract and three offsets read back equal. Reject damaged dates and offsets. Cheaper substitute: plain text with no check.
 - [x] Read any bytes in `engine/store.c`. Done when: every truncated prefix and 100,000 random non-snapshots are rejected without a crash or partial publication. Cheaper substitute: trusting the file.
 - [x] Keep what a newer version wrote and this one does not know. Done when: an unknown field is still there after a save. Cheaper substitute: dropping it.
-- [ ] Replace the file in one step in `src/store_file.c`. Done when: killing the program at 200 random moments leaves the old or the new file. Cheaper substitute: writing in place.
-- [ ] Set a damaged file aside as `.damaged` and say so once. Done when: the program starts clean and the old bytes are kept. Cheaper substitute: deleting it.
-- [ ] Let two copies of the program share the file. Done when: the last one closed wins whole, and no mixture is ever read. Cheaper substitute: a lock that stops the second.
-- [ ] Commit: `engine: everything that is kept`
+- [x] Replace the file in one step in `src/store_file.c`. Done when: killing the program at 200 random moments leaves the old or the new file. Cheaper substitute: writing in place.
+- [x] Set a damaged file aside as `.damaged` and say so once. Done when: the program starts clean and the old bytes are kept. Cheaper substitute: deleting it.
+- [x] Let two copies of the program share the file. Done when: the last one closed wins whole, and no mixture is ever read. Cheaper substitute: a lock that stops the second.
+- [x] Commit: `engine: everything that is kept`
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
 

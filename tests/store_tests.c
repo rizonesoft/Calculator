@@ -312,12 +312,73 @@ static bool refusal(void) {
     return true;
 }
 
+#ifdef CALCULATOR_FILE_FAULTS
+#include <impossible/file_test.h>
+
+static bool inject(StoreFile *file, Store *s, const char *command) {
+    static const struct {
+        const char *command;
+        im_file_fault_kind kind;
+    } cases[] = {{"--write", IM_FILE_FAULT_WRITE},
+                 {"--zero", IM_FILE_FAULT_WRITE_ZERO},
+                 {"--flush", IM_FILE_FAULT_FLUSH},
+                 {"--replace", IM_FILE_FAULT_REPLACE},
+                 {"--abandon", IM_FILE_FAULT_ABANDON_BEFORE_REPLACE},
+                 {"--short", IM_FILE_FAULT_WRITE_SHORT},
+                 {"--collision", IM_FILE_FAULT_STAGE_EXISTS},
+                 {"--oom", IM_FILE_FAULT_READ_ALLOC}};
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        if (!im_equal(command, cases[i].command)) continue;
+        im_file_fault_kind kind = cases[i].kind;
+        im_file_test_reset();
+        if (kind == IM_FILE_FAULT_READ_ALLOC) {
+            /* The hook also counts path conversions. Target the final read buffer allocation. */
+            Store *loaded = NULL;
+            CHECK(store_file_load(file, &loaded) == FILE_LOADED);
+            store_free(loaded);
+            uint64_t calls = im_file_test_get_stats().read_alloc_calls;
+            CHECK(calls && calls <= UINT32_MAX);
+            im_file_test_fail_next(kind, (uint32_t)calls - 1);
+            Store *prior = s;
+            CHECK(store_file_load(file, &prior) == FILE_NO_MEMORY && prior == s);
+            CHECK(store_file_save(file, s) == FILE_RELOAD_REQUIRED);
+            CHECK(store_file_load(file, &loaded) == FILE_LOADED);
+            store_free(loaded);
+            im_file_test_fail_next(kind, (uint32_t)calls - 1);
+            CHECK(store_file_save(file, s) == FILE_NO_MEMORY);
+            CHECK(store_file_save(file, s) == FILE_RELOAD_REQUIRED);
+            CHECK(store_file_load(file, &loaded) == FILE_LOADED);
+            store_free(loaded);
+            return true;
+        }
+        im_file_test_fail_next(kind, 0);
+        FileStatus result = store_file_save(file, s);
+        im_file_test_stats stats = im_file_test_get_stats();
+        CHECK(stats.write_calls >= 1);
+        if (kind == IM_FILE_FAULT_WRITE_SHORT) return result == FILE_SAVED && stats.write_calls >= 2;
+        if (kind == IM_FILE_FAULT_STAGE_EXISTS) return result == FILE_SAVED && stats.collision_retries >= 1;
+        CHECK(result == FILE_SAVE_FAILED);
+        CHECK(stats.flush_calls ==
+              (kind == IM_FILE_FAULT_WRITE || kind == IM_FILE_FAULT_WRITE_ZERO ? 0u : 1u));
+        return stats.replace_calls == (kind == IM_FILE_FAULT_REPLACE ? 1u : 0u);
+    }
+    return false;
+}
+#endif
+
 /* The test runner passes only paths in its fresh private directory. A single-byte
  * pipe barrier lets the parent choose the point at which the save may start. */
-static int writer(const char *path, const char *command) {
-    StoreFile file = {.path = path};
+static int writer(StoreFile *file, const char *command) {
+    if (im_equal(command, "--hold-lock")) {
+        im_file_lock *lock = NULL;
+        if (im_file_lock_acquire(file->path, 0, &lock) != IM_OK) return 1;
+        im_print("ready\n");
+        im_thread_sleep_ms(5000);
+        im_file_lock_release(lock);
+        return 1;
+    }
     Store *s = NULL;
-    FileStatus status = store_load_locked(&file, &s);
+    FileStatus status = store_file_load(file, &s);
     if (im_equal(command, "--read-failure")) {
         if (s || status != FILE_UNREADABLE) return 1;
         s = store_new();
@@ -333,22 +394,28 @@ static int writer(const char *path, const char *command) {
     if (im_equal(command, "--fail-memory")) {
         Store *prior = s;
         calc_fail_allocation(1, true);
-        bool rejected = store_load_locked(&file, &s) == FILE_NO_MEMORY && s == prior;
+        bool rejected = store_file_load(file, &s) == FILE_NO_MEMORY && s == prior;
         calc_fail_allocation(0, false);
-        bool blocked = store_save_locked(&file, s) == FILE_RELOAD_REQUIRED;
+        bool blocked = store_file_save(file, s) == FILE_RELOAD_REQUIRED;
         store_free(s);
         return rejected && blocked ? 0 : 1;
     }
     std_key(&s->standard, STD_KEY_C);
     std_key(&s->standard, im_equal(command, "--seven") ? STD_KEY_7 : STD_KEY_3);
+#ifdef CALCULATOR_FILE_FAULTS
+    if (!inject(file, s, command)) return 1;
+#endif
     if (!im_print("ready\n")) return 1;
     char *data = NULL;
     size_t n = 0;
     if (im_read_input(1, &data, &n) != IM_OK || n != 1) return 1;
     bool hold = data[0] == 'k';
     im_free(data);
-    FileStatus saved = store_save_locked(&file, s);
+    FileStatus saved = store_file_save(file, s);
     store_free(s);
+#ifdef CALCULATOR_FILE_FAULTS
+    if (im_equal(command, "--abandon") && im_file_test_get_stats().abandoned_cleaned != 1) return 1;
+#endif
     if (hold && saved == FILE_SAVED) {
         im_print("saved\n");
         im_thread_sleep_ms(2500);
@@ -360,8 +427,15 @@ int im_main(void) {
     int argc = 0;
     char **args = im_args(&argc);
     if (!args) return 1;
-    int result =
-        argc == 3 ? writer(args[2], args[1]) : (lists() && resume() && converter() && refusal() ? 0 : 1);
+    int result = 1;
+    if (argc == 3) {
+        StoreFile file = {0};
+        if (store_file_open(&file) == FILE_OPENED && im_equal(file.path, args[2]))
+            result = writer(&file, args[1]);
+        store_file_close(&file);
+    } else if (argc == 1) {
+        result = lists() && resume() && converter() && refusal() ? 0 : 1;
+    }
     im_args_free(args);
     return result;
 }

@@ -1,8 +1,7 @@
 #pragma once
 #include "store.h"
 
-/* File transaction primitives. The host supplies the resolved per-user path and holds
- * exclusive process coordination throughout each call, including any quarantine. */
+/* Each call owns a short cross-process transaction. */
 typedef enum {
     FILE_LOADED,
     FILE_FIRST_USE,
@@ -13,15 +12,20 @@ typedef enum {
     FILE_QUARANTINE_FAILED,
     FILE_SAVE_FAILED,
     FILE_RELOAD_REQUIRED,
-    FILE_SAVED
+    FILE_SAVED,
+    FILE_OPENED
 } FileStatus;
 
 typedef struct {
-    const char *path; /* borrowed, immutable for this session */
+    char *path; /* owned, immutable for this session */
     bool loaded;
 } StoreFile;
 
+/* Zero-initialize once. Close after the final save, including on error. */
+FileStatus store_file_open(StoreFile *file);
+void store_file_close(StoreFile *file);
+
 /* Publish a new owner only for loaded, first use and recovered. The caller releases
  * its previous state. A failed read disallows saving until an explicit reload. */
-FileStatus store_load_locked(StoreFile *file, Store **out);
-FileStatus store_save_locked(StoreFile *file, const Store *state);
+FileStatus store_file_load(StoreFile *file, Store **out);
+FileStatus store_file_save(StoreFile *file, const Store *state);

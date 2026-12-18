@@ -2,18 +2,50 @@
 #include <impossible/file.h>
 #include <impossible/text.h>
 
-static bool quarantine(const char *path) {
+FileStatus store_file_open(StoreFile *file) {
+    if (!file || file->path) return FILE_UNREADABLE;
+    char *dir = NULL;
+    im_result found = im_app_data_dir("Calculator", &dir);
+    if (found != IM_OK) return found == IM_NO_MEMORY ? FILE_NO_MEMORY : FILE_UNREADABLE;
+    im_text path = {0};
+    im_add(&path, dir);
+    im_free(dir);
+    im_add(&path, "\\state.bin");
+    if (path.failed) {
+        im_text_free(&path);
+        return FILE_NO_MEMORY;
+    }
+    *file = (StoreFile){.path = path.data};
+    return FILE_OPENED;
+}
+
+void store_file_close(StoreFile *file) {
+    if (!file) return;
+    im_free(file->path);
+    *file = (StoreFile){0};
+}
+
+static im_result begin(const StoreFile *file, im_file_lock **lock) {
+    im_result result = im_file_lock_acquire(file->path, 2000, lock);
+    if (result != IM_OK) return result;
+    result = im_file_lock_clean_abandoned(*lock, NULL);
+    if (result != IM_OK) im_file_lock_release(*lock);
+    return result;
+}
+
+static FileStatus quarantine(const char *path) {
     im_text name = {0};
     im_add(&name, path);
     im_add(&name, ".damaged");
-    im_result result = name.failed ? IM_FAILED : im_move(path, name.data);
+    im_result result = name.failed ? IM_NO_MEMORY : im_move(path, name.data);
     if (result == IM_EXISTS) {
         im_add(&name, ".");
         im_add_number(&name, im_now(), 1);
-        result = name.failed ? IM_FAILED : im_move(path, name.data);
+        result = name.failed ? IM_NO_MEMORY : im_move(path, name.data);
     }
     im_text_free(&name);
-    return result == IM_OK;
+    if (result == IM_NO_MEMORY) return FILE_NO_MEMORY;
+    return result == IM_OK ? FILE_RECOVERED : FILE_QUARANTINE_FAILED;
 }
 
 static FileStatus read_state(const char *path, Store **out, bool recover) {
@@ -22,6 +54,7 @@ static FileStatus read_state(const char *path, Store **out, bool recover) {
     im_result read = im_read(path, STORE_MAX, &bytes, &length);
     if (read == IM_MISSING) return FILE_FIRST_USE;
     if (read == IM_TOO_LARGE) return FILE_INCOMPATIBLE;
+    if (read == IM_NO_MEMORY) return FILE_NO_MEMORY;
     if (read != IM_OK) return FILE_UNREADABLE;
     StoreResult result = store_decode((const uint8_t *)bytes, length, out);
     im_free(bytes);
@@ -35,12 +68,12 @@ static FileStatus read_state(const char *path, Store **out, bool recover) {
         return FILE_INCOMPATIBLE;
     case STORE_DAMAGED:
         if (!recover) return FILE_RELOAD_REQUIRED;
-        return quarantine(path) ? FILE_RECOVERED : FILE_QUARANTINE_FAILED;
+        return quarantine(path);
     }
     return FILE_UNREADABLE;
 }
 
-FileStatus store_load_locked(StoreFile *file, Store **out) {
+FileStatus store_file_load(StoreFile *file, Store **out) {
     if (!file) return FILE_UNREADABLE;
     file->loaded = false;
     if (!file->path || !*file->path || !out) return FILE_UNREADABLE;
@@ -48,7 +81,14 @@ FileStatus store_load_locked(StoreFile *file, Store **out) {
     Store *clean = store_new();
     if (!clean) return FILE_NO_MEMORY;
     Store *decoded = NULL;
-    FileStatus result = read_state(file->path, &decoded, true);
+    im_file_lock *lock = NULL;
+    im_result started = begin(file, &lock);
+    if (started != IM_OK) {
+        store_free(clean);
+        return started == IM_NO_MEMORY ? FILE_NO_MEMORY : FILE_UNREADABLE;
+    }
+    FileStatus result = read_state(im_file_lock_path(lock), &decoded, true);
+    im_file_lock_release(lock);
     if (result == FILE_FIRST_USE || result == FILE_RECOVERED)
         decoded = clean;
     else
@@ -60,10 +100,9 @@ FileStatus store_load_locked(StoreFile *file, Store **out) {
     return result;
 }
 
-FileStatus store_save_locked(StoreFile *file, const Store *state) {
-    if (!file || !file->loaded || !state) return FILE_RELOAD_REQUIRED;
+static FileStatus save_locked(im_file_lock *lock, StoreFile *file, const Store *state) {
     Store *current = NULL;
-    FileStatus read = read_state(file->path, &current, false);
+    FileStatus read = read_state(im_file_lock_path(lock), &current, false);
     if (read != FILE_LOADED && read != FILE_FIRST_USE) {
         file->loaded = false;
         return read;
@@ -79,11 +118,18 @@ FileStatus store_save_locked(StoreFile *file, const Store *state) {
     StoreResult encoded = store_encode(&snapshot, &data, &length);
     store_free(current);
     if (encoded != STORE_OK) return encoded == STORE_MEMORY ? FILE_NO_MEMORY : FILE_SAVE_FAILED;
-    im_text unique = {0};
-    im_add_number(&unique, im_now(), 1);
-    im_result written =
-        unique.failed ? IM_FAILED : im_write(file->path, data, length, read == FILE_LOADED, unique.data);
-    im_text_free(&unique);
+    im_result written = im_file_lock_write(lock, data, length, read == FILE_LOADED);
     calc_free(data);
+    if (written == IM_NO_MEMORY) return FILE_NO_MEMORY;
     return written == IM_OK ? FILE_SAVED : FILE_SAVE_FAILED;
+}
+
+FileStatus store_file_save(StoreFile *file, const Store *state) {
+    if (!file || !file->loaded || !state) return FILE_RELOAD_REQUIRED;
+    im_file_lock *lock = NULL;
+    im_result started = begin(file, &lock);
+    if (started != IM_OK) return started == IM_NO_MEMORY ? FILE_NO_MEMORY : FILE_SAVE_FAILED;
+    FileStatus result = save_locked(lock, file, state);
+    im_file_lock_release(lock);
+    return result;
 }
