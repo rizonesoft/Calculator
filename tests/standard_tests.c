@@ -134,6 +134,26 @@ static void test_digits(Calculator *a) {
     }
 }
 
+static void test_fallback(Calculator *a) {
+    const char *sample = "1√πˣʸ2";
+    im_text_style style = calculator_style(a, 400, false);
+    style.font_size = 16 * IM_ONE;
+    im_text_layout layout;
+    if (!im_text_layout_build(&layout, im_host_allocator(&a->host), sample, txt_len(sample), &style)) {
+        TEST(false);
+        return;
+    }
+    TEST(layout.glyph_count == 6 && a->fallback.count == 1);
+    if (layout.glyph_count == 6 && a->fallback.count == 1) {
+        for (int i = 0; i < 6; i++) {
+            const im_text_glyph *g = &layout.glyphs[i];
+            TEST(g->glyph_id && !g->missing_cp);
+            TEST(g->font == (i == 0 || i == 5 ? style.font : a->fallback.entries[0].font));
+        }
+    }
+    im_text_layout_destroy(&layout);
+}
+
 static void test_advances(Calculator *a) {
     static const struct {
         int cp, size, weight, advance;
@@ -141,7 +161,11 @@ static void test_advances(Calculator *a) {
 #include "advances.inc"
     };
     for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
-        const im_font *face = calculator_face(a, cases[i].weight, cases[i].cp);
+        im_text_style style = calculator_style(a, cases[i].weight, false);
+        uint32_t cp = cases[i].cp, missing = 0;
+        const im_font *face = im_fallback_resolve_cluster(style.font, style.fallback, &cp, 1, 0, &missing);
+        TEST(face && !missing);
+        if (!face) continue;
         uint16_t id = im_font_glyph_index(face, cases[i].cp);
         im_glyph_metrics metrics;
         TEST(id && im_font_glyph_metrics(face, id, &metrics));
@@ -295,8 +319,19 @@ static void test_appearance(im_window *w) {
         TEST(false);
         return;
     }
-    /* A changing suffix must not move the leading 8 of a right-aligned result. */
+    /* The SDK draws the actual missing scalar in hex, even alongside mathematical marks. */
     system_style.palette.theme = IM_DARK;
+    uint32_t first[320 * 58];
+    for (int i = 0; i < 2; i++) {
+        txt_set(a->shown, sizeof a->shown, i ? "√πˣʸ\u0379" : "√πˣʸ\u0378");
+        w->paint(w, &canvas);
+        TEST(!a->failed);
+        if (!i)
+            memcpy(first, canvas.pixels + 96 * 320, sizeof first);
+        else
+            TEST(memcmp(first, canvas.pixels + 96 * 320, sizeof first) != 0);
+    }
+    /* A changing suffix must not move the leading 8 of a right-aligned result. */
     int start[2] = {320, 320};
     for (int i = 0; i < 2; i++) {
         txt_set(a->shown, sizeof a->shown, i ? "8444" : "8111");
@@ -716,6 +751,7 @@ int im_main(void) {
     TEST(im_font_glyph_metrics(&a.regular, im_font_glyph_index(&a.regular, '1'), &glyph));
     TEST(im_font_scale_units(&a.regular, glyph.advance_width, 16 * IM_ONE) == 565248);
     test_digits(&a);
+    test_fallback(&a);
     test_advances(&a);
     w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = '7'});
     TEST(w.event(&w, &(im_event){.kind = IM_WINDOW_FOCUS_LOST}));

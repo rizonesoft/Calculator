@@ -14,7 +14,8 @@ const PageSpec pages[PAGE_COUNT] = {
 };
 
 static im_fixed measure(Calculator *a, const char *text, int size) {
-    im_text_style style = {.font = &a->semibold, .font_size = size * IM_ONE, .kerning = true};
+    im_text_style style = calculator_style(a, 600, false);
+    style.font_size = size * IM_ONE;
     im_text_layout layout;
     if (!text || !im_text_layout_build(&layout, im_host_allocator(&a->host), text, txt_len(text), &style))
         return 0;

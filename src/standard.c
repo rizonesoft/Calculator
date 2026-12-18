@@ -345,6 +345,7 @@ bool calculator_init(Calculator *a, im_window *window) {
 }
 
 void calculator_free(Calculator *a) {
+    im_font_fallback_destroy(&a->fallback);
     sci_free(&a->sci);
     std_free(&a->calc);
     history_clear(&a->history);

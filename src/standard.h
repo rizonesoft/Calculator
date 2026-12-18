@@ -1,7 +1,7 @@
 #pragma once
 #include "colours.h"
 #include "engine.h"
-#include "font.h"
+#include "ui/text.h"
 #include "host.h"
 #include <impossible/window.h>
 
@@ -18,7 +18,8 @@ typedef struct {
     bool blocked[256];
     History history;
     im_host host;
-    im_font thin, regular, semibold, bold, math;
+    im_font thin, regular, label_regular, semibold, bold;
+    im_font_fallback fallback;
     ThemeChoice theme;
     int width, height, dpi;
     int hover, down, focus;
@@ -30,7 +31,7 @@ typedef struct {
     char shown[256], expression[2 * HISTORY_EXPR_MAX];
 } Calculator;
 
-const im_font *calculator_face(const Calculator *a, int weight, uint32_t cp);
+im_text_style calculator_style(const Calculator *a, int weight, bool readout);
 bool calculator_faces(Calculator *app);
 bool calculator_init(Calculator *app, im_window *window);
 void calculator_free(Calculator *app);

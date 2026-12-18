@@ -29,7 +29,8 @@ static im_radii corners(int radius) {
 static void label(Paint *p, PadRect box, const char *text, int weight, int size, uint32_t color, bool end,
                   bool fit) {
     if (!*text) return;
-    im_text_style style = {.font = calculator_face(p->app, weight, 0), .color = color, .kerning = true};
+    im_text_style style = calculator_style(p->app, weight, end);
+    style.color = color;
     /* Right-aligned readouts use tabular digits. Keep control labels proportional. */
     static const im_opentype_feature tabular = {IM_OT_TAG('t', 'n', 'u', 'm'), 1};
     if (end) {
@@ -48,25 +49,6 @@ static void label(Paint *p, PadRect box, const char *text, int weight, int size,
             p->app->failed = true;
             return;
         }
-        /* Keep the SDK baseline and kerning for the label. Math marks have their own face and advance. */
-        im_fixed shift = 0;
-        for (uint32_t g = 0; g < layout.glyph_count; g++) {
-            im_text_glyph *item = &layout.glyphs[g];
-            item->x += shift;
-            if (item->glyph_id) continue;
-            uint32_t cp;
-            im_utf8_decode(text + item->byte_offset, bytes - item->byte_offset, &cp);
-            const im_font *math = calculator_face(p->app, weight, cp);
-            im_glyph_metrics metrics;
-            uint16_t id = im_font_glyph_index(math, cp);
-            if (!id || !im_font_glyph_metrics(math, id, &metrics)) {
-                im_text_layout_destroy(&layout);
-                p->app->failed = true;
-                return;
-            }
-            shift += im_font_scale_units(math, metrics.advance_width, style.font_size) - item->nominal_adv;
-        }
-        layout.width += shift;
         if (layout.width <= space * IM_ONE || i == minimum) break;
         im_text_layout_destroy(&layout);
     }
@@ -88,22 +70,7 @@ static void label(Paint *p, PadRect box, const char *text, int weight, int size,
     int x = left + (end ? spare : spare / 2);
     if (fit && spare < 0 && p->app->scroll_start) x = left;
     int y = box.y * IM_ONE + (box.h * IM_ONE - layout.height) / 2;
-    for (uint32_t g = 0; g < layout.glyph_count; g++) {
-        const im_text_glyph *item = &layout.glyphs[g];
-        const im_font *font = style.font;
-        uint16_t id = item->glyph_id;
-        if (!id) {
-            uint32_t cp;
-            im_utf8_decode(text + item->byte_offset, bytes - item->byte_offset, &cp);
-            font = calculator_face(p->app, weight, cp);
-            id = im_font_glyph_index(font, cp);
-        }
-        int64_t gx = (int64_t)x + item->x;
-        if (gx < INT32_MIN || gx > INT32_MAX) continue;
-        if (!im_font_draw_glyph(&viewport, p->alloc, font, id, (im_fixed)gx, y + item->y, style.font_size,
-                                color))
-            p->app->failed = true;
-    }
+    if (!im_text_layout_draw(&viewport, p->alloc, &layout, &style, x, y)) p->app->failed = true;
     if (clipped && viewport.layers) im_layer_pop_clip(viewport.layers);
     im_text_layout_destroy(&layout);
 }

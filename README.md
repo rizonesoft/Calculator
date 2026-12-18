@@ -28,4 +28,4 @@ Each invocation gets `--design-state <slug> --theme <dark|light> --out <empty fo
 
 GPL-3.0-only. See [LICENSE](LICENSE).
 
-[Selenium UI 1.103](assets/fonts/OFL.txt) (Impossible Fonts v2.013, `93c45a00`) and [Argon Regular](assets/fonts/Argon-OFL.txt) from Impossible Fonts are distributed under the SIL Open Font License 1.1. Argon supplies the mathematical symbols absent from Selenium UI.
+[Selenium UI 1.103](assets/fonts/OFL.txt) (Impossible Fonts v2.013, `93c45a00`) and [Argon Regular](assets/fonts/Argon-OFL.txt) from Impossible Fonts are distributed under the SIL Open Font License 1.1. Fixed Regular labels use the approved preview’s [Selenium UI 1.101](assets/fonts/OFL.txt) from Impossible Fonts `da56638`. The SDK uses Argon for characters missing from the selected face, including √, π, ˣ and ʸ in those labels. Changing readouts retain Selenium UI 1.103 with tabular digits. The SDK draws a hexadecimal code point box when neither face covers a character.
