@@ -28,4 +28,4 @@ Each invocation gets `--design-state <slug> --theme <dark|light> --out <empty fo
 
 GPL-3.0-only. See [LICENSE](LICENSE).
 
-[Selenium UI](assets/fonts/OFL.txt) and [Argon Regular](assets/fonts/Argon-OFL.txt) from Impossible Fonts are distributed under the SIL Open Font License 1.1. Argon supplies the mathematical symbols absent from Selenium UI.
+[Selenium UI 1.103](assets/fonts/OFL.txt) (Impossible Fonts v2.013, `93c45a00`) and [Argon Regular](assets/fonts/Argon-OFL.txt) from Impossible Fonts are distributed under the SIL Open Font License 1.1. Argon supplies the mathematical symbols absent from Selenium UI.

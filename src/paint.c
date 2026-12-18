@@ -30,6 +30,13 @@ static void label(Paint *p, PadRect box, const char *text, int weight, int size,
                   bool fit) {
     if (!*text) return;
     im_text_style style = {.font = calculator_face(p->app, weight, 0), .color = color, .kerning = true};
+    /* Right-aligned readouts use tabular digits. Keep control labels proportional. */
+    static const im_opentype_feature tabular = {IM_OT_TAG('t', 'n', 'u', 'm'), 1};
+    if (end) {
+        style.features = &tabular;
+        style.feature_count = 1;
+    }
+    if (fit) style.letter_spacing = -p->surface.scale;
     size_t bytes = txt_len(text);
     int minimum = fit ? 12 : size;
     int inset = end ? px(p, fit ? 7 : 9) : 0;
@@ -57,15 +64,9 @@ static void label(Paint *p, PadRect box, const char *text, int weight, int size,
                 p->app->failed = true;
                 return;
             }
-            shift += im_font_scale_units(math, metrics.advance_width, style.font_size) - item->advance;
+            shift += im_font_scale_units(math, metrics.advance_width, style.font_size) - item->nominal_adv;
         }
         layout.width += shift;
-        if (fit && layout.glyph_count > 1) {
-            im_fixed tracking = p->surface.scale;
-            for (uint32_t g = 1; g < layout.glyph_count; g++)
-                layout.glyphs[g].x -= (im_fixed)g * tracking;
-            layout.width -= (im_fixed)(layout.glyph_count - 1) * tracking;
-        }
         if (layout.width <= space * IM_ONE || i == minimum) break;
         im_text_layout_destroy(&layout);
     }

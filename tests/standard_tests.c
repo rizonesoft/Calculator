@@ -2,6 +2,7 @@
 #include "../src/standard.h"
 #include "../src/surface.h"
 #include <impossible/file.h>
+#include "ui/text.h"
 
 static int failures, reads, writes;
 static char clipboard[256];
@@ -92,6 +93,44 @@ static void test_paint(im_window *w) {
         TEST(calculator_bounds(a, 5, &r) && r.x == (9 * dpi + 48) / 96);
         TEST(r.y == (194 * dpi + 48) / 96);
         im_free(canvas.pixels);
+    }
+}
+
+static void test_digits(Calculator *a) {
+    static const int original[2][10] = {{1137, 824, 1137, 1137, 1180, 1137, 1143, 1098, 1137, 1143},
+                                        {1055, 730, 1055, 1055, 1087, 1055, 1055, 1022, 1055, 1055}};
+    for (int light = 0; light < 2; light++) {
+        const im_font *face = light ? &a->thin : &a->semibold;
+        im_fixed size = (light ? 40 : 43) * IM_ONE;
+        for (int numeric = 0; numeric < 2; numeric++) {
+            im_text_style style = {.font = face, .font_size = size, .kerning = true};
+            static const im_opentype_feature tnum = {IM_OT_TAG('t', 'n', 'u', 'm'), 1};
+            if (numeric) {
+                style.features = &tnum;
+                style.feature_count = 1;
+                style.letter_spacing = -IM_ONE;
+            }
+            im_text_layout layout;
+            if (!im_text_layout_build(&layout, im_host_allocator(&a->host), "0123456789", 10, &style)) {
+                TEST(false);
+                continue;
+            }
+            TEST(layout.glyph_count == 10);
+            im_fixed x = 0;
+            for (int i = 0; i < 10 && i < (int)layout.glyph_count; i++) {
+                const im_text_glyph *g = &layout.glyphs[i];
+                int units = numeric ? (light ? 1087 : 1180) : original[light][i];
+                im_fixed width = im_font_scale_units(face, units, size);
+                TEST(g->glyph_id && g->nominal_adv == width);
+                if (numeric) {
+                    TEST(g->x == x);
+                    for (int j = 0; j < i; j++) TEST(g->glyph_id != layout.glyphs[j].glyph_id);
+                    x += width - (i == 9 ? 0 : IM_ONE);
+                }
+            }
+            if (numeric) TEST(layout.width == x);
+            im_text_layout_destroy(&layout);
+        }
     }
 }
 
@@ -256,6 +295,18 @@ static void test_appearance(im_window *w) {
         TEST(false);
         return;
     }
+    /* A changing suffix must not move the leading 8 of a right-aligned result. */
+    system_style.palette.theme = IM_DARK;
+    int start[2] = {320, 320};
+    for (int i = 0; i < 2; i++) {
+        txt_set(a->shown, sizeof a->shown, i ? "8444" : "8111");
+        w->paint(w, &canvas);
+        for (int y = 103; y < 155; y++)
+            for (int x = 9; x < start[i]; x++)
+                if ((canvas.pixels[320 * y + x] & 255) > 160) start[i] = x;
+    }
+    TEST(start[0] < 320 && start[0] == start[1]);
+    calculator_present_value(a);
     for (int light = 0; light < 2; light++) {
         system_style.palette.theme = light ? IM_LIGHT : IM_DARK;
         im_palette palette = system_style.palette;
@@ -664,6 +715,7 @@ int im_main(void) {
     im_glyph_metrics glyph;
     TEST(im_font_glyph_metrics(&a.regular, im_font_glyph_index(&a.regular, '1'), &glyph));
     TEST(im_font_scale_units(&a.regular, glyph.advance_width, 16 * IM_ONE) == 565248);
+    test_digits(&a);
     test_advances(&a);
     w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = '7'});
     TEST(w.event(&w, &(im_event){.kind = IM_WINDOW_FOCUS_LOST}));

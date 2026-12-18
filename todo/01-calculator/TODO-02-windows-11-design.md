@@ -415,9 +415,11 @@ The approved page. Press, hold, cancel and repeat are in `src/standard.c` alread
 
 **Requested-by:** impossible/apps 1797516880405580-d92104
 
-Calculator 29f4bc6 pins the implementation of shared tracking, OpenType tabular digits, GSUB shaping and bundled Lato and Liberation Sans at SDK f28a9b2. SDK stamp 696ea41 differs only in reviews and the plan. Its live job 154373434815 failed. Adopt the stamp when green or a green descendant that also satisfies the text probe. SDK request 1797517705461012-02a33d tracks the build. Keep the approved Selenium UI and Argon faces.
+**Requested-by:** impossible/apps 1797551870748332-826b1e
 
-Verify all ten digit advances with explicit `tnum` in Selenium UI Semibold at 43 px and Light at 40 px. The approved page still gives unequal widths in those weights. SDK request 1797517405780447-4259c6 tracks the font correction. Use `im_text_style.letter_spacing` for the result and remove the manual glyph shifts in `src/paint.c`. Preserve the approved references and comparison limits.
+Calculator 03c929f adopted SDK 553ec37, a green descendant of 696ea41 with shared tracking and OpenType substitution. The text probe still requires SDK D01 T02 §11 for glyph positioning.
+
+**Updated 2026-12-18:** Impossible Fonts v2.013 at 93c45a00 supplies Selenium UI 1.103 for request 1797517405780447-4259c6. The native readouts use explicit `tnum` and the result uses `im_text_style.letter_spacing`. Keep the ten-digit checks in Semibold at 43 px and Light at 40 px, the unchanged default advances and the rendered alignment test. Compare the finished Standard page against the approved references without changing their limits.
 
 **Phase:** 2
 **Needs:** display-session, text
