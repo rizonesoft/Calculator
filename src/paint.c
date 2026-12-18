@@ -26,9 +26,12 @@ static im_radii corners(int radius) {
     return (im_radii){v, v, v, v};
 }
 
-static void label(Paint *p, PadRect box, const char *text, int weight, int size, uint32_t color, bool end,
-                  bool fit) {
+typedef enum { KEY_LABEL, HEADING, ROW_ACTION, READOUT } LabelRole;
+
+static void label(Paint *p, PadRect box, const char *text, int weight, int size, uint32_t color,
+                  LabelRole role, bool fit) {
     if (!*text) return;
+    bool end = role == READOUT;
     im_text_style style = calculator_style(p->app, weight, end);
     style.color = color;
     /* Right-aligned readouts use tabular digits. Keep control labels proportional. */
@@ -67,9 +70,16 @@ static void label(Paint *p, PadRect box, const char *text, int weight, int size,
         left = 0;
     }
     int spare = space * IM_ONE - layout.width;
-    int x = left + (end ? spare : spare / 2);
+    int x = left + (end ? spare : role == HEADING ? 0 : spare / 2);
     if (fit && spare < 0 && p->app->scroll_start) x = left;
     int y = box.y * IM_ONE + (box.h * IM_ONE - layout.height) / 2;
+    if ((role == HEADING || role == ROW_ACTION) && layout.line_count) {
+        /* Centre the row line box using whole pixel ascent and descent as in the page. */
+        int baseline = layout.lines[0].baseline;
+        int ascent = (baseline + IM_ONE / 2) / IM_ONE;
+        int descent = (layout.height - baseline + IM_ONE / 2) / IM_ONE;
+        y = (box.y + (box.h + ascent - descent) / 2) * IM_ONE - baseline;
+    }
     if (!im_text_layout_draw(&viewport, p->alloc, &layout, &style, x, y)) p->app->failed = true;
     if (clipped && viewport.layers) im_layer_pop_clip(viewport.layers);
     im_text_layout_destroy(&layout);
@@ -96,11 +106,13 @@ static void first_row(Paint *p) {
         if (item->icon) {
             im_surface pixels = p->surface;
             pixels.scale = IM_ONE;
-            if (!im_icon_draw(&pixels, p->alloc, item->icon, IM_ICON_REGULAR, bounds(r), item->ink,
-                              p->colors.accent, false))
+            if (!im_icon_draw_grid(&pixels, p->alloc, item->icon, IM_ICON_REGULAR, IM_ICON_GRID_20, bounds(r),
+                                   item->ink, p->colors.accent, false))
                 a->failed = true;
         }
-        if (item->text) label(p, r, item->text, item->weight, item->size, item->ink, false, false);
+        if (item->text)
+            label(p, r, item->text, item->weight, item->size, item->ink,
+                  item->control == NO_CONTROL ? HEADING : ROW_ACTION, false);
     }
 }
 
@@ -155,7 +167,7 @@ static void control(Paint *p, int i) {
         im_fill_argb(&p->surface, rect, radius,
                      im_brush_over(&p->surface.palette, IM_BRUSH_SubtleFillColorSecondary, 0, 0, IM_ONE));
     if (i == RESULT)
-        label(p, r, a->shown, 600, 43, c.ink, true, true);
+        label(p, r, a->shown, 600, 43, c.ink, READOUT, true);
     else if (k) {
         const char *name = k->action == STD_KEY_BACKSPACE ? "Backspace" : k->label;
         int size = k->action == STD_KEY_BACKSPACE || i < 5 ? 12 : number ? 21 : equals ? 25 : op ? 23 : 16;
@@ -164,7 +176,7 @@ static void control(Paint *p, int i) {
                          : selected        ? c.action_text
                          : op && !contrast ? c.accent
                                            : c.button_text;
-        label(p, r, name, number || equals || i < 5 ? 600 : 400, size, color, false, false);
+        label(p, r, name, number || equals || i < 5 ? 600 : 400, size, color, KEY_LABEL, false);
     }
     if (shrink) {
         im_fill_argb(&p->surface, rect, radius, c.pressed);
@@ -210,7 +222,7 @@ void calculator_paint(im_window *window, im_canvas *canvas) {
     first_row(&p);
     if (a->page == STANDARD_PAGE) {
         label(&p, (PadRect){px(&p, 9), px(&p, 77), a->width - 2 * px(&p, 9), px(&p, 27)},
-              a->notice ? a->notice : a->expression, 400, 15, c.dim, true, false);
+              a->notice ? a->notice : a->expression, 400, 15, c.dim, READOUT, false);
         im_fill_argb(&p.surface,
                      bounds((PadRect){px(&p, 9), px(&p, 156), a->width - 2 * px(&p, 9), px(&p, 1)}),
                      corners(0), c.rule);
@@ -221,7 +233,7 @@ void calculator_paint(im_window *window, im_canvas *canvas) {
                            : a->sci.finished || a->sci.error || !a->sci.length ? a->sci.display
                                                                                : a->sci.text;
         label(&p, (PadRect){px(&p, 9), px(&p, 96), a->width - 2 * px(&p, 9), px(&p, 58)}, text, 600, 43,
-              c.ink, true, true);
+              c.ink, READOUT, true);
     }
     if (window->backdrop_active) calculator_present(&p.surface);
 }

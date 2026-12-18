@@ -175,6 +175,7 @@ static void activate(im_window *window, int control) {
 
 static void cancel(Calculator *app) {
     app->down = NO_CONTROL;
+    app->pointer = 0;
     app->repeated = false;
     app->repeat_at = 0;
 }
@@ -330,6 +331,8 @@ bool calculator_init(Calculator *a, im_window *window) {
                           .backdrop = IM_BACKDROP_MICA,
                           .event = calculator_event,
                           .tick = calculator_tick};
+    a->set_minimum = im_window_set_min_size;
+    a->set_client = im_window_set_client_size;
     im_win_host_init(&a->host, window);
     history_init(&a->history);
     if (!im_win_host_add_clipboard(&a->host) || !std_init(&a->calc, &a->history)) return false;

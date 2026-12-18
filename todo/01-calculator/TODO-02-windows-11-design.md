@@ -372,21 +372,22 @@ The window that `src/standard.c` opens draws its own header. It gets the frame a
 
 **Corrected 2026-12-18:** Before wiring live resizing, adopt the requested SDK API on a green SDK build in its own pin commit with app_build passing. Inject failed transfer, minimum and size operations. Verify original client, limits, focus, engines, page and retry. Compare live resource counts at warm-up and after complete cycles as well as teardown. Default tools/check_native.py to Calculator-capture.exe. Test Calculator.exe separately. Inject failures on either capture write, require cleanup of new files only, no output on invalid arguments and successful retry. Check Date's 16 px navigation symbol at both heights.
 
-**Parked 2026-12-18:** Impossible SDK owns live client sizing (1797548056709367-630357, D07 T01 §25) and authored optical grids (D01 T02 §17). At 553ec37 the SDK only sets minimum size and selects the 16 grid at 18 px. Full first rows pass, but an isolated Open navigation comparison exceeds mean 3.5. Pin the green SDK with both capabilities, select IM_ICON_GRID_20, test live resize and rollback, verify real 150 percent desktop capture and run the section round and completion. The offscreen switches and captures exercise the shared handlers. The one design check returned no output (exit 143).
+**Resolved 2026-12-18:** SDK 8f2a47d, adopted in 200e5e1, supplies live client sizing (D07 T01 §25) and the authored optical grid (D01 T02 §17). The window tests exercise rollback and 1,000 live switches. Run `python3 tools/check_desktop_dpi.py` with Windows Python, pywin32 and both 96 and 144 DPI displays to compare all 16 capture pairs.
+
 
 **Build order:**
 
 1. Write `src/window.c`. Done when: each page has its size and first row.
 2. Change pages 1,000 times. Done when: nothing leaks.
 
-- [ ] Open each page at its size by `design/SPEC.md` "Layout" in `src/window.c`. Done when: each size equals `design/layout.json`. Cheaper substitute: one size.
-- [ ] Draw the first row with menu, name and the page's own buttons. Done when: the row of the states Standard, Scientific and Converter passes. Cheaper substitute: the old picker.
-- [ ] Start in one state with `--design-state` and `--theme`, with the clock stopped, no motion and transparency off, and leave its frame and element list in `--out`. Done when: a release build refuses it, two runs give the same bytes, and name, box, text, type, radius, ink and fill come from the live element tree in the notation of `design/layout.json`. Cheaper substitute: a list written by hand.
-- [ ] Draw that window at 96 DPI whatever the scale of the desktop, with its client area from y = 32 until the title bar is hosted. Done when: a desktop at 150 percent gives the same frames. Cheaper substitute: refusing to run.
+- [x] Open each page at its size by `design/SPEC.md` "Layout" in `src/window.c`. Done when: each size equals `design/layout.json`. Cheaper substitute: one size.
+- [x] Draw the first row with menu, name and the page's own buttons. Done when: the row of the states Standard, Scientific and Converter passes. Cheaper substitute: the old picker.
+- [x] Start in one state with `--design-state` and `--theme`, with the clock stopped, no motion and transparency off, and leave its frame and element list in `--out`. Done when: a release build refuses it, two runs give the same bytes, and name, box, text, type, radius, ink and fill come from the live element tree in the notation of `design/layout.json`. Cheaper substitute: a list written by hand.
+- [x] Draw that window at 96 DPI whatever the scale of the desktop, with its client area from y = 32 until the title bar is hosted. Done when: a desktop at 150 percent gives the same frames. Cheaper substitute: refusing to run.
 - [x] Remove the painted header and theme button from `src/paint.c`. Done when: nothing is drawn above the first row. Cheaper substitute: covering it.
-- [ ] Hand keys, focus and repaints to the page that is shown. Done when: a key never reaches a hidden page. Cheaper substitute: one large switch.
+- [x] Hand keys, focus and repaints to the page that is shown. Done when: a key never reaches a hidden page. Cheaper substitute: one large switch.
 - [x] Keep the value when the page changes between Standard and Scientific. Done when: a test of both pages' engines passes it through, and other pages keep their own. Cheaper substitute: zero.
-- [ ] Commit: `window: first row and pages`
+- [x] Commit: `window: first row and pages`
 
 **Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.
 

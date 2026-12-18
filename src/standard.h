@@ -14,6 +14,8 @@ typedef struct {
     Prog prog;
     Page page;
     FirstRow row;
+    bool (*set_minimum)(im_window *, int, int);
+    bool (*set_client)(im_window *, int, int);
     int category, command;
     bool blocked[256];
     History history;

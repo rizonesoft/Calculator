@@ -87,24 +87,28 @@ bool calculator_row(Calculator *a, Page page, int width, FirstRow *row) {
     return true;
 }
 
-static int transfer(Calculator *a, Page page) {
-    Standard *s = &a->calc;
-    Scientific *sci = &a->sci;
-    if (s->error || sci->error) return CALC_OK;
-    if (a->page == STANDARD_PAGE && page == SCIENTIFIC_PAGE && (!sci->length || sci->finished)) {
-        if (!s->entering) return sci_recall(sci, &s->cur);
-        Num value = num_parse(s->entry, txt_len(s->entry));
-        int err = num_err(&value);
-        if (!err) err = sci_recall(sci, &value);
-        num_free(&value);
-        return err;
+/* Lower limits before shrinking. Raising them first can grow the native client even
+ * if the subsequent size request fails. The SDK rolls back a failed client fit. */
+static bool resize_page(im_window *w, const PageSpec *spec) {
+    Calculator *a = w->user;
+    if (!w->state) {
+        w->width = w->min_width = spec->width;
+        w->height = w->min_height = spec->height;
+        return true;
     }
-    if (a->page == SCIENTIFIC_PAGE && page == STANDARD_PAGE && sci->finished && s->pending == STD_OP_NONE) {
-        int error = std_paste(s, &sci->ans);
-        if (!error) a->places = 0;
-        return error;
+    int mw = w->min_width, mh = w->min_height;
+    int width = w->width, height = w->height;
+    if (!a->set_minimum(w, 0, 0)) return false;
+    if (!a->set_client(w, spec->width, spec->height)) {
+        im_window_set_min_size(w, mw, mh);
+        return false;
     }
-    return CALC_OK;
+    if (!a->set_minimum(w, spec->width, spec->height)) {
+        if (!im_window_set_client_size(w, width, height)) a->failed = true;
+        im_window_set_min_size(w, mw, mh);
+        return false;
+    }
+    return true;
 }
 
 bool calculator_switch(im_window *w, Page page) {
@@ -114,9 +118,40 @@ bool calculator_switch(im_window *w, Page page) {
     const PageSpec *spec = &pages[page];
     FirstRow next;
     if (!calculator_row(a, page, spec->width, &next)) return false;
-    /* SDK request 1797548056709367-630357. Never commit a different page under stale native bounds. */
-    if (w->state && (spec->width != w->min_width || spec->height != w->min_height)) return false;
-    if (transfer(a, page)) return false;
+
+    /* Stage only the operand being replaced. Other numbers, history and memory stay
+     * borrowed until the SDK accepts the entire window change. */
+    Standard *s = &a->calc;
+    Scientific *sci = &a->sci;
+    bool valid = !s->error && !sci->error;
+    if (valid && a->page == STANDARD_PAGE && page == SCIENTIFIC_PAGE && (!sci->length || sci->finished)) {
+        Scientific staged = *sci;
+        staged.ans = (Num){0};
+        Num typed = {0};
+        if (s->entering) typed = num_parse(s->entry, txt_len(s->entry));
+        int err = s->entering ? num_err(&typed) : CALC_OK;
+        if (!err) err = sci_recall(&staged, s->entering ? &typed : &s->cur);
+        num_free(&typed);
+        if (err || !resize_page(w, spec)) {
+            num_free(&staged.ans);
+            return false;
+        }
+        num_free(&sci->ans);
+        *sci = staged;
+    } else if (valid && a->page == SCIENTIFIC_PAGE && page == STANDARD_PAGE && sci->finished &&
+               s->pending == STD_OP_NONE) {
+        Standard staged = *s;
+        staged.cur = (Num){0};
+        if (std_paste(&staged, &sci->ans) || !resize_page(w, spec)) {
+            num_free(&staged.cur);
+            return false;
+        }
+        num_free(&s->cur);
+        *s = staged;
+        a->places = 0;
+    } else if (!resize_page(w, spec)) {
+        return false;
+    }
     for (int i = 0; i < 256; ++i)
         /* Modifier keys have no repeating action or queued text of their own. */
         if (a->held[i] && (i < 16 || i > 18)) a->blocked[i] = true;
@@ -125,8 +160,8 @@ bool calculator_switch(im_window *w, Page page) {
     a->notice = NULL;
     a->page = page;
     a->row = next;
-    w->width = w->min_width = a->width = spec->width;
-    w->height = w->min_height = a->height = spec->height;
+    a->width = (spec->width * a->dpi + 48) / 96;
+    a->height = (spec->height * a->dpi + 48) / 96;
     if (page == STANDARD_PAGE) calculator_present_value(a);
     if (w->state) im_window_invalidate(w, 0, 0, a->width, a->height);
     return true;

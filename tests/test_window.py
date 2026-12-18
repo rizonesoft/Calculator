@@ -51,6 +51,15 @@ class Window(unittest.TestCase):
                             expected = row(DESIGN.FRAMES / f'{key}.png')
                             drawn = row(folder / f'{key}.png')
                             self.assertIsNone(DESIGN.compare_frame(expected, drawn, want, (0, 0)), key)
+                            # Each named button contains its own symbol. Compare it in that local box.
+                            for item in items:
+                                if item['name'] == 'symbol':
+                                    continue
+                                name = item['name']
+                                crop, part = DESIGN.part(expected, want, False, name)
+                                actual_crop, _ = DESIGN.part(drawn, want, False, name)
+                                fault = DESIGN.compare_frame(crop, actual_crop, part, (0, 0))
+                                self.assertIsNone(fault, f'{key} {name}: {fault}')
                     actual = native.join(*pair)
                     for item in actual['items']:
                         item['box'][1] -= 32
@@ -66,11 +75,19 @@ class Window(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     invoke(folder, **options)
                 self.assertFalse(list(folder.iterdir()))
+            for args in [[], ['--design-state'], ['--theme', 'light'],
+                         ['--design-state', 'standard', '--out', temp, '--theme', 'dark'],
+                         ['--design-state', 'standard', '--theme', 'dark', '--out', '']]:
+                with self.assertRaises(ValueError):
+                    native.launch([native.windows_path(CAPTURE), *args], True, 12)
+                self.assertFalse(list(folder.iterdir()))
             for name in ('layout.json', 'standard-dark.png'):
                 occupied = folder / name
                 occupied.write_bytes(b'keep')
-                with self.assertRaises(ValueError):
-                    invoke(folder)
+                with occupied.open('rb') as held:
+                    with self.assertRaises(ValueError):
+                        invoke(folder)
+                    self.assertEqual(held.read(), b'keep')
                 self.assertEqual(list(folder.iterdir()), [occupied])
                 self.assertEqual(occupied.read_bytes(), b'keep')
                 occupied.unlink()

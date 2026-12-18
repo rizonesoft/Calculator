@@ -2,6 +2,7 @@
 #include "../src/standard.h"
 #include "../src/surface.h"
 #include <impossible/file.h>
+#include <impossible/text.h>
 #include "ui/text.h"
 
 static int failures, reads, writes;
@@ -488,6 +489,9 @@ static void test_activation(void) {
         TEST(im_window_is_active(&w));
         point(&w, 8, IM_POINTER_UP);
         TEST(!a.failed && txt_eq(a.shown, "45") && std_has_memory(&a.calc));
+        TEST(calculator_switch(&w, SCIENTIFIC_PAGE));
+        TEST(w.width == 474 && w.height == 528 && w.min_width == 474 && w.min_height == 528);
+        TEST(calculator_switch(&w, STANDARD_PAGE));
         TEST(im_window_close(&w));
     } else {
         TEST(false);
@@ -563,6 +567,10 @@ static void pages_test(im_window *w) {
     key(w, '3', IM_MOD_ALT);
     type(w, "4");
     TEST(txt_eq(a->prog.display, "4"));
+    key(w, '4', IM_MOD_ALT);
+    TEST(a->page == DATE_PAGE);
+    type(w, "9");
+    TEST(txt_eq(a->prog.display, "4") && txt_eq(a->sci.text, "3+"));
     key(w, '1', IM_MOD_ALT);
     TEST(txt_eq(a->shown, "5"));
     type(w, "8");
@@ -572,6 +580,14 @@ static void pages_test(im_window *w) {
     TEST(txt_eq(a->sci.display, "12"));
     click(w, PAGE_ACTION);
     TEST(a->sci.angle == ANGLE_RAD);
+    point(w, PAGE_ACTION, IM_TOUCH_DOWN);
+    point(w, PAGE_ACTION, IM_TOUCH_CANCEL);
+    point(w, PAGE_ACTION, IM_TOUCH_UP);
+    TEST(a->sci.angle == ANGLE_RAD);
+    key(w, 9, 0);
+    key(w, 9, 0);
+    key(w, 13, 0);
+    TEST(a->focus == PAGE_ACTION && a->sci.angle == ANGLE_DEG);
     key(w, '1', IM_MOD_ALT);
     TEST(txt_eq(a->shown, "12"));
     point(w, MODE, IM_POINTER_DOWN);
@@ -588,12 +604,15 @@ static void pages_test(im_window *w) {
     TEST(a->focus == PAGE_ACTION);
     key(w, 32, 0);
     TEST(a->command == PAGE_ACTION);
-    point(w, 8, IM_TOUCH_DOWN);
+    PadRect held;
+    TEST(calculator_bounds(a, 8, &held));
+    w->event(w, &(im_event){.kind = IM_TOUCH_DOWN, .x = held.x + 1, .y = held.y + 1, .pointer_id = 42});
+    TEST(a->pointer == 42 && a->down == 8);
     w->event(w, &(im_event){.kind = IM_KEY_DOWN, .key = '8'});
     key(w, '2', IM_MOD_ALT);
-    TEST(a->down == NO_CONTROL && a->repeat_at == 0 && a->focus == NO_CONTROL);
+    TEST(a->down == NO_CONTROL && a->pointer == 0 && a->repeat_at == 0 && a->focus == NO_CONTROL);
     w->tick(w);
-    w->event(w, &(im_event){.kind = IM_TOUCH_UP, .x = 295, .y = 210});
+    w->event(w, &(im_event){.kind = IM_TOUCH_UP, .x = 295, .y = 210, .pointer_id = 42});
     w->event(w, &(im_event){.kind = IM_KEY_DOWN, .key = '8'});
     type(w, "8");
     TEST(a->sci.finished && txt_eq(a->sci.display, "12"));
@@ -644,7 +663,120 @@ static void pages_test(im_window *w) {
     TEST(calculator_switch(w, STANDARD_PAGE));
 }
 
+static bool refuse_size(im_window *w, int width, int height) {
+    (void)w;
+    (void)width;
+    (void)height;
+    return false;
+}
+
+static bool refuse_limits(im_window *w, int width, int height) {
+    return !width && !height && im_window_set_min_size(w, 0, 0);
+}
+
+static void failed_switches(im_window *w) {
+    Calculator *a = w->user;
+    type(w, "91");
+    a->focus = MODE;
+    size_t bytes = calc_live_bytes();
+    for (int i = 0; i < 4; i++) {
+        if (i == 0) calc_fail_allocation(1, true);
+        if (i == 1) a->set_minimum = refuse_size;
+        if (i == 2) a->set_client = refuse_size;
+        if (i == 3) a->set_minimum = refuse_limits;
+        TEST(!calculator_switch(w, SCIENTIFIC_PAGE));
+        calc_fail_allocation(0, false);
+        a->set_minimum = im_window_set_min_size;
+        a->set_client = im_window_set_client_size;
+        TEST(w->width == 320 && w->height == 481 && w->min_width == 320 && w->min_height == 481);
+        TEST(a->page == STANDARD_PAGE && a->focus == MODE && !a->failed && !a->sci.length);
+        TEST(txt_eq(a->calc.entry, "91") && txt_eq(a->shown, "91") && calc_live_bytes() == bytes);
+    }
+    key(w, '2', IM_MOD_ALT);
+    TEST(a->page == SCIENTIFIC_PAGE && txt_eq(a->sci.display, "91"));
+    type(w, "23=");
+    a->focus = HISTORY;
+    a->set_client = refuse_size;
+    TEST(!calculator_switch(w, STANDARD_PAGE));
+    a->set_client = im_window_set_client_size;
+    TEST(a->focus == HISTORY && a->page == SCIENTIFIC_PAGE && txt_eq(a->calc.entry, "91"));
+    TEST(w->width == 474 && w->height == 528 && w->min_width == 474 && w->min_height == 528);
+    key(w, '1', IM_MOD_ALT);
+    TEST(a->page == STANDARD_PAGE && txt_eq(a->shown, "23"));
+}
+
+static int live_step;
+static const Page route[] = {STANDARD_PAGE, SCIENTIFIC_PAGE, PROGRAMMER_PAGE, DATE_PAGE, ADD_DATE_PAGE,
+                             DATE_PAGE, CONVERTER_PAGE, SETTINGS_PAGE, SMALL_PAGE, STANDARD_PAGE};
+
+/* Inspect each real SDK canvas after WM_PAINT, including the rollback before retrying. */
+static void live_frame(im_window *w) {
+    Calculator *a = w->user;
+    const PageSpec *spec = &pages[route[live_step]];
+    TEST(a->page == route[live_step] && !a->failed && !w->failed);
+    TEST(w->width == spec->width && w->height == spec->height);
+    TEST(w->min_width == spec->width && w->min_height == spec->height);
+    TEST(w->painted && w->last_width == (spec->width * a->dpi + 48) / 96);
+    TEST(w->last_height == (spec->height * a->dpi + 48) / 96);
+    TEST(a->width == w->last_width && a->height == w->last_height);
+    if (!live_step) {
+        im_text dpi = {0};
+        im_add_number(&dpi, a->dpi, 1);
+        im_print(dpi.data);
+        im_print("\n");
+        im_text_free(&dpi);
+        failed_switches(w);
+        /* Warm up both destinations with the same exact value before measuring. */
+        TEST(calculator_switch(w, SCIENTIFIC_PAGE));
+        TEST(calculator_switch(w, STANDARD_PAGE));
+        size_t bytes = calc_live_bytes();
+        int windows = im_window_open_count();
+        for (int i = 0; i < 500 && !failures; i++) {
+            TEST(calculator_switch(w, SCIENTIFIC_PAGE));
+            TEST(calculator_switch(w, STANDARD_PAGE));
+            TEST(calc_live_bytes() == bytes && im_window_open_count() == windows);
+        }
+    }
+    if (++live_step == (int)(sizeof route / sizeof *route) || failures) {
+        TEST(im_window_close(w));
+        return;
+    }
+    TEST(calculator_switch(w, route[live_step]));
+    if (!im_window_request_frame(w, 40)) {
+        TEST(false);
+        im_window_close(w);
+    }
+}
+
+static void live_pages(void) {
+    Calculator a;
+    im_window w;
+    if (!calculator_init(&a, &w)) {
+        TEST(false);
+        return;
+    }
+    w.tick = live_frame;
+    TEST(im_window_open(&w, false));
+    if (w.state) {
+        if (im_window_request_frame(&w, 40)) {
+            TEST(im_window_run_loop());
+            TEST(live_step == (int)(sizeof route / sizeof *route));
+        } else {
+            TEST(false);
+        }
+        if (w.state) im_window_close(&w);
+    }
+    calculator_free(&a);
+    TEST(calc_live_bytes() == 0 && im_window_open_count() == 0);
+}
+
 int im_main(void) {
+    int count = 0;
+    char **args = im_args(&count);
+    bool live_only = args && count == 2 && im_equal(args[1], "--live-pages");
+    im_args_free(args);
+    live_pages();
+    if (live_only) return failures ? 1 : 0;
     test_activation();
     Calculator a;
     im_window w;
@@ -714,9 +846,11 @@ int im_main(void) {
     w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .x = 296, .y = 18});
     w.event(&w, &(im_event){.kind = IM_POINTER_UP, .x = 296, .y = 18});
     TEST(a.theme == FOLLOW_SYSTEM && txt_eq(a.shown, "12"));
-    w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .x = 296, .y = 34});
-    TEST(a.down == HISTORY);
-    w.event(&w, &(im_event){.kind = IM_POINTER_CANCEL});
+    for (int y = 34; y <= 35; y++) {
+        w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .x = 296, .y = y});
+        TEST(a.down == HISTORY);
+        w.event(&w, &(im_event){.kind = IM_POINTER_CANCEL});
+    }
     type(&w, "/0=");
     key(&w, 'C', IM_MOD_CTRL);
     TEST(a.calc.error == CALC_DIV_ZERO && writes == 2);
