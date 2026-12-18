@@ -38,7 +38,7 @@ title: "TODO-02 -- Calculator on Windows 11"
 | 3 | §3 | History of a thousand | T01 §1 | [x] |
 | 4 | §4 | Dates | -- | [x] |
 | 5 | §5 | Converter results | T01 §2 | [x] |
-| 6 | §6 | Everything that is kept | §2, §3, §5 | [ ] |
+| 6 | §6 | Everything that is kept | §2, §3, §5 | [x] |
 | 7 | §7 | Native frames and layouts against the design | -- | [x] |
 | 8 | §8 | Selenium UI and the colours of the contract | §7 | [x] |
 | 9 | §9 | Window, first row and pages | §7, §8, §1 | [ ] |
@@ -264,6 +264,9 @@ One format for mode, values, history, memory and settings.
 - [x] Commit: `engine: everything that is kept`
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-18 | §6 | 7b16003a7aeec7c25336eff85274b3446ddeb2f1
+> **Review:** `docs/reviews/d01-t02-s6.json`
 
 ## 7. Native frames and layouts against the design
 
