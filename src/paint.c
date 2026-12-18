@@ -192,16 +192,28 @@ void calculator_paint(im_window *window, im_canvas *canvas) {
         a->failed = true;
         return;
     }
-    if ((a->width != canvas->width || a->dpi != dpi) &&
-        !calculator_row(a, a->page, (canvas->width * 96 + dpi / 2) / dpi, &a->row)) {
+    im_appearance appearance;
+    if (im_host_appearance(&a->host, &appearance) != IM_HOST_OK) im_appearance_defaults(&appearance);
+    int width = (canvas->width * 96 + dpi / 2) / dpi;
+    if (a->row.width != width || a->row.text_scale != appearance.text_scale_percent ||
+        a->row.category != a->category || a->dpi != dpi) {
+        FirstRow row;
+        if (!calculator_row(a, a->page, width, appearance.text_scale_percent, &row)) {
+            a->failed = true;
+            return;
+        }
+        a->row = row;
+    }
+    const PageSpec *spec = &pages[a->page];
+    int min_height = spec->height + a->row.extra;
+    if (window->state && (window->min_width != a->row.min_width || window->min_height != min_height) &&
+        !a->set_minimum(window, a->row.min_width, min_height)) {
         a->failed = true;
         return;
     }
     a->width = canvas->width;
     a->height = canvas->height;
     a->dpi = dpi;
-    im_appearance appearance;
-    if (im_host_appearance(&a->host, &appearance) != IM_HOST_OK) im_appearance_defaults(&appearance);
     im_palette palette = appearance.palette;
     Colors c = calculator_colours(&palette, a->theme);
     if (palette.theme != IM_CONTRAST) a->light = palette.theme == IM_LIGHT;
@@ -221,19 +233,20 @@ void calculator_paint(im_window *window, im_canvas *canvas) {
     if (!window->painted) im_window_set_icon_rgba(window, identity_64, 64, 64);
     first_row(&p);
     if (a->page == STANDARD_PAGE) {
-        label(&p, (PadRect){px(&p, 9), px(&p, 77), a->width - 2 * px(&p, 9), px(&p, 27)},
+        label(&p, (PadRect){px(&p, 9), px(&p, 77 + a->row.extra), a->width - 2 * px(&p, 9), px(&p, 27)},
               a->notice ? a->notice : a->expression, 400, 15, c.dim, READOUT, false);
-        im_fill_argb(&p.surface,
-                     bounds((PadRect){px(&p, 9), px(&p, 156), a->width - 2 * px(&p, 9), px(&p, 1)}),
-                     corners(0), c.rule);
+        im_fill_argb(
+            &p.surface,
+            bounds((PadRect){px(&p, 9), px(&p, 156 + a->row.extra), a->width - 2 * px(&p, 9), px(&p, 1)}),
+            corners(0), c.rule);
         for (int i = 0; i <= RESULT; i++)
             control(&p, i);
     } else if (a->page == SCIENTIFIC_PAGE || a->page == PROGRAMMER_PAGE) {
         const char *text = a->page == PROGRAMMER_PAGE                          ? a->prog.display
                            : a->sci.finished || a->sci.error || !a->sci.length ? a->sci.display
                                                                                : a->sci.text;
-        label(&p, (PadRect){px(&p, 9), px(&p, 96), a->width - 2 * px(&p, 9), px(&p, 58)}, text, 600, 43,
-              c.ink, READOUT, true);
+        label(&p, (PadRect){px(&p, 9), px(&p, 96 + a->row.extra), a->width - 2 * px(&p, 9), px(&p, 58)}, text,
+              600, 43, c.ink, READOUT, true);
     }
     if (window->backdrop_active) calculator_present(&p.surface);
 }

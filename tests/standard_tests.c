@@ -492,6 +492,12 @@ static void test_activation(void) {
         TEST(calculator_switch(&w, SCIENTIFIC_PAGE));
         TEST(w.width == 474 && w.height == 528 && w.min_width == 474 && w.min_height == 528);
         TEST(calculator_switch(&w, STANDARD_PAGE));
+        TEST(im_window_set_state(&w, IM_WINDOW_MAXIMIZED));
+        key(&w, '2', IM_MOD_ALT);
+        TEST(a.page == SCIENTIFIC_PAGE && im_window_get_state(&w) == IM_WINDOW_MAXIMIZED);
+        TEST(w.min_width == 474 && w.min_height == 528);
+        TEST(im_window_set_state(&w, IM_WINDOW_NORMAL));
+        TEST(calculator_switch(&w, STANDARD_PAGE));
         TEST(im_window_close(&w));
     } else {
         TEST(false);
@@ -654,13 +660,90 @@ static void pages_test(im_window *w) {
         TEST(calc_live_bytes() == bytes && im_window_open_count() == windows);
     }
     TEST(calculator_switch(w, CONVERTER_PAGE));
+    im_canvas canvas = {.width = 360, .height = 499, .scale = 1, .pixels = im_alloc(360 * 499 * 4)};
+    TEST(canvas.pixels != NULL);
     for (int i = 0; i < units_category_count(); i++) {
         a->category = i;
-        FirstRow row;
-        TEST(calculator_row(a, a->page, 360, &row));
-        TEST(txt_eq(row.items[2].name, i == 1 ? "Weight and mass" : units_category_name(i)));
+        if (canvas.pixels) w->paint(w, &canvas);
+        TEST(txt_eq(a->row.items[2].name, i == 1 ? "Weight and mass" : units_category_name(i)));
     }
+    im_free(canvas.pixels);
     TEST(calculator_switch(w, STANDARD_PAGE));
+}
+
+static void routing(void) {
+    Calculator a;
+    im_window w;
+    if (!calculator_init(&a, &w)) {
+        TEST(false);
+        return;
+    }
+    key(&w, 9, 0);
+    key(&w, 37, 0);
+    TEST(a.focus == HISTORY);
+    key(&w, 39, 0);
+    TEST(a.focus == MODE);
+    for (int i = 0; i < 3; i++)
+        key(&w, 9, 0);
+    TEST(a.focus == RESULT);
+    point(&w, MODE, IM_POINTER_MOVE);
+    TEST(a.hover == MODE);
+    w.event(&w, &(im_event){.kind = IM_POINTER_LEAVE});
+    TEST(a.hover == NO_CONTROL);
+    w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = '8'});
+    type(&w, "8");
+    key(&w, '2', IM_MOD_ALT);
+    w.event(&w, &(im_event){.kind = IM_DPI_CHANGED, .dpi = 144});
+    w.event(&w, &(im_event){.kind = IM_POINTER_CANCEL});
+    w.event(&w, &(im_event){.kind = IM_TOUCH_CANCEL});
+    w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = '8'});
+    type(&w, "8");
+    TEST(a.sci.finished && txt_eq(a.sci.display, "8"));
+    type(&w, "6");
+    TEST(txt_eq(a.sci.text, "6"));
+    key(&w, 27, 0);
+    w.event(&w, &(im_event){.kind = IM_KEY_UP, .key = '8'});
+    key(&w, '1', IM_MOD_ALT);
+    w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = '8'});
+    key(&w, '2', IM_MOD_ALT);
+    w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = '6'});
+    type(&w, "6");
+    TEST(txt_eq(a.sci.text, "6"));
+    w.event(&w, &(im_event){.kind = IM_KEY_UP, .key = '6'});
+    w.event(&w, &(im_event){.kind = IM_KEY_UP, .key = '8'});
+    PadRect r;
+    TEST(calculator_bounds(&a, PAGE_ACTION, &r));
+    im_event touch = {.kind = IM_TOUCH_DOWN, .pointer_id = 43, .x = r.x + 1, .y = r.y + 1};
+    w.event(&w, &touch);
+    w.event(&w, &(im_event){.kind = IM_TOUCH_UP, .pointer_id = 42});
+    TEST(a.down == PAGE_ACTION && a.pointer == 43);
+    touch.kind = IM_TOUCH_UP;
+    w.event(&w, &touch);
+    TEST(a.sci.angle == ANGLE_RAD);
+    a.host.appearance = appearance;
+    im_appearance_defaults(&system_style);
+    system_style.text_scale_percent = 225;
+    im_canvas canvas = {.width = 474, .height = 590, .scale = 1, .pixels = im_alloc(474 * 590 * 4)};
+    if (canvas.pixels) {
+        w.paint(&w, &canvas);
+        TEST(a.row.items[2].size > 36 && a.row.items[2].height > 48 * IM_ONE);
+        TEST(a.row.items[3].size > 28 && a.row.items[3].height > 36 * IM_ONE);
+        TEST(a.row.items[3].x + a.row.items[3].width <= a.row.items[4].x && !a.failed);
+        for (int i = 0; i < units_category_count(); ++i) {
+            a.category = i;
+            TEST(calculator_switch(&w, DATE_PAGE));
+            TEST(a.row.items[2].x + a.row.items[2].width <= a.width * IM_ONE);
+            TEST(calculator_switch(&w, CONVERTER_PAGE));
+            TEST(a.row.items[2].x + a.row.items[2].width <= a.width * IM_ONE);
+        }
+        TEST(calculator_switch(&w, SCIENTIFIC_PAGE));
+        system_style.text_scale_percent = 100;
+        w.paint(&w, &canvas);
+        TEST(a.row.items[2].size == 18 && a.row.items[3].size == 14);
+        im_free(canvas.pixels);
+    } else
+        TEST(false);
+    calculator_free(&a);
 }
 
 static bool refuse_size(im_window *w, int width, int height) {
@@ -683,7 +766,11 @@ static void failed_switches(im_window *w) {
         if (i == 0) calc_fail_allocation(1, true);
         if (i == 1) a->set_minimum = refuse_size;
         if (i == 2) a->set_client = refuse_size;
-        if (i == 3) a->set_minimum = refuse_limits;
+        if (i == 3) {
+            /* The previous requested width can differ from the painted client after a user resize. */
+            w->width = 377;
+            a->set_minimum = refuse_limits;
+        }
         TEST(!calculator_switch(w, SCIENTIFIC_PAGE));
         calc_fail_allocation(0, false);
         a->set_minimum = im_window_set_min_size;
@@ -692,6 +779,11 @@ static void failed_switches(im_window *w) {
         TEST(a->page == STANDARD_PAGE && a->focus == MODE && !a->failed && !a->sci.length);
         TEST(txt_eq(a->calc.entry, "91") && txt_eq(a->shown, "91") && calc_live_bytes() == bytes);
     }
+}
+
+static void retry_switches(im_window *w) {
+    Calculator *a = w->user;
+    TEST(a->focus == MODE && txt_eq(a->shown, "91"));
     key(w, '2', IM_MOD_ALT);
     TEST(a->page == SCIENTIFIC_PAGE && txt_eq(a->sci.display, "91"));
     type(w, "23=");
@@ -706,8 +798,16 @@ static void failed_switches(im_window *w) {
 }
 
 static int live_step;
-static const Page route[] = {STANDARD_PAGE, SCIENTIFIC_PAGE, PROGRAMMER_PAGE, DATE_PAGE, ADD_DATE_PAGE,
-                             DATE_PAGE, CONVERTER_PAGE, SETTINGS_PAGE, SMALL_PAGE, STANDARD_PAGE};
+static bool repainted;
+
+static void live_paint(im_window *w, im_canvas *canvas) {
+    calculator_paint(w, canvas);
+    repainted = true;
+}
+
+static const Page route[] = {STANDARD_PAGE, STANDARD_PAGE, SCIENTIFIC_PAGE, PROGRAMMER_PAGE,
+                             DATE_PAGE,     ADD_DATE_PAGE, DATE_PAGE,       CONVERTER_PAGE,
+                             SETTINGS_PAGE, SMALL_PAGE,    STANDARD_PAGE};
 
 /* Inspect each real SDK canvas after WM_PAINT, including the rollback before retrying. */
 static void live_frame(im_window *w) {
@@ -726,6 +826,11 @@ static void live_frame(im_window *w) {
         im_print("\n");
         im_text_free(&dpi);
         failed_switches(w);
+        repainted = false;
+        im_window_invalidate(w, 0, 0, a->width, a->height);
+    } else if (live_step == 1) {
+        TEST(repainted);
+        retry_switches(w);
         /* Warm up both destinations with the same exact value before measuring. */
         TEST(calculator_switch(w, SCIENTIFIC_PAGE));
         TEST(calculator_switch(w, STANDARD_PAGE));
@@ -756,6 +861,7 @@ static void live_pages(void) {
         return;
     }
     w.tick = live_frame;
+    w.paint = live_paint;
     TEST(im_window_open(&w, false));
     if (w.state) {
         if (im_window_request_frame(&w, 40)) {
@@ -777,6 +883,7 @@ int im_main(void) {
     im_args_free(args);
     live_pages();
     if (live_only) return failures ? 1 : 0;
+    routing();
     test_activation();
     Calculator a;
     im_window w;
@@ -787,7 +894,7 @@ int im_main(void) {
     a.host.clipboard_set_utf8 = write_text;
     TEST(!calculator_enabled(&a, 0) && !calculator_enabled(&a, 1));
     key(&w, 9, IM_MOD_SHIFT);
-    TEST(a.focus == RESULT);
+    TEST(a.focus == RESULT - 1);
     w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = '7'});
     type(&w, "7");
     w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = '7'});
@@ -874,6 +981,8 @@ int im_main(void) {
     TEST(a.focus == MODE);
     key(&w, 9, 0);
     key(&w, 9, 0);
+    key(&w, 9, 0);
+    TEST(a.focus == RESULT);
     key(&w, 9, 0);
     int focus = a.focus;
     key(&w, 13, 0);

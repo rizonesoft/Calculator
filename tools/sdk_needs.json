@@ -1,9 +1,11 @@
 {
   "page-window": {
-    "what": "live client resizing and the authored 20 px optical grid for first-row symbols",
+    "what": "live client resizing, authored 20 px icons, native capture cancellation and atomic publication of capture files",
     "sections": [
       "D07 T01 §25",
-      "D01 T02 §17"
+      "D01 T02 §17",
+      "D07 T01 §29",
+      "D07 T01 §30"
     ]
   },
   "caption": {

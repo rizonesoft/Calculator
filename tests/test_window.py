@@ -81,7 +81,7 @@ class Window(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     native.launch([native.windows_path(CAPTURE), *args], True, 12)
                 self.assertFalse(list(folder.iterdir()))
-            for name in ('layout.json', 'standard-dark.png'):
+            for name in ('layout.json', 'standard-dark.png', 'unrelated.txt'):
                 occupied = folder / name
                 occupied.write_bytes(b'keep')
                 with occupied.open('rb') as held:

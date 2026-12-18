@@ -2,6 +2,9 @@
 #include "standard.h"
 #include <impossible/file.h>
 #include <impossible/text.h>
+#ifdef CALCULATOR_FILE_FAULTS
+#include <impossible/file_test.h>
+#endif
 
 static void number(im_text *out, unsigned n) { im_add_number(out, n, 1); }
 
@@ -112,6 +115,13 @@ static bool save(Calculator *a, im_canvas *canvas, const char *dir) {
     return ok;
 }
 
+static bool occupied(void *user, const char *name, bool folder) {
+    (void)name;
+    (void)folder;
+    *(bool *)user = true;
+    return false;
+}
+
 static bool capture(int count, char **args) {
     if (count != 7 || !im_equal(args[1], "--design-state") || !im_equal(args[3], "--theme") ||
         !im_equal(args[5], "--out") || !*args[6] || im_is_link(args[6]))
@@ -121,6 +131,8 @@ static bool capture(int count, char **args) {
         page++;
     bool light = im_equal(args[4], "light");
     if (page == PAGE_COUNT || (!light && !im_equal(args[4], "dark"))) return false;
+    bool used = false;
+    if (im_list(args[6], occupied, &used) != IM_OK || used) return false;
     Calculator a;
     im_window w;
     if (!calculator_init(&a, &w)) return false;
@@ -146,6 +158,17 @@ static bool capture(int count, char **args) {
 int im_main(void) {
     int count = 0;
     char **args = im_args(&count);
+#ifdef CALCULATOR_FILE_FAULTS
+    if (args && count == 8 && (im_equal(args[1], "--fail-png") || im_equal(args[1], "--fail-layout"))) {
+        unsigned index = im_equal(args[1], "--fail-layout") ? 1 : 0;
+        im_file_test_reset();
+        im_file_test_fail_next(IM_FILE_FAULT_DISK_FULL, index);
+        bool saved = capture(count - 1, args + 1);
+        im_file_test_stats stats = im_file_test_get_stats();
+        im_args_free(args);
+        return !saved && stats.disk_full_partial_bytes && stats.replace_calls == index ? 42 : 1;
+    }
+#endif
     bool ok = args && capture(count, args);
     im_args_free(args);
     return ok ? 0 : 2;

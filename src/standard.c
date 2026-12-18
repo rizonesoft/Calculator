@@ -9,6 +9,7 @@ static const DisplayLocale locale = {GROUP_COMMA, '.'};
 static int scale(const Calculator *app, int value) { return (int)((value * (int64_t)app->dpi + 48) / 96); }
 
 bool calculator_bounds(const Calculator *app, int control, PadRect *r) {
+    int extra = scale(app, app->row.extra);
     int x = scale(app, 9), y = scale(app, 156);
     int width = app->width;
     if (control >= MODE) {
@@ -24,10 +25,11 @@ bool calculator_bounds(const Calculator *app, int control, PadRect *r) {
     if (app->page != STANDARD_PAGE) return false;
     switch (control) {
     case RESULT:
-        *r = (PadRect){x, scale(app, 101), width - 2 * x, y - scale(app, 101)};
+        *r = (PadRect){x, extra + scale(app, 101), width - 2 * x, y - scale(app, 101)};
         break;
     default:
-        if (!pad_rect(PAD_STD, control, width, app->height, app->dpi, r)) return false;
+        if (!pad_rect(PAD_STD, control, width, app->height - extra, app->dpi, r)) return false;
+        r->y += extra;
     }
     return true;
 }
@@ -133,7 +135,7 @@ static void activate(im_window *window, int control) {
             Angle old = app->sci.angle;
             sci_set_angle(&app->sci, old == ANGLE_DEG ? ANGLE_RAD : ANGLE_DEG);
             FirstRow row;
-            if (!calculator_row(app, app->page, app->width * 96 / app->dpi, &row)) {
+            if (!calculator_row(app, app->page, app->row.width, app->row.text_scale, &row)) {
                 sci_set_angle(&app->sci, old);
                 return;
             }
@@ -187,21 +189,28 @@ void calculator_cancel(Calculator *a) {
     a->skip_text = false;
 }
 
-static bool traverse(Calculator *a, bool back) {
-    int order[HISTORY + 1] = {MODE, PAGE_ACTION, HISTORY};
-    for (int i = 0; i <= RESULT; i++)
-        order[i + 3] = i;
-    int at = back ? 0 : HISTORY;
-    for (int i = 0; i <= HISTORY; i++)
+static bool traverse(Calculator *a, bool back, bool row_only) {
+    int order[HISTORY + 1] = {MODE, PAGE_ACTION, HISTORY, RESULT};
+    for (int i = 0; i < RESULT; i++)
+        order[i + 4] = i;
+    int count = row_only ? 3 : HISTORY + 1;
+    int at = back ? 0 : count - 1;
+    for (int i = 0; i < count; i++)
         if (order[i] == a->focus) at = i;
-    for (int i = 0; i <= HISTORY; i++) {
-        at = (at + (back ? HISTORY : 1)) % (HISTORY + 1);
+    for (int i = 0; i < count; i++) {
+        at = (at + (back ? count - 1 : 1)) % count;
         if (calculator_enabled(a, order[at])) {
             a->focus = order[at];
             return true;
         }
     }
     return false;
+}
+
+static bool blocked_text(const Calculator *a, uint32_t cp) {
+    if (cp >= 'a' && cp <= 'z') cp -= 'a' - 'A';
+    if (cp >= '0' && cp <= '9' && a->blocked[96 + cp - '0']) return true;
+    return cp < 128 && a->blocked[cp];
 }
 
 void calculator_tick(im_window *window) {
@@ -245,16 +254,25 @@ bool calculator_event(im_window *window, const im_event *e) {
         return true;
     case IM_TOUCH_UP:
     case IM_POINTER_UP:
-        if (a->pointer == e->pointer_id && a->down == target && !a->repeated) activate(window, target);
+        if (a->pointer != e->pointer_id) return false;
+        if (a->down == target && !a->repeated) activate(window, target);
+        cancel(a);
+        return true;
+    case IM_POINTER_LEAVE:
+        a->hover = NO_CONTROL;
+        return true;
+    case IM_POINTER_CANCEL:
+    case IM_TOUCH_CANCEL:
+        if (e->pointer_id != a->pointer) return false;
+        /* fall through */
+    case IM_DPI_CHANGED:
+        a->hover = NO_CONTROL;
         cancel(a);
         return true;
     case IM_WINDOW_ACTIVE_CHANGED:
         if (e->active) return true;
         /* fall through */
     case IM_WINDOW_FOCUS_LOST:
-    case IM_POINTER_CANCEL:
-    case IM_TOUCH_CANCEL:
-    case IM_DPI_CHANGED:
         calculator_cancel(a);
         memset(a->blocked, 0, sizeof a->blocked);
         return true;
@@ -264,7 +282,10 @@ bool calculator_event(im_window *window, const im_event *e) {
         return false;
     case IM_KEY_DOWN:
         if ((unsigned)e->key >= 256) return false;
-        if (a->blocked[e->key]) return true;
+        if (a->blocked[e->key]) {
+            a->skip_text = true;
+            return true;
+        }
         if (e->key == 27 && a->down != NO_CONTROL) {
             cancel(a);
             return true;
@@ -285,8 +306,9 @@ bool calculator_event(im_window *window, const im_event *e) {
                 paste(window);
             return true;
         }
-        if (e->key == 9 && !(e->mods & ~IM_MOD_SHIFT)) return traverse(a, e->mods != 0);
-        if (a->focus >= MODE && !e->mods && e->key >= 37 && e->key <= 40) return traverse(a, e->key <= 38);
+        if (e->key == 9 && !(e->mods & ~IM_MOD_SHIFT)) return traverse(a, e->mods != 0, false);
+        if (a->focus >= MODE && !e->mods && e->key >= 37 && e->key <= 40)
+            return traverse(a, e->key <= 38, true);
         if (!e->mods && (e->key == 13 || e->key == 32) && a->focus != NO_CONTROL) {
             activate(window, a->focus);
             a->skip_text = true;
@@ -299,8 +321,10 @@ bool calculator_event(im_window *window, const im_event *e) {
         break;
     case IM_TEXT_INPUT:
         if (e->mods & IM_MOD_ALT) return true;
-        for (int i = 0; i < 256; i++)
-            if (a->blocked[i]) return true;
+        if (blocked_text(a, e->codepoint)) {
+            a->skip_text = false;
+            return true;
+        }
         if (a->skip_text) {
             a->skip_text = false;
             return false;
@@ -319,13 +343,18 @@ bool calculator_event(im_window *window, const im_event *e) {
 }
 
 bool calculator_init(Calculator *a, im_window *window) {
-    *a = (Calculator){
-        .width = 320, .height = 481, .dpi = 96, .focus = NO_CONTROL, .hover = NO_CONTROL, .down = NO_CONTROL};
+    const PageSpec *initial = &pages[STANDARD_PAGE];
+    *a = (Calculator){.width = initial->width,
+                      .height = initial->height,
+                      .dpi = 96,
+                      .focus = NO_CONTROL,
+                      .hover = NO_CONTROL,
+                      .down = NO_CONTROL};
     *window = (im_window){.title = L"Calculator",
-                          .width = 320,
-                          .height = 481,
-                          .min_width = 320,
-                          .min_height = 481,
+                          .width = initial->width,
+                          .height = initial->height,
+                          .min_width = initial->width,
+                          .min_height = initial->height,
                           .user = a,
                           .paint = calculator_paint,
                           .backdrop = IM_BACKDROP_MICA,
@@ -339,7 +368,7 @@ bool calculator_init(Calculator *a, im_window *window) {
     prog_init(&a->prog, &a->history);
     a->command = NO_CONTROL;
     if (!sci_init(&a->sci, &a->history, a->calc.memory) || !calculator_faces(a) ||
-        !calculator_row(a, a->page, a->width, &a->row)) {
+        !calculator_row(a, a->page, a->width, 100, &a->row)) {
         calculator_free(a);
         return false;
     }

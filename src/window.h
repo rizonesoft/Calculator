@@ -29,7 +29,8 @@ typedef struct {
 
 typedef struct {
     RowItem items[7];
-    int count;
+    int count, category, extra, width, min_width;
+    uint32_t text_scale;
 } FirstRow;
 
 extern const PageSpec pages[PAGE_COUNT];

@@ -43,7 +43,7 @@ void calculator_paint(im_window *window, im_canvas *canvas);
 bool calculator_bounds(const Calculator *app, int control, PadRect *r);
 bool calculator_enabled(const Calculator *app, int control);
 bool calculator_switch(im_window *w, Page page);
-bool calculator_row(Calculator *app, Page page, int width, FirstRow *row);
+bool calculator_row(Calculator *app, Page page, int width, uint32_t scale, FirstRow *row);
 void calculator_cancel(Calculator *app);
 void calculator_present_value(Calculator *app);
 bool page_input(Calculator *app, const im_event *event);

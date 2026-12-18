@@ -24,7 +24,7 @@ def build_faults(build, scratch):
             "IMPOSSIBLE_SDK_DIR", "Python3_EXECUTABLE", "CMAKE_BUILD_TYPE")
     subprocess.check_call([cmake, "-S", Path(__file__).resolve().parents[1], "-B", scratch, "-G", "Ninja",
                            "-DCALCULATOR_FILE_FAULTS=ON", *(f"-D{k}={cache[k]}" for k in keys)])
-    subprocess.check_call([cmake, "--build", scratch, "--target", "store-faults"])
+    subprocess.check_call([cmake, "--build", scratch, "--target", "store-faults", "capture-faults"])
     return Path(scratch) / "store-faults.exe"
 
 
@@ -67,6 +67,24 @@ def save(exe, path, value):
         release(process)
         assert process.wait() == 0
     return path.read_bytes()
+
+
+def capture_faults(exe, root):
+    out = root / "capture output"
+    out.mkdir()
+    args = ["--design-state", "standard", "--theme", "dark", "--out", out]
+    reference = None
+    for option in ("--fail-png", "--fail-layout"):
+        assert subprocess.call([exe, option, *args]) == 42, option
+        assert not list(out.iterdir()), option
+        subprocess.check_call([exe, *args])
+        pair = {file.name: file.read_bytes() for file in out.iterdir()}
+        assert set(pair) == {"standard-dark.png", "layout.json"} and all(pair.values())
+        if reference is not None:
+            assert pair == reference
+        reference = pair
+        for file in out.iterdir():
+            file.unlink()
 
 
 def exercise(exe, root, faults):
@@ -302,4 +320,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         faults = shutil.copyfile(sys.argv[2], root / "store-faults.exe") if len(sys.argv) > 2 else None
+        if faults:
+            capture_faults(shutil.copyfile(Path(sys.argv[2]).with_name("capture-faults.exe"),
+                                          root / "capture-faults.exe"), root)
         exercise(shutil.copyfile(sys.argv[1], root / "store-tests.exe"), root, faults)
