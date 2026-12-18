@@ -33,6 +33,23 @@ static Store *cycle(Store *s) {
     return next;
 }
 
+static bool repeated_error(void) {
+    Store *s = store_new();
+    CHECK(s);
+    sci_insert(&s->scientific, "1/(1-ans)");
+    CHECK(!sci_equals(&s->scientific) && s->scientific.finished);
+    CHECK(sci_equals(&s->scientific) == CALC_DIV_ZERO);
+    Store *t = cycle(s);
+    CHECK(t && t->scientific.error == CALC_DIV_ZERO && !t->scientific.finished);
+    CHECK(equal(&s->scientific.ans, &t->scientific.ans));
+    sci_backspace(&t->scientific);
+    sci_insert(&t->scientific, "+1)");
+    CHECK(!sci_equals(&t->scientific) && txt_eq(t->scientific.display, "1"));
+    store_free(t);
+    store_free(s);
+    return true;
+}
+
 static bool resume(void) {
     Store *s = store_new();
     CHECK(s);
@@ -156,6 +173,9 @@ static bool lists(void) {
     CHECK(u && u->history.disabled && !u->history.count);
     history_set_enabled(&u->history, true);
     CHECK(!u->history.count && !u->history.disabled);
+    Store *enabled = cycle(u);
+    CHECK(enabled && !enabled->history.disabled && !enabled->history.count);
+    store_free(enabled);
     store_free(u);
     store_free(t);
     store_free(s);
@@ -188,7 +208,13 @@ static bool converter(void) {
             CHECK(!converter_edit(&t->converter, side, &edited));
             if (!j) CHECK(txt_eq(t->converter.text[side], "1.5"));
             t->decimal[txt_len(t->decimal) - 1] = 0;
-            CHECK(txt_eq(t->decimal, s->decimal));
+            Num erased = num_parse(t->decimal, txt_len(t->decimal));
+            CHECK(!converter_edit(&t->converter, side, &erased));
+            Store *back = cycle(t);
+            CHECK(back && txt_eq(back->decimal, s->decimal) && back->converter.input == side &&
+                  equal(&back->converter.value[side], &value));
+            store_free(back);
+            num_free(&erased);
             num_free(&edited);
             num_free(&value);
             store_free(t);
@@ -434,7 +460,7 @@ int im_main(void) {
             result = writer(&file, args[1]);
         store_file_close(&file);
     } else if (argc == 1) {
-        result = lists() && resume() && converter() && refusal() ? 0 : 1;
+        result = repeated_error() && lists() && resume() && converter() && refusal() ? 0 : 1;
     }
     im_args_free(args);
     return result;

@@ -384,6 +384,7 @@ int sci_equals(Scientific *s) {
         return err;
     }
     if (err) {
+        s->finished = false;
         s->error = err;
         txt_set(s->display, sizeof s->display, calc_error_text(err));
         num_free(&r);

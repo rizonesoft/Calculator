@@ -114,6 +114,15 @@ def exercise(exe, root, faults):
             assert not list(path.parent.glob("state.bin.imtx-*.part"))
         print("All eight SDK file faults verified with retry")
 
+    abandoned = path.with_name("state.bin.imtx-12345678-0123456789abcdef-12345678.part")
+    abandoned.write_bytes(b"partial")
+    path.write_bytes(new)
+    with abandoned.open("rb") as held:
+        read(0, b"7")
+        assert save(exe, path, "--three") == old and held.read() == b"partial"
+    read(0, b"3")
+    assert not abandoned.exists()
+
     damaged = path.with_name(path.name + ".damaged")
     path.write_bytes(b"broken")
     with path.open("rb") as held:

@@ -28,9 +28,9 @@ void store_file_close(StoreFile *file) {
 static im_result begin(const StoreFile *file, im_file_lock **lock) {
     im_result result = im_file_lock_acquire(file->path, 2000, lock);
     if (result != IM_OK) return result;
-    result = im_file_lock_clean_abandoned(*lock, NULL);
-    if (result != IM_OK) im_file_lock_release(*lock);
-    return result;
+    /* A held orphan cannot affect the live file or a fresh unique stage. Retry on the next lock. */
+    (void)im_file_lock_clean_abandoned(*lock, NULL);
+    return IM_OK;
 }
 
 static FileStatus quarantine(const char *path) {
