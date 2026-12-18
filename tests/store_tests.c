@@ -442,6 +442,30 @@ static bool inject(StoreFile *file, Store *s, const char *command) {
 }
 #endif
 
+/* Access is back, but edits, retries and the final save must still respect the failed load. */
+static bool retry_read(StoreFile *file, Store *edited) {
+    char *original = NULL;
+    size_t size = 0;
+    CHECK(im_read(file->path, STORE_MAX, &original, &size) == IM_OK);
+    for (int i = 0; i < 3; i++) {
+        if (i == 1) CHECK(!std_key(&edited->standard, STD_KEY_5));
+        CHECK(store_file_save(file, edited) == FILE_RELOAD_REQUIRED);
+        char *bytes = NULL;
+        size_t length = 0;
+        CHECK(im_read(file->path, STORE_MAX, &bytes, &length) == IM_OK);
+        CHECK(length == size && !memcmp(bytes, original, size));
+        im_free(bytes);
+    }
+    im_free(original);
+    Store *loaded = NULL;
+    CHECK(store_file_load(file, &loaded) == FILE_LOADED);
+    CHECK(txt_eq(loaded->standard.display, "3"));
+    CHECK(!std_key(&loaded->standard, STD_KEY_C) && !std_key(&loaded->standard, STD_KEY_7));
+    CHECK(store_file_save(file, loaded) == FILE_SAVED);
+    store_free(loaded);
+    return true;
+}
+
 /* The test runner passes only paths in its fresh private directory. A single-byte
  * pipe barrier lets the parent choose the point at which the save may start. */
 static int writer(StoreFile *file, const char *command) {
@@ -496,6 +520,11 @@ static int writer(StoreFile *file, const char *command) {
     if (im_read_input(1, &data, &n) != IM_OK || n != 1) return 1;
     bool hold = data[0] == 'k';
     im_free(data);
+    if (im_equal(command, "--read-failure")) {
+        bool recovered = retry_read(file, s);
+        store_free(s);
+        return recovered ? 0 : 1;
+    }
     FileStatus saved = store_file_save(file, s);
     store_free(s);
 #ifdef CALCULATOR_FILE_FAULTS

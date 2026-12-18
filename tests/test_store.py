@@ -196,7 +196,21 @@ def exercise(exe, root, faults):
         path.rmdir()
         path.write_bytes(old)
         release(writer)
-        assert writer.wait() == 18 and path.read_bytes() == old
+        assert writer.wait() == 0 and path.read_bytes() == new
+
+    # Hold an actual readable snapshot without sharing until startup has failed.
+    import _winapi
+    path.write_bytes(old)
+    with contextlib.ExitStack() as stack:
+        handle = _winapi.CreateFile(str(path), _winapi.GENERIC_READ, 0, 0, _winapi.OPEN_EXISTING, 0, 0)
+        try:
+            writer = stack.enter_context(waiting(exe, path, "--read-failure"))
+        finally:
+            _winapi.CloseHandle(handle)
+        assert path.read_bytes() == old
+        release(writer)
+        assert writer.wait() == 0 and path.read_bytes() == new
+    read(0, b"7")
 
     for first, last in (("--three", "--seven"), ("--seven", "--three")):
         with waiting(exe, path, last) as older, waiting(exe, path, first) as newer:
