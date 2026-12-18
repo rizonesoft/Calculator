@@ -247,7 +247,8 @@ One format for mode, values, history, memory and settings.
 
 **Resolved 2026-12-18:** SDK D07 T01 §23 provides the per-user folder, transaction guard, distinct read allocation status and test-only file faults requested in 1797480648103685-307e5f and 1797480793963444-5b5fc8. Calculator adopted its green implementation 702bdfc in 23300e4.
 
-**Parked 2026-12-18:** SDK request 1797581979587338-33e9b1 owns Round 1 findings 3 and 4. At 702bdfc the SDK reports generic failure if either path conversion fails during im_move. Its test faults return before a parent can stop a writer inside the transaction. Adopt the green SDK follow-up in a separate pin commit. Inject both allocation failures during quarantine and verify FILE_NO_MEMORY with the original untouched. Use the test-only SDK hook to stop and kill writers after staging creation, after writing, after flushing and after publication while locked. Verify whole snapshots, crash release and cleanup on restart. Preserve the 200 random trials and eight independent fault tests. Finish the existing review chain with completion after repairs.
+**Resolved 2026-12-18:** SDK request 1797581979587338-33e9b1 landed in 8f2a47d, adopted in 200e5e1 for 1797620275702021-714ccf. Test both allocation failures during quarantine with the original untouched. At each SDK boundary after creation, writing, flushing and publication, prove lock ownership, terminate the writer and check the file and cleanup on restart for both first use and replacement. Include a partial disk-full write and retry alongside the other eight faults and the 200 random interruptions.
+
 
 **Build order:**
 
@@ -257,8 +258,8 @@ One format for mode, values, history, memory and settings.
 - [x] Write the format with a version and a checksum in `engine/store.c`. Done when: mode, current value, history, memory, all twelve validated Converter pairs including swaps, angle, settings including System, Light or Dark preference, both dates, date calculation mode, Add or Subtract and three offsets read back equal. Reject damaged dates and offsets. Cheaper substitute: plain text with no check.
 - [x] Read any bytes in `engine/store.c`. Done when: every truncated prefix and 100,000 random non-snapshots are rejected without a crash or partial publication. Cheaper substitute: trusting the file.
 - [x] Keep what a newer version wrote and this one does not know. Done when: an unknown field is still there after a save. Cheaper substitute: dropping it.
-- [ ] Replace the file in one step in `src/store_file.c`. Done when: killing the program at 200 random moments leaves the old or the new file. Cheaper substitute: writing in place.
-- [ ] Set a damaged file aside as `.damaged` and say so once. Done when: the program starts clean and the old bytes are kept. Cheaper substitute: deleting it.
+- [x] Replace the file in one step in `src/store_file.c`. Done when: killing the program at 200 random moments leaves the old or the new file. Cheaper substitute: writing in place.
+- [x] Set a damaged file aside as `.damaged` and say so once. Done when: the program starts clean and the old bytes are kept. Cheaper substitute: deleting it.
 - [x] Let two copies of the program share the file. Done when: the last one closed wins whole, and no mixture is ever read. Cheaper substitute: a lock that stops the second.
 - [x] Commit: `engine: everything that is kept`
 

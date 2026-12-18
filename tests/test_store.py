@@ -95,7 +95,8 @@ def exercise(exe, root, faults):
     assert subprocess.check_output([exe, "--load", path], cwd=other) == b"7"
 
     if faults:
-        for option in ("--write", "--zero", "--flush", "--replace", "--abandon", "--short", "--collision", "--oom"):
+        for option in ("--write", "--zero", "--disk-full", "--flush", "--replace", "--abandon",
+                       "--short", "--collision", "--oom"):
             path.write_bytes(new)
             with waiting(faults, path, option) as writer:
                 assert path.read_bytes() == (old if option in ("--short", "--collision") else new), option
@@ -104,15 +105,36 @@ def exercise(exe, root, faults):
                 release(writer)
                 assert writer.wait() == 0 and path.read_bytes() == old, option
                 assert not list(path.parent.glob("state.bin.imtx-*.part"))
-        for option in ("--write", "--flush", "--abandon", "--replace", "--short"):
-            path.write_bytes(new)
-            with waiting(faults, path, option) as writer:
-                writer.kill()
-                writer.wait()
-            assert path.read_bytes() == (old if option == "--short" else new)
-            read(0, b"3" if option == "--short" else b"7")
-            assert not list(path.parent.glob("state.bin.imtx-*.part"))
-        print("All eight SDK file faults verified with retry")
+        for replacing in (False, True):
+            for option in ("--created", "--written", "--flushed", "--published"):
+                if replacing:
+                    path.write_bytes(new)
+                else:
+                    path.unlink(missing_ok=True)
+                published = option == "--published"
+                with waiting(faults, path, option) as writer:
+                    subprocess.run([exe, "--check-busy", path], check=True)
+                    assert writer.poll() is None
+                    writer.kill()
+                    writer.wait()
+                assert len(list(path.parent.glob("state.bin.imtx-*.part"))) == int(not published)
+                if replacing or published:
+                    assert path.read_bytes() == (old if published else new)
+                    read(0, b"3" if published else b"7")
+                else:
+                    assert not path.exists()
+                    read(1, b"0")
+                assert not list(path.parent.glob("state.bin.imtx-*.part"))
+
+        path.write_bytes(b"broken")
+        with contextlib.ExitStack() as stack:
+            held = stack.enter_context(path.open("rb"))
+            writer = stack.enter_context(waiting(faults, path, "--move-memory"))
+            held.close()
+            release(writer)
+            assert writer.wait() == 0
+        assert path.read_bytes() == b"broken" and not list(path.parent.glob("state.bin.damaged*"))
+        print("Nine SDK faults, both move allocations and eight in-transaction kills verified")
 
     abandoned = path.with_name("state.bin.imtx-12345678-0123456789abcdef-12345678.part")
     abandoned.write_bytes(b"partial")

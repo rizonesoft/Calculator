@@ -341,18 +341,66 @@ static bool refusal(void) {
 #ifdef CALCULATOR_FILE_FAULTS
 #include <impossible/file_test.h>
 
+static void pause_write(im_file_tx_stage stage, const char *target, const char *part, void *user) {
+    if (stage != *(const im_file_tx_stage *)user || !target || !part) return;
+    /* The parent terminates this child inside the SDK call while it still owns the lock. */
+    im_print("ready\n");
+    im_thread_sleep_ms(10000);
+}
+
+static bool move_memory(StoreFile *file) {
+    /* The parent holds the broken snapshot open without delete sharing for calibration.
+     * The last two allocations in a refused move convert its source and destination. */
+    Store *out = NULL;
+    im_file_test_reset();
+    CHECK(store_file_load(file, &out) == FILE_QUARANTINE_FAILED && !out);
+    uint64_t calls = im_file_test_get_stats().read_alloc_calls;
+    CHECK(calls >= 2 && calls <= UINT32_MAX);
+    CHECK(im_print("ready\n"));
+    char *data = NULL;
+    size_t n = 0;
+    CHECK(im_read_input(1, &data, &n) == IM_OK && n == 1);
+    im_free(data);
+    Store *prior = store_new();
+    CHECK(prior);
+    for (uint32_t i = 2; i; i--) {
+        out = prior;
+        im_file_test_reset();
+        im_file_test_fail_next(IM_FILE_FAULT_READ_ALLOC, (uint32_t)calls - i);
+        CHECK(store_file_load(file, &out) == FILE_NO_MEMORY && out == prior);
+        CHECK(im_file_test_get_stats().read_alloc_calls == calls - i + 1);
+        CHECK(store_file_save(file, prior) == FILE_RELOAD_REQUIRED);
+    }
+    store_free(prior);
+    return true;
+}
+
 static bool inject(StoreFile *file, Store *s, const char *command) {
+    static const struct {
+        const char *option;
+        im_file_tx_stage stage;
+    } stops[] = {{"--created", IM_FILE_TX_AFTER_STAGE_CREATE},
+                 {"--written", IM_FILE_TX_AFTER_WRITE_BEFORE_FLUSH},
+                 {"--flushed", IM_FILE_TX_AFTER_FLUSH_BEFORE_REPLACE},
+                 {"--published", IM_FILE_TX_AFTER_PUBLISH_BEFORE_RETURN}};
+    for (size_t i = 0; i < sizeof stops / sizeof *stops; i++) {
+        if (!im_equal(command, stops[i].option)) continue;
+        im_file_tx_stage wanted = stops[i].stage;
+        im_file_test_set_observer(pause_write, &wanted);
+        store_file_save(file, s);
+        im_file_test_reset();
+        return false; /* Returning from the transaction means the interruption was missed. */
+    }
+
     static const struct {
         const char *command;
         im_file_fault_kind kind;
-    } cases[] = {{"--write", IM_FILE_FAULT_WRITE},
-                 {"--zero", IM_FILE_FAULT_WRITE_ZERO},
-                 {"--flush", IM_FILE_FAULT_FLUSH},
-                 {"--replace", IM_FILE_FAULT_REPLACE},
-                 {"--abandon", IM_FILE_FAULT_ABANDON_BEFORE_REPLACE},
-                 {"--short", IM_FILE_FAULT_WRITE_SHORT},
-                 {"--collision", IM_FILE_FAULT_STAGE_EXISTS},
-                 {"--oom", IM_FILE_FAULT_READ_ALLOC}};
+    } cases[] = {
+        {"--write", IM_FILE_FAULT_WRITE},         {"--zero", IM_FILE_FAULT_WRITE_ZERO},
+        {"--disk-full", IM_FILE_FAULT_DISK_FULL}, {"--flush", IM_FILE_FAULT_FLUSH},
+        {"--replace", IM_FILE_FAULT_REPLACE},     {"--abandon", IM_FILE_FAULT_ABANDON_BEFORE_REPLACE},
+        {"--short", IM_FILE_FAULT_WRITE_SHORT},   {"--collision", IM_FILE_FAULT_STAGE_EXISTS},
+        {"--oom", IM_FILE_FAULT_READ_ALLOC}};
     for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
         if (!im_equal(command, cases[i].command)) continue;
         im_file_fault_kind kind = cases[i].kind;
@@ -384,6 +432,8 @@ static bool inject(StoreFile *file, Store *s, const char *command) {
         if (kind == IM_FILE_FAULT_WRITE_SHORT) return result == FILE_SAVED && stats.write_calls >= 2;
         if (kind == IM_FILE_FAULT_STAGE_EXISTS) return result == FILE_SAVED && stats.collision_retries >= 1;
         CHECK(result == FILE_SAVE_FAILED);
+        if (kind == IM_FILE_FAULT_DISK_FULL)
+            return stats.disk_full_partial_bytes > 0 && !stats.flush_calls && !stats.replace_calls;
         CHECK(stats.flush_calls ==
               (kind == IM_FILE_FAULT_WRITE || kind == IM_FILE_FAULT_WRITE_ZERO ? 0u : 1u));
         return stats.replace_calls == (kind == IM_FILE_FAULT_REPLACE ? 1u : 0u);
@@ -395,6 +445,15 @@ static bool inject(StoreFile *file, Store *s, const char *command) {
 /* The test runner passes only paths in its fresh private directory. A single-byte
  * pipe barrier lets the parent choose the point at which the save may start. */
 static int writer(StoreFile *file, const char *command) {
+#ifdef CALCULATOR_FILE_FAULTS
+    if (im_equal(command, "--move-memory")) return move_memory(file) ? 0 : 1;
+#endif
+    if (im_equal(command, "--check-busy")) {
+        im_file_lock *lock = NULL;
+        im_result result = im_file_lock_acquire(file->path, 0, &lock);
+        im_file_lock_release(lock);
+        return result == IM_BUSY ? 0 : 1;
+    }
     if (im_equal(command, "--hold-lock")) {
         im_file_lock *lock = NULL;
         if (im_file_lock_acquire(file->path, 0, &lock) != IM_OK) return 1;
