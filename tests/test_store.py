@@ -73,7 +73,7 @@ def capture_faults(exe, root):
     out = root / "capture output"
     args = ["--design-state", "standard", "--theme", "dark", "--out", out]
     reference = None
-    for option in ("--fail-png", "--fail-layout", "--abandon"):
+    for option in ("--fail-png", "--fail-layout", "--abandon", "--fail-icon"):
         assert subprocess.call([exe, option, *args]) == 42, option
         assert not list(root.glob("capture output*")), option
         subprocess.check_call([exe, *args])
@@ -85,8 +85,16 @@ def capture_faults(exe, root):
         for file in out.iterdir():
             file.unlink()
         out.rmdir()
+    for option in ("--short-png", "--short-layout"):
+        subprocess.check_call([exe, option, *args])
+        assert {file.name: file.read_bytes() for file in out.iterdir()} == reference
+        for file in out.iterdir():
+            file.unlink()
+        out.rmdir()
     assert subprocess.call([exe, "--compete", *args]) == 42
     assert list(root.glob("capture output*")) == [out]
+    assert subprocess.call([exe, "--fail-icon", *args]) == 42
+    assert subprocess.call([exe, *args[:-1], out / "unavailable"]) == 2
     assert out.read_bytes() == b"foreign"
 
 

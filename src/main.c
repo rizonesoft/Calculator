@@ -13,5 +13,5 @@ int im_main(void) {
     if (!calculator_init(&app, &window)) return 1;
     bool ok = im_window_run(&window, once);
     calculator_free(&app);
-    return ok && !app.failed ? 0 : 3;
+    return ok && !app.failed && !app.key_failed ? 0 : 3;
 }

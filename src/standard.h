@@ -14,6 +14,10 @@ typedef struct {
     Prog prog;
     Page page;
     FirstRow row;
+    RowItem backspace[2];
+    im_allocator key_alloc;
+    bool key_failed;
+    bool (*schedule)(im_window *, uint32_t);
     bool (*set_minimum)(im_window *, int, int);
     bool (*set_client)(im_window *, int, int);
     int category, command;

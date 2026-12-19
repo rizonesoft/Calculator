@@ -4,6 +4,7 @@
 #include <impossible/text.h>
 #ifdef CALCULATOR_FILE_FAULTS
 #include <impossible/file_test.h>
+static bool fail_icon, icon_failed;
 #endif
 
 static void number(im_text *out, unsigned n) { im_add_number(out, n, 1); }
@@ -24,7 +25,12 @@ static void ink(im_text *out, uint32_t color) {
     }
     if (alpha != 255) {
         im_add(out, ", 0.");
-        im_add_number(out, (alpha * 1000 + 127) / 255, 3);
+        /* CSS serializes opacity at the shortest precision that round-trips to the same byte. */
+        unsigned percent = (alpha * 100 + 127) / 255;
+        if ((percent * 255 + 50) / 100 == alpha)
+            im_add_number(out, percent, 2);
+        else
+            im_add_number(out, (alpha * 1000 + 127) / 255, 3);
     }
     im_add(out, ")");
 }
@@ -38,8 +44,9 @@ static void layout(im_text *out, const Calculator *a) {
     im_add(out, ",");
     number(out, a->height);
     im_add(out, "],\"items\":[");
-    for (int i = 0; i < a->row.count; i++) {
-        const RowItem *item = &a->row.items[i];
+    int count = a->row.count + (a->page == STANDARD_PAGE ? 2 : 0);
+    for (int i = 0; i < count; i++) {
+        const RowItem *item = i < a->row.count ? &a->row.items[i] : &a->backspace[i - a->row.count];
         if (i) im_add(out, ",");
         im_add(out, "{\"name\":\"");
         im_add(out, item->name);
@@ -119,6 +126,9 @@ static bool capture(int count, char **args) {
     Calculator a;
     im_window w;
     if (!calculator_init(&a, &w)) return false;
+#ifdef CALCULATOR_FILE_FAULTS
+    if (fail_icon) a.key_alloc = (im_allocator){0};
+#endif
     a.host.appearance = fixed_style;
     a.theme = light ? FORCE_LIGHT : FORCE_DARK;
     w.active = true;
@@ -130,7 +140,10 @@ static bool capture(int count, char **args) {
                             .pixels = im_alloc((size_t)a.width * a.height * 4)};
         if (canvas.pixels) {
             w.paint(&w, &canvas);
-            ok = !a.failed && save(&a, &canvas, args[6]);
+#ifdef CALCULATOR_FILE_FAULTS
+            icon_failed = a.key_failed;
+#endif
+            ok = !a.failed && !a.key_failed && save(&a, &canvas, args[6]);
             im_free(canvas.pixels);
         }
     }
@@ -150,6 +163,21 @@ int im_main(void) {
     int count = 0;
     char **args = im_args(&count);
 #ifdef CALCULATOR_FILE_FAULTS
+    if (args && count == 8 && im_equal(args[1], "--fail-icon")) {
+        fail_icon = true;
+        bool saved = capture(count - 1, args + 1);
+        im_args_free(args);
+        return !saved && icon_failed ? 42 : 1;
+    }
+    if (args && count == 8 && (im_equal(args[1], "--short-png") || im_equal(args[1], "--short-layout"))) {
+        unsigned index = im_equal(args[1], "--short-layout") ? 1 : 0;
+        im_file_test_reset();
+        im_file_test_fail_next_output(IM_FILE_FAULT_WRITE_SHORT, index, 0);
+        bool saved = capture(count - 1, args + 1);
+        im_file_test_stats stats = im_file_test_get_stats();
+        im_args_free(args);
+        return saved && stats.write_calls >= 3 ? 0 : 1;
+    }
     /* Only the fault suite owns the entire parent directory and can clean abandoned siblings. */
     if (args && count == 8 && im_equal(args[1], "--abandon")) {
         size_t removed = 0;

@@ -189,6 +189,24 @@ void calculator_cancel(Calculator *a) {
     a->skip_text = false;
 }
 
+static bool move_key(Calculator *a, int arrow) {
+    int first = a->focus < 5 ? 0 : 5;
+    int columns = first ? 4 : 5;
+    int rows = first ? 6 : 1;
+    int row = (a->focus - first) / columns, col = (a->focus - first) % columns;
+    int dx = (arrow == 39) - (arrow == 37), dy = (arrow == 40) - (arrow == 38);
+    for (int i = 0; i < (dx ? columns : rows); ++i) {
+        col = (col + dx + columns) % columns;
+        row = (row + dy + rows) % rows;
+        int next = first + row * columns + col;
+        if (calculator_enabled(a, next)) {
+            a->focus = next;
+            return true;
+        }
+    }
+    return false;
+}
+
 static bool traverse(Calculator *a, bool back, bool row_only) {
     int order[HISTORY + 1] = {MODE, PAGE_ACTION, HISTORY, RESULT};
     for (int i = 0; i < RESULT; i++)
@@ -213,6 +231,15 @@ static bool blocked_text(const Calculator *a, uint32_t cp) {
     return cp < 128 && a->blocked[cp];
 }
 
+static bool request_repeat(im_window *w, uint32_t delay) {
+    return !w->state || im_window_request_frame(w, delay);
+}
+
+static void stop_erase(Calculator *a) {
+    if (a->down == pad_lookup(PAD_STD, 8)) cancel(a);
+    if (a->held[8]) a->blocked[8] = true;
+}
+
 void calculator_tick(im_window *window) {
     Calculator *app = window->user;
     uint32_t now = im_host_now_ms(&app->host);
@@ -222,7 +249,11 @@ void calculator_tick(im_window *window) {
         app->repeated = true;
         app->repeat_at = now + 75;
     }
-    if (app->notice || app->down == pad_lookup(PAD_STD, 8)) im_window_request_frame(window, 75);
+    if (app->down == pad_lookup(PAD_STD, 8)) {
+        if (!app->schedule(window, app->repeat_at - now)) cancel(app);
+    } else if (app->notice) {
+        im_window_request_frame(window, 75);
+    }
     im_window_invalidate(window, 0, 0, app->width, app->height);
 }
 
@@ -234,10 +265,12 @@ bool calculator_event(im_window *window, const im_event *e) {
     int target = hit(a, e->x, e->y);
     switch (e->kind) {
     case IM_THEME_CHANGED:
+        stop_erase(a);
         /* Leave this unhandled so the SDK invalidates the entire window. */
         return false;
     case IM_TOUCH_DOWN:
     case IM_POINTER_DOWN:
+        if (a->held[8]) a->blocked[8] = true;
         a->focus = NO_CONTROL;
         if (a->down != NO_CONTROL) {
             cancel(a);
@@ -247,7 +280,7 @@ bool calculator_event(im_window *window, const im_event *e) {
         a->pointer = e->pointer_id;
         if (target == pad_lookup(PAD_STD, 8)) {
             a->repeat_at = im_host_now_ms(&a->host) + 450;
-            im_window_request_frame(window, 450);
+            if (!a->schedule(window, 450)) cancel(a);
         }
         return true;
     case IM_TOUCH_MOVE:
@@ -258,10 +291,11 @@ bool calculator_event(im_window *window, const im_event *e) {
     case IM_TOUCH_UP:
     case IM_POINTER_UP:
         if (a->pointer != e->pointer_id) return false;
-        if (a->down == target && !a->repeated) activate(window, target);
+        if (target != NO_CONTROL && a->down == target && !a->repeated) activate(window, target);
         cancel(a);
         return true;
     case IM_POINTER_LEAVE:
+        if (a->pointer == e->pointer_id) cancel(a);
         a->hover = NO_CONTROL;
         return true;
     case IM_POINTER_CANCEL:
@@ -269,6 +303,7 @@ bool calculator_event(im_window *window, const im_event *e) {
         if (e->pointer_id != a->pointer) return false;
         /* fall through */
     case IM_DPI_CHANGED:
+        stop_erase(a);
         a->hover = NO_CONTROL;
         cancel(a);
         return true;
@@ -285,6 +320,7 @@ bool calculator_event(im_window *window, const im_event *e) {
         return false;
     case IM_KEY_DOWN:
         if ((unsigned)e->key >= 256) return false;
+        if (e->key == 8 && e->key_repeat && !a->held[8]) return true;
         if (a->blocked[e->key]) {
             a->skip_text = true;
             return true;
@@ -293,6 +329,10 @@ bool calculator_event(im_window *window, const im_event *e) {
             cancel(a);
             return true;
         }
+        if (e->key != 8)
+            stop_erase(a);
+        else if (a->down != NO_CONTROL)
+            cancel(a);
         a->skip_text = a->held[e->key] && e->key != 8;
         a->held[e->key] = true;
         if (a->skip_text) return false;
@@ -310,6 +350,8 @@ bool calculator_event(im_window *window, const im_event *e) {
             return true;
         }
         if (e->key == 9 && !(e->mods & ~IM_MOD_SHIFT)) return traverse(a, e->mods != 0, false);
+        if (a->focus >= 0 && a->focus < RESULT && !e->mods && e->key >= 37 && e->key <= 40)
+            return move_key(a, e->key);
         if (a->focus >= MODE && !e->mods && e->key >= 37 && e->key <= 40)
             return traverse(a, e->key <= 38, true);
         if (!e->mods && (e->key == 13 || e->key == 32) && a->focus != NO_CONTROL) {
@@ -323,11 +365,12 @@ bool calculator_event(im_window *window, const im_event *e) {
         }
         break;
     case IM_TEXT_INPUT:
-        if (e->mods & IM_MOD_ALT) return true;
+        if (e->codepoint == 8 || (e->mods & IM_MOD_ALT)) return true;
         if (blocked_text(a, e->codepoint)) {
             a->skip_text = false;
             return true;
         }
+        if (e->codepoint >= 32) stop_erase(a);
         if (a->skip_text) {
             a->skip_text = false;
             return false;
@@ -365,7 +408,9 @@ bool calculator_init(Calculator *a, im_window *window) {
                           .tick = calculator_tick};
     a->set_minimum = im_window_set_min_size;
     a->set_client = im_window_set_client_size;
+    a->schedule = request_repeat;
     im_win_host_init(&a->host, window);
+    a->key_alloc = im_host_allocator(&a->host);
     history_init(&a->history);
     if (!im_win_host_add_clipboard(&a->host) || !std_init(&a->calc, &a->history)) return false;
     prog_init(&a->prog, &a->history);

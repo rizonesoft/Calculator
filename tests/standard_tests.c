@@ -676,6 +676,253 @@ static void pages_test(im_window *w) {
     TEST(calculator_switch(w, STANDARD_PAGE));
 }
 
+static uint32_t clock_ms, requested;
+static bool refuse_frame;
+static uint32_t test_time(void *ctx) {
+    (void)ctx;
+    return clock_ms;
+}
+
+static bool schedule(im_window *w, uint32_t delay) {
+    (void)w;
+    requested = delay;
+    return !refuse_frame;
+}
+
+static uint32_t first_deadline;
+static void erase_tick(im_window *w) {
+    Calculator *a = w->user;
+    uint32_t before = im_host_now_ms(&a->host);
+    calculator_tick(w);
+    if (!a->repeated && a->down != NO_CONTROL && (int32_t)(before - first_deadline) < 0) return;
+    TEST(a->repeated && txt_eq(a->shown, "12"));
+    TEST((int32_t)(im_host_now_ms(&a->host) - first_deadline) >= 0);
+    point(w, 8, IM_POINTER_UP);
+    TEST(txt_eq(a->shown, "12"));
+    TEST(im_window_close(w));
+}
+
+static void live_erase(void) {
+    Calculator a;
+    im_window w;
+    if (!calculator_init(&a, &w)) {
+        TEST(false);
+        return;
+    }
+    w.tick = erase_tick;
+    TEST(im_window_open(&w, false));
+    if (w.state) {
+        type(&w, "123");
+        first_deadline = im_host_now_ms(&a.host) + 450;
+        point(&w, 8, IM_POINTER_DOWN);
+        TEST(a.down == 8 && w.frame_timer_active);
+        if (w.frame_timer_active) TEST(im_window_run_loop());
+        if (w.state) im_window_close(&w);
+        TEST(txt_eq(a.shown, "12"));
+    }
+    calculator_free(&a);
+}
+
+static void erase_paint(im_window *w) {
+    Calculator *a = w->user;
+    a->host.appearance = appearance;
+    im_appearance_defaults(&system_style);
+    for (int scale = 1; scale <= 3; ++scale) {
+        im_canvas c = {.width = 320 * scale, .height = 481 * scale, .scale = scale};
+        c.pixels = im_alloc((size_t)c.width * c.height * 4);
+        TEST(c.pixels != NULL);
+        if (!c.pixels) return;
+        a->focus = NO_CONTROL;
+        a->hover = NO_CONTROL;
+        a->theme = FORCE_DARK;
+        w->active = true;
+        system_style.transparency_enabled = false;
+        w->paint(w, &c);
+        if (scale == 1) check_background(&c, false, false, false);
+        PadRect r;
+        TEST(calculator_bounds(a, 8, &r));
+        TEST(colored(&c, 265 * scale, 206 * scale, 20 * scale, false) > 12 * scale * scale);
+        int edge = (r.y + r.h / 2) * c.width + r.x;
+        uint32_t rest = c.pixels[edge], face = c.pixels[edge + 10 * scale];
+        a->focus = 8;
+        w->paint(w, &c);
+        if (scale == 1 && im_has_argument(L"--frames"))
+            TEST(im_write("erase-focus.raw", c.pixels, 320 * 481 * 4, false, "frame") == IM_OK);
+        TEST(c.pixels[edge - 2 * scale] != rest && c.pixels[edge] == rest);
+        point(w, 8, IM_POINTER_MOVE);
+        w->paint(w, &c);
+        uint32_t hover = c.pixels[edge + 10 * scale];
+        if (scale == 1 && im_has_argument(L"--frames"))
+            TEST(im_write("erase-hover.raw", c.pixels, 320 * 481 * 4, false, "frame") == IM_OK);
+        TEST(hover != face);
+        point(w, 8, IM_POINTER_DOWN);
+        w->paint(w, &c);
+        if (scale == 1 && im_has_argument(L"--frames"))
+            TEST(im_write("erase-press.raw", c.pixels, 320 * 481 * 4, false, "frame") == IM_OK);
+        TEST(c.pixels[edge + 10 * scale] != hover);
+        point(w, 8, IM_POINTER_CANCEL);
+        a->hover = NO_CONTROL;
+        system_style.palette.theme = IM_CONTRAST;
+        system_style.palette.slot[IM_SLOT_COLOR_BUTTON_FACE] = 0xff000000;
+        system_style.palette.slot[IM_SLOT_COLOR_BUTTON_TEXT] = 0xffffffff;
+        w->paint(w, &c);
+        TEST(colored(&c, 265 * scale, 206 * scale, 20 * scale, false) > 12 * scale * scale);
+        im_appearance_defaults(&system_style);
+        if (scale == 1 && im_has_argument(L"--frames"))
+            TEST(im_write("erase-contrast.raw", c.pixels, 320 * 481 * 4, false, "frame") == IM_OK);
+        im_allocator saved = a->key_alloc;
+        a->key_alloc = (im_allocator){0};
+        w->paint(w, &c);
+        TEST(a->key_failed && !a->failed);
+        a->key_alloc = saved;
+        w->paint(w, &c);
+        TEST(!a->key_failed && !a->failed && colored(&c, 265 * scale, 206 * scale, 20 * scale, false) > 12);
+        im_free(c.pixels);
+    }
+}
+
+static void erase_tests(void) {
+    Calculator a;
+    im_window w;
+    if (!calculator_init(&a, &w)) {
+        TEST(false);
+        return;
+    }
+    a.host.now_ms = test_time;
+    a.schedule = schedule;
+    type(&w, "123");
+    refuse_frame = true;
+    click(&w, 8);
+    TEST(requested == 450 && a.down == NO_CONTROL && txt_eq(a.shown, "123"));
+    refuse_frame = false;
+    point(&w, 8, IM_POINTER_DOWN);
+    refuse_frame = true;
+    clock_ms += 450;
+    w.tick(&w);
+    TEST(requested == 75 && a.down == NO_CONTROL && txt_eq(a.shown, "12"));
+    point(&w, 8, IM_POINTER_UP);
+    refuse_frame = false;
+    click(&w, 8);
+    TEST(txt_eq(a.shown, "1"));
+    const int erase = pad_lookup(PAD_STD, 8);
+    for (int device = 0; device < 3; ++device) {
+        key(&w, 27, 0);
+        type(&w, "12345");
+        im_event e = {.kind = device == 1 ? IM_TOUCH_DOWN : IM_POINTER_DOWN, .x = 270, .y = 210,
+                      .pointer_kind = (im_pointer_kind)device, .pointer_id = device,
+                      .mouse_button = device ? IM_MOUSE_BUTTON_NONE : IM_MOUSE_BUTTON_PRIMARY};
+        clock_ms = UINT32_MAX - 100;
+        w.event(&w, &e);
+        clock_ms += 449;
+        w.tick(&w);
+        TEST(txt_eq(a.shown, "12,345"));
+        clock_ms++;
+        w.tick(&w);
+        TEST(txt_eq(a.shown, "1,234"));
+        clock_ms += 74;
+        w.tick(&w);
+        TEST(txt_eq(a.shown, "1,234"));
+        clock_ms++;
+        w.tick(&w);
+        TEST(txt_eq(a.shown, "123"));
+        clock_ms += 500;
+        w.tick(&w);
+        w.tick(&w);
+        TEST(txt_eq(a.shown, "12"));
+        e.kind = device == 1 ? IM_TOUCH_UP : IM_POINTER_UP;
+        w.event(&w, &e);
+        clock_ms += 100;
+        w.tick(&w);
+        TEST(txt_eq(a.shown, "12"));
+        e.kind = device == 1 ? IM_TOUCH_DOWN : IM_POINTER_DOWN;
+        w.event(&w, &e);
+        e.kind = device == 1 ? IM_TOUCH_UP : IM_POINTER_UP;
+        w.event(&w, &e);
+        TEST(txt_eq(a.shown, "1"));
+    }
+    const im_event stops[] = {{.kind = IM_THEME_CHANGED}, {.kind = IM_DPI_CHANGED, .dpi = 144},
+                              {.kind = IM_WINDOW_ACTIVE_CHANGED}, {.kind = IM_WINDOW_FOCUS_LOST},
+                              {.kind = IM_POINTER_CANCEL}, {.kind = IM_POINTER_LEAVE},
+                              {.kind = IM_POINTER_MOVE}, {.kind = IM_KEY_DOWN, .key = 27},
+                              {.kind = IM_KEY_DOWN, .key = '9'}, {.kind = IM_TEXT_INPUT, .codepoint = '7'}};
+    for (size_t i = 0; i < sizeof stops / sizeof *stops; ++i) {
+        for (int repeated = 0; repeated <= 1; ++repeated) {
+            key(&w, 27, 0);
+            type(&w, "123");
+            point(&w, erase, IM_POINTER_DOWN);
+            if (repeated) {
+                clock_ms += 450;
+                w.tick(&w);
+            }
+            w.event(&w, &stops[i]);
+            TEST(a.down == NO_CONTROL && !a.repeat_at);
+            if (stops[i].kind == IM_KEY_DOWN)
+                w.event(&w, &(im_event){.kind = IM_KEY_UP, .key = stops[i].key});
+            clock_ms += 500;
+            w.tick(&w);
+            point(&w, erase, IM_POINTER_UP);
+            TEST(txt_eq(a.shown, stops[i].kind == IM_TEXT_INPUT ? (repeated ? "127" : "1,237")
+                                                                : (repeated ? "12" : "123")));
+            click(&w, erase);
+            TEST(txt_eq(a.shown, stops[i].kind == IM_TEXT_INPUT ? (repeated ? "12" : "123")
+                                                                : (repeated ? "1" : "12")));
+        }
+    }
+    key(&w, 27, 0);
+    type(&w, "1234");
+    point(&w, erase, IM_POINTER_DOWN);
+    w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 8});
+    type(&w, "\b");
+    clock_ms += 500;
+    w.tick(&w);
+    point(&w, erase, IM_POINTER_UP);
+    TEST(txt_eq(a.shown, "123"));
+    w.event(&w, &(im_event){.kind = IM_THEME_CHANGED});
+    w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 8});
+    w.event(&w, &(im_event){.kind = IM_KEY_UP, .key = 8});
+    TEST(txt_eq(a.shown, "123"));
+    key(&w, 8, 0);
+    TEST(txt_eq(a.shown, "12"));
+    for (int i = 0; i <= HISTORY && a.focus != erase; ++i) key(&w, 9, 0);
+    TEST(a.focus == erase);
+    key(&w, 37, 0);
+    TEST(a.focus == erase - 1);
+    key(&w, 39, 0);
+    TEST(a.focus == erase);
+    key(&w, 13, 0);
+    TEST(a.focus == erase && txt_eq(a.shown, "1"));
+    key(&w, 32, 0);
+    TEST(a.focus == erase && txt_eq(a.shown, "0"));
+    key(&w, 9, 0);
+    TEST(a.focus == erase + 1);
+    const char *entries[] = {"0", "7", "12.", "12", "8+23", "6+3=", "1/0="};
+    const char *edited[] = {"0", "0", "12", "-1", "2", "9", "0"};
+    const char *answers[] = {"1", "1", "13", "0", "10", "10", "1"};
+    for (int i = 0; i < 7; ++i) {
+        key(&w, 27, 0);
+        type(&w, entries[i]);
+        if (i == 3) key(&w, 120, 0);
+        click(&w, erase);
+        if (!i) click(&w, erase);
+        TEST(txt_eq(a.shown, edited[i]) && !a.calc.error);
+        type(&w, i == 4 ? "=" : "+1=");
+        TEST(txt_eq(a.shown, answers[i]));
+    }
+    key(&w, 27, 0);
+    type(&w, "12345");
+    w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 8});
+    w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 8, .key_repeat = true});
+    TEST(txt_eq(a.shown, "123"));
+    w.event(&w, &(im_event){.kind = IM_WINDOW_FOCUS_LOST});
+    w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 8, .key_repeat = true});
+    w.event(&w, &(im_event){.kind = IM_KEY_UP, .key = 8});
+    TEST(txt_eq(a.shown, "123"));
+    key(&w, 8, 0);
+    TEST(txt_eq(a.shown, "12"));
+    erase_paint(&w);
+    calculator_free(&a);
+}
+
 static void routing(void) {
     Calculator a;
     im_window w;
@@ -915,6 +1162,8 @@ int im_main(void) {
     im_args_free(args);
     live_pages();
     if (live_only) return failures ? 1 : 0;
+    live_erase();
+    erase_tests();
     routing();
     test_activation();
     Calculator a;

@@ -28,6 +28,41 @@ def invoke(folder, page='standard', theme='dark', exe=CAPTURE, extra=()):
 
 
 class Window(unittest.TestCase):
+    def test_backspace(self):
+        ref = REFERENCE['standard']
+        index = next(i for i, item in enumerate(ref['items']) if item['name'] == 'Backspace')
+        with tempfile.TemporaryDirectory(prefix='erase ', dir=native.capture_temp()) as temp:
+            pair = []
+            for theme in DESIGN.THEMES:
+                out = Path(temp) / theme
+                invoke(out, theme=theme)
+                name = f'standard-{theme}'
+                pair.append(native.capture_files(out, name, 'standard', ref['size'], Path(temp)))
+
+                def crop(path):
+                    with Image.open(path) as frame:
+                        return DESIGN.part(np.array(frame.convert('RGB')), ref, False, 'Backspace')
+
+                expected, part = crop(DESIGN.FRAMES / f'{name}.png')
+                with Image.open(out / f'{name}.png') as frame:
+                    drawn, live = DESIGN.part(np.array(frame.convert('RGB')), pair[-1], False, 'Backspace')
+                self.assertEqual(live['size'], part['size'])
+                self.assertIsNone(DESIGN.compare_frame(expected, drawn, part, (0, 0)), name)
+                self.assertEqual([x['name'] for x in part['items']], ['Backspace', 'symbol'])
+                for wrong in (np.full_like(drawn, drawn[10, 10]), np.fliplr(drawn)):
+                    self.assertGreater(DESIGN.undrawn(expected, wrong, part)[1], DESIGN.LIMITS['drawn'])
+            actual = native.join(*pair)
+            got = dict(actual, items=actual['items'][-2:])
+            want = dict(ref, items=ref['items'][index:index+2])
+            self.assertEqual([i['name'] for i in got['items']], ['Backspace', 'symbol'])
+            self.assertIsNone(DESIGN.compare_layout(want, got))
+
+    def test_backspace_source(self):
+        source = (ROOT / 'src/paint.c').read_text(encoding='utf-8')
+        self.assertIn('IM_ICON_CALCULATOR_BACKSPACE', source)
+        for path in (ROOT / 'src').glob('*.[ch]'):
+            self.assertNotRegex(path.read_text(encoding='utf-8'), r'⌫|<path |im_path_(?:seg|move|line|draw)|M2 9L6')
+
     def test_first_rows(self):
         with tempfile.TemporaryDirectory(prefix='calculator rows ', dir=native.capture_temp()) as temp:
             for page in PAGES:
@@ -60,6 +95,9 @@ class Window(unittest.TestCase):
                                 fault = DESIGN.compare_frame(crop, actual_crop, part, (0, 0))
                                 self.assertIsNone(fault, f'{key} {name}: {fault}')
                     actual = native.join(*pair)
+                    if page == 'standard':
+                        self.assertEqual([i['name'] for i in actual['items'][len(items):]], ['Backspace', 'symbol'])
+                        actual['items'] = actual['items'][:len(items)]
                     for item in actual['items']:
                         item['box'][1] -= 32
                     actual['size'][1] = 40

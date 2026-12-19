@@ -116,6 +116,31 @@ static void first_row(Paint *p) {
     }
 }
 
+static im_fixed pad_coord(int64_t units) { return (im_fixed)(units * IM_ONE / PAD_UNIT); }
+
+static void backspace(Paint *p, int index, uint32_t color, uint32_t fill) {
+    Calculator *a = p->app;
+    PadBox b;
+    int extra = px(p, a->row.extra);
+    if (!pad_box(PAD_STD, index, a->width, a->height - extra, p->dpi, &b)) {
+        a->key_failed = true;
+        return;
+    }
+    RowItem *key = &a->backspace[0], *glyph = &a->backspace[1];
+    *key = (RowItem){.name = "Backspace", .control = index, .radius = 6,
+                     .x = pad_coord(b.x), .y = pad_coord(b.y) + extra * IM_ONE,
+                     .width = pad_coord(b.w), .height = pad_coord(b.h), .ink = color, .fill = fill};
+    im_fixed side = (im_fixed)((int64_t)20 * IM_ONE * p->dpi / 96);
+    *glyph = (RowItem){.name = "symbol", .control = NO_CONTROL, .icon = IM_ICON_CALCULATOR_BACKSPACE,
+                       .x = key->x + (key->width - side) / 2, .y = key->y + (key->height - side) / 2,
+                       .width = side, .height = side, .ink = color};
+    PadRect icon = row_bounds(glyph, 96);
+    im_surface pixels = p->surface;
+    pixels.scale = IM_ONE;
+    a->key_failed = !im_icon_draw_grid(&pixels, a->key_alloc, glyph->icon, IM_ICON_REGULAR,
+                                       IM_ICON_GRID_20, bounds(icon), color, p->colors.accent, false);
+}
+
 static void control(Paint *p, int i) {
     Calculator *a = p->app;
     PadRect r;
@@ -169,20 +194,29 @@ static void control(Paint *p, int i) {
     if (i == RESULT)
         label(p, r, a->shown, 600, 43, c.ink, READOUT, true);
     else if (k) {
-        const char *name = k->action == STD_KEY_BACKSPACE ? "Backspace" : k->label;
-        int size = k->action == STD_KEY_BACKSPACE || i < 5 ? 12 : number ? 21 : equals ? 25 : op ? 23 : 16;
+        int size = i < 5 ? 12 : number ? 21 : equals ? 25 : op ? 23 : 16;
         bool selected = contrast ? enabled && (a->hover == i || pressed) : equals;
         uint32_t color = !enabled          ? c.disabled
                          : selected        ? c.action_text
                          : op && !contrast ? c.accent
                                            : c.button_text;
-        label(p, r, name, number || equals || i < 5 ? 600 : 400, size, color, KEY_LABEL, false);
+        if (k->action == STD_KEY_BACKSPACE)
+            backspace(p, i, color, a->hover == i ? c.grid_hot : c.sub);
+        else
+            label(p, r, k->label, number || equals || i < 5 ? 600 : 400, size, color, KEY_LABEL, false);
     }
     if (shrink) {
         im_fill_argb(&p->surface, rect, radius, c.pressed);
         p->surface.transform = NULL;
     }
-    if (i == a->focus) im_stroke_argb(&p->surface, rect, radius, px(p, 2) * IM_ONE, c.focus);
+    if (i == a->focus) {
+        if (k && i >= 5) {
+            im_fixed offset = px(p, 3) * IM_ONE;
+            rect = (im_rect){rect.left - offset, rect.top - offset, rect.right + offset, rect.bottom + offset};
+            radius = corners(px(p, 9));
+        }
+        im_stroke_argb(&p->surface, rect, radius, px(p, 2) * IM_ONE, c.focus);
+    }
 }
 
 void calculator_paint(im_window *window, im_canvas *canvas) {
@@ -238,6 +272,8 @@ void calculator_paint(im_window *window, im_canvas *canvas) {
     calculator_surface(&p.surface, &layer, p.alloc, &c, window->backdrop_active,
                        appearance.transparency_enabled, window->active);
     if (!window->painted) im_window_set_icon_rgba(window, identity_64, 64, 64);
+    bool retry = !a->key_failed;
+    a->key_failed = false;
     first_row(&p);
     if (a->page == STANDARD_PAGE) {
         label(&p, (PadRect){px(&p, 9), px(&p, 77 + a->row.extra), a->width - 2 * px(&p, 9), px(&p, 27)},
@@ -255,5 +291,6 @@ void calculator_paint(im_window *window, im_canvas *canvas) {
         label(&p, (PadRect){px(&p, 9), px(&p, 96 + a->row.extra), a->width - 2 * px(&p, 9), px(&p, 58)}, text,
               600, 43, c.ink, READOUT, true);
     }
+    if (a->key_failed && retry && window->state) im_window_invalidate(window, 0, 0, a->width, a->height);
     if (window->backdrop_active) calculator_present(&p.surface);
 }
