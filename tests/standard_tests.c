@@ -851,7 +851,7 @@ static unsigned readout_pixels(im_canvas *c, int dpi, bool light) {
     return fingerprint;
 }
 
-static void fitting(void) {
+static void fitting(bool light) {
     Calculator a;
     im_window w;
     if (!calculator_init(&a, &w)) {
@@ -869,103 +869,101 @@ static void fitting(void) {
         c.pixels = im_alloc((size_t)width * 2 * c.height * 4);
         TEST(c.pixels != NULL);
         if (!c.pixels) break;
-        for (int light = 0; light <= 1; light++) {
-            a.theme = light ? FORCE_LIGHT : FORCE_DARK;
-            key(&w, 27, 0);
-            type(&w, "123456789012345");
-            im_text_style style = calculator_style(&a, 600, true);
-            static const im_opentype_feature digits = {IM_OT_TAG('t', 'n', 'u', 'm'), 1};
-            style.features = &digits;
-            style.feature_count = 1;
-            style.letter_spacing = -(dpi * IM_ONE / 96);
-            style.font_size = ((43 * dpi + 48) / 96) * IM_ONE;
-            im_text_layout layout;
-            if (!im_text_layout_build(&layout, im_host_allocator(&a.host), a.shown, txt_len(a.shown), &style)) {
-                TEST(false);
-                break;
-            }
-            c.width = (layout.width + IM_ONE - 1) / IM_ONE + 2 * ((9 * dpi + 48) / 96 + (7 * dpi + 48) / 96);
-            im_text_layout_destroy(&layout);
-            TEST(c.width > width && c.width <= 2 * width);
-            if (c.width <= width || c.width > 2 * width) break;
+        a.theme = light ? FORCE_LIGHT : FORCE_DARK;
+        key(&w, 27, 0);
+        type(&w, "123456789012345");
+        im_text_style style = calculator_style(&a, 600, true);
+        static const im_opentype_feature digits = {IM_OT_TAG('t', 'n', 'u', 'm'), 1};
+        style.features = &digits;
+        style.feature_count = 1;
+        style.letter_spacing = -(dpi * IM_ONE / 96);
+        style.font_size = ((43 * dpi + 48) / 96) * IM_ONE;
+        im_text_layout layout;
+        if (!im_text_layout_build(&layout, im_host_allocator(&a.host), a.shown, txt_len(a.shown), &style)) {
+            TEST(false);
+            break;
+        }
+        c.width = (layout.width + IM_ONE - 1) / IM_ONE + 2 * ((9 * dpi + 48) / 96 + (7 * dpi + 48) / 96);
+        im_text_layout_destroy(&layout);
+        TEST(c.width > width && c.width <= 2 * width);
+        if (c.width <= width || c.width > 2 * width) break;
+        w.paint(&w, &c);
+        TEST(a.body[0].control == RESULT && a.body[0].size == style.font_size / IM_ONE);
+        c.width--;
+        w.paint(&w, &c);
+        TEST(a.body[0].size == (42 * dpi + 48) / 96 && !a.overflow);
+        c.width = width;
+        type(&w, "67890123456789012");
+        key(&w, 120, 0);
+        type(&w, "*1.0000000000000000000000000000000=");
+        TEST(txt_eq(a.shown, "−12,345,678,901,234,567,890,123,456,789,012.0000000000000000000000000000000"));
+        w.paint(&w, &c);
+        TEST(a.body[1].size == (15 * dpi + 48) / 96 && a.overflow > 0 && a.scroll == a.overflow);
+        if (!scale && im_has_argument(L"--frames"))
+            TEST(im_write(light ? "long-light.raw" : "long-dark.raw", c.pixels, width * c.height * 4,
+                          false, "frame") == IM_OK);
+        key(&w, 35, 0);
+        w.paint(&w, &c);
+        unsigned end = readout_pixels(&c, dpi, light);
+        key(&w, 36, 0);
+        w.paint(&w, &c);
+        unsigned start = readout_pixels(&c, dpi, light);
+        TEST(a.scroll == a.overflow && start != end);
+        key(&w, 39, 0);
+        w.paint(&w, &c);
+        unsigned middle = readout_pixels(&c, dpi, light);
+        TEST(middle != start && middle != end && a.scroll < a.overflow && a.scroll > 0);
+        key(&w, 35, 0);
+        w.paint(&w, &c);
+        TEST(!a.scroll && end == readout_pixels(&c, dpi, light));
+        key(&w, 36, 0);
+        key(&w, 8, 0);
+        TEST(!a.scroll);
+        key(&w, 27, 0);
+        type(&w, "2");
+        PadRect plus, times;
+        TEST(calculator_bounds(&a, 24, &plus) && calculator_bounds(&a, 16, &times));
+        int p = (plus.y + plus.h / 2) * width + plus.x;
+        int m = (times.y + times.h / 2) * width + times.x;
+        unsigned ring = light ? 0x006a86 : 0x6be4fb;
+        w.paint(&w, &c);
+        unsigned interior = c.pixels[p + 9];
+        type(&w, "+");
+        w.paint(&w, &c);
+        TEST(c.pixels[p + 9] == interior);
+        TEST(near_colour(c.pixels[p], ring) && !near_colour(c.pixels[m], ring));
+        if (!scale && im_has_argument(L"--frames"))
+            TEST(im_write(light ? "waiting-light.raw" : "waiting-dark.raw", c.pixels, width * c.height * 4,
+                          false, "frame") == IM_OK);
+        type(&w, "*");
+        w.paint(&w, &c);
+        TEST(!near_colour(c.pixels[p], ring) && near_colour(c.pixels[m], ring));
+        type(&w, "3");
+        w.paint(&w, &c);
+        TEST(!near_colour(c.pixels[m], ring) && !a.failed);
+        if (!scale) {
+            type(&w, "=+");
+            system_style.palette.theme = IM_CONTRAST;
+            system_style.palette.slot[IM_SLOT_COLOR_HIGHLIGHT] = 0xffef1201;
             w.paint(&w, &c);
-            TEST(a.body[0].control == RESULT && a.body[0].size == style.font_size / IM_ONE);
-            c.width--;
-            w.paint(&w, &c);
-            TEST(a.body[0].size == (42 * dpi + 48) / 96 && !a.overflow);
-            c.width = width;
-            type(&w, "67890123456789012");
-            key(&w, 120, 0);
-            type(&w, "*1.0000000000000000000000000000000=");
-            TEST(txt_eq(a.shown, "−12,345,678,901,234,567,890,123,456,789,012.0000000000000000000000000000000"));
-            w.paint(&w, &c);
-            TEST(a.body[1].size == (15 * dpi + 48) / 96 && a.overflow > 0 && a.scroll == a.overflow);
-            if (!scale && im_has_argument(L"--frames"))
-                TEST(im_write(light ? "long-light.raw" : "long-dark.raw", c.pixels, width * c.height * 4,
-                              false, "frame") == IM_OK);
-            key(&w, 35, 0);
-            w.paint(&w, &c);
-            unsigned end = readout_pixels(&c, dpi, light);
-            key(&w, 36, 0);
-            w.paint(&w, &c);
-            unsigned start = readout_pixels(&c, dpi, light);
-            TEST(a.scroll == a.overflow && start != end);
-            key(&w, 39, 0);
-            w.paint(&w, &c);
-            unsigned middle = readout_pixels(&c, dpi, light);
-            TEST(middle != start && middle != end && a.scroll < a.overflow && a.scroll > 0);
-            key(&w, 35, 0);
-            w.paint(&w, &c);
-            TEST(!a.scroll && end == readout_pixels(&c, dpi, light));
-            key(&w, 36, 0);
-            key(&w, 8, 0);
-            TEST(!a.scroll);
-            key(&w, 27, 0);
-            type(&w, "2");
-            PadRect plus, times;
-            TEST(calculator_bounds(&a, 24, &plus) && calculator_bounds(&a, 16, &times));
-            int p = (plus.y + plus.h / 2) * width + plus.x;
-            int m = (times.y + times.h / 2) * width + times.x;
-            unsigned ring = light ? 0x006a86 : 0x6be4fb;
-            w.paint(&w, &c);
-            unsigned interior = c.pixels[p + 9];
-            type(&w, "+");
-            w.paint(&w, &c);
-            TEST(c.pixels[p + 9] == interior);
-            TEST(near_colour(c.pixels[p], ring) && !near_colour(c.pixels[m], ring));
-            if (!scale && im_has_argument(L"--frames"))
-                TEST(im_write(light ? "waiting-light.raw" : "waiting-dark.raw", c.pixels, width * c.height * 4,
-                              false, "frame") == IM_OK);
+            TEST(near_colour(c.pixels[p], 0xef1201) && !near_colour(c.pixels[m], 0xef1201));
             type(&w, "*");
             w.paint(&w, &c);
-            TEST(!near_colour(c.pixels[p], ring) && near_colour(c.pixels[m], ring));
-            type(&w, "3");
+            TEST(!near_colour(c.pixels[p], 0xef1201) && near_colour(c.pixels[m], 0xef1201));
+            im_appearance_defaults(&system_style);
+            system_style.transparency_enabled = false;
+            key(&w, 27, 0);
             w.paint(&w, &c);
-            TEST(!near_colour(c.pixels[m], ring) && !a.failed);
-            if (!scale) {
-                type(&w, "=+");
-                system_style.palette.theme = IM_CONTRAST;
-                system_style.palette.slot[IM_SLOT_COLOR_HIGHLIGHT] = 0xffef1201;
-                w.paint(&w, &c);
-                TEST(near_colour(c.pixels[p], 0xef1201) && !near_colour(c.pixels[m], 0xef1201));
-                type(&w, "*");
-                w.paint(&w, &c);
-                TEST(!near_colour(c.pixels[p], 0xef1201) && near_colour(c.pixels[m], 0xef1201));
-                im_appearance_defaults(&system_style);
-                system_style.transparency_enabled = false;
-                key(&w, 27, 0);
-                w.paint(&w, &c);
-                TEST(!near_colour(c.pixels[p], ring));
-                type(&w, "0/0=");
-                w.paint(&w, &c);
-                TEST(!a.calc.after_op && txt_eq(a.shown, "Result is undefined"));
-                TEST(txt_eq(a.expression, "0 ÷ 0 =") && a.body[1].size <= 26);
-                TEST(!a.body[a.body_count - 1].gradient_end);
-                TEST(!near_colour(c.pixels[450 * width + 250], 0xffa752));
-                if (im_has_argument(L"--frames"))
-                    TEST(im_write(light ? "error-light.raw" : "error-dark.raw", c.pixels, width * c.height * 4,
-                                  false, "frame") == IM_OK);
-            }
+            TEST(!near_colour(c.pixels[p], ring));
+            type(&w, "0/0=");
+            w.paint(&w, &c);
+            TEST(!a.calc.after_op && txt_eq(a.shown, "Result is undefined"));
+            TEST(txt_eq(a.expression, "0 ÷ 0 =") && a.body[1].size <= 26);
+            TEST(!a.body[a.body_count - 1].gradient_end);
+            TEST(!near_colour(c.pixels[450 * width + 250], 0xffa752));
+            if (im_has_argument(L"--frames"))
+                TEST(im_write(light ? "error-light.raw" : "error-dark.raw", c.pixels, width * c.height * 4,
+                              false, "frame") == IM_OK);
         }
         im_free(c.pixels);
     }
@@ -1566,13 +1564,24 @@ int im_main(void) {
     char **args = im_args(&count);
     track_pages = args && count == 2 && im_equal(args[1], "--track-pages");
     bool live_only = track_pages || (args && count == 2 && im_equal(args[1], "--live-pages"));
+    bool fit_dark = args && count == 2 && im_equal(args[1], "--fit-dark");
+    bool fit_light = args && count == 2 && im_equal(args[1], "--fit-light");
+    bool controls = args && count == 2 && im_equal(args[1], "--controls");
     im_args_free(args);
+    if (fit_dark || fit_light) {
+        fitting(fit_light);
+        TEST(calc_live_bytes() == 0 && im_window_open_count() == 0);
+        return failures ? 1 : 0;
+    }
     live_pages();
     if (live_only) return failures ? 1 : 0;
     live_erase();
     erase_tests();
     interactions();
-    fitting();
+    if (!controls) {
+        fitting(false);
+        fitting(true);
+    }
     routing();
     test_activation();
     Calculator a;

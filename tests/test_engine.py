@@ -21,8 +21,14 @@ class Engine(unittest.TestCase):
         self.run_program("store-tests.exe")
 
     def test_standard(self):
-        self.run_program("standard-tests.exe")
+        self.run_program("standard-tests.exe", "--controls")
         self.run_program("Calculator.exe", "--one-frame")
+
+    def test_standard_fit_dark(self):
+        self.run_program("standard-tests.exe", "--fit-dark")
+
+    def test_standard_fit_light(self):
+        self.run_program("standard-tests.exe", "--fit-light")
 
     def run_program(self, name, *args):
         launch([windows_path(BUILD / name), *args], True, SECONDS)
