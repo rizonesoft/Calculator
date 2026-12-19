@@ -335,7 +335,7 @@ static void test_standard(void) {
         {"100/8/5=", "2.5"}, {"5=", "5"}, {"=", "0"}, {"7n", "-7"}, {"7nn", "7"}, {"0n", "0"}, {"7n+3=", "-4"}, {"7=n", "-7"},
         {"9v", "3"}, {"2v", "1.4142135623730950488016887242097"}, {"4i", "0.25"}, {"3i", "0.33333333333333333333333333333333"},
         {"5x", "25"}, {"5xx", "625"}, {"2vx", "2"}, {"1000000000000000000000x", "1e+42"},
-        {"1/0=", "Cannot divide by zero"}, {"0/0=", "Cannot divide by zero"}, {"0i", "Cannot divide by zero"},
+        {"1/0=", "Cannot divide by zero"}, {"0/0=", "Result is undefined"}, {"0i", "Cannot divide by zero"},
         {"9nv", "Invalid input"}, {"5/0=3", "3"}, {"5/0=C", "0"}, {"5/0=+7=", "7"}, {"5/0=.", "0."},
         {"1/0=+", "Cannot divide by zero"},  /* operators do nothing in the error state */
         {"1/0=<", "0"},
@@ -360,6 +360,10 @@ static void test_standard(void) {
     CHECK_TEXT(typed_expression("2*3=="), "6 \xC3\x97 3 =");
     CHECK_TEXT(typed_expression("2+3=4"), "");
     CHECK_TEXT(typed_expression("7C"), "");
+    CHECK_TEXT(typed_expression("0/0="), "0 ÷ 0 =");
+    CHECK_TEXT(typed_expression("7/0+"), "7 ÷ 0 =");
+    CHECK_TEXT(typed_expression("0i"), "1/(0)");
+    CHECK_TEXT(typed_expression("9nv"), "√(-9)");
 
     /* a value that is not a key does nothing */
     Standard s;

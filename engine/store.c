@@ -171,7 +171,8 @@ static void standard(Stream *r, Standard *s) {
     FLAG(s->after_op);
     FIELD(s->pending, STD_OP_DIVIDE);
     FIELD(s->last_op, STD_OP_DIVIDE);
-    FIELD(s->error, CALC_OVERFLOW);
+    FIELD(s->error, CALC_UNDEFINED);
+    require(r, s->error <= CALC_OVERFLOW || s->error == CALC_UNDEFINED);
     TEXT(s->entry);
     TEXT(s->left_text);
     TEXT(s->operand_text);

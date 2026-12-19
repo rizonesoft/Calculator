@@ -53,6 +53,7 @@ Colors calculator_colours(im_palette *p, ThemeChoice choice) {
     c.dim = im_brush_over(p, IM_BRUSH_TextFillColorSecondary, 0, 0, IM_ONE);
     c.disabled = im_brush_over(p, IM_BRUSH_TextFillColorDisabled, 0, 0, IM_ONE);
     c.grid_hot = p->theme == IM_LIGHT ? 0xffffffff : c.hot;
+    c.pending = (c.accent & 0xffffff) | 0x24000000;
     c.pressed = 0x24000000;
     c.focus = p->slot[IM_SLOT_ACCENT];
     c.action[0] = (im_gradient_stop){0, 0xffffb267};

@@ -443,7 +443,9 @@ Calculator 03c929f adopted SDK 553ec37, a green descendant of 696ea41 with share
 **Updated 2026-12-18:** Impossible Fonts v2.013 at 93c45a00 supplies Selenium UI 1.103 for request 1797517405780447-4259c6. The native readouts use explicit `tnum` and the result uses `im_text_style.letter_spacing`. Keep the ten-digit checks in Semibold at 43 px and Light at 40 px, the unchanged default advances and the rendered alignment test. Compare the finished Standard page against the approved references without changing their limits.
 
 **Phase:** 2
-**Needs:** display-session, text
+**Needs:** display-session, text, region
+
+**Parked 2026-12-19:** Impossible SDK D07 T01 §40 owns live Windows regional number settings, including user overrides and changes, requested in 1797705576117847-b4e369. Resume on a green pin with that host API. Preserve the fixed capture locale and the existing plan review and design check. Navigation, history, keep on top and exact clipboard transfers are in §§14, 15, 21 and 13 respectively.
 **Surface:** yes
 **Fidelity:** `design/SPEC.md` "Pages" and "Acceptance", `design/frames/`, `design/layout.json`.
 **Job:** calculate without thinking about the program.
@@ -451,18 +453,27 @@ Calculator 03c929f adopted SDK 553ec37, a green descendant of 696ea41 with share
 **Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
 **Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files. Keep Windows Python on the SDK private desktop and WSL on Python 3. Retain exclusive capture publication, refusal of linked or occupied paths and cleanup after failed writes.
 
+**Corrected 2026-12-19 after plan review:** Use `engine/standard.c` to distinguish zero divided by zero from other division by zero. Verify exact errors including negative roots, overflow and refused memory writes, disabled controls and the following calculation. Exercise every Standard key, all keyboard shortcuts, replacement, repeated Equals, continuation, CE, pending recall and memory changes by pointer, touch and keyboard. Check empty and failed memory operations preserve state.
+
+**Input proof:** Verify Tab in both directions, group arrows, single activation, disabled focus recovery, waiting ring through replacement and clearing, pressed and hovered pixels and Light outlines. Exercise every held digit including embedded zero, all devices, competing and late events, 449/450/524/525 ms, late ticks, refusal and bounded retry, deactivation and fresh input. Prove three real callbacks with changed digits. Measure the largest fitting type, clipping and intermediate positions through fractional scales and reset on edits.
+
+**Capture proof:** Run the full suite alongside the checkpoint. Check all four calculations from `design/SPEC.md` line 155 and history order, trailing zero, release refusal and empty startup. Compare all live items in paint order below the title and retain the isolated row and symbol checks. Verify inaccessible output, short writes, disk exhaustion, interruption, existing output preservation, no partial pair and retry.
+
+**Regional input:** Use the system decimal, grouping and digits for both lines with a true minus, matching keyboard input, multiple format tests and a fixed capture locale. SDK host request 1797705576117847-b4e369 covers Windows settings discovery.
+
 **Build order:**
 
 1. Update `src/paint.c`, `src/standard.c` and `src/capture.c` per `design/SPEC.md` Pages, Keypads and Acceptance. Done when: the state passes.
 2. Walk it by keyboard. Done when: the walk passes.
 
-- [x] Verify b6179ec (26 tests passed) builds with an SDK that has digits of one width and tracking, by moving `sdk.json` to a green commit in a commit of its own when the pinned one lacks it. Done when: `python3 tools/sdk_ready.py --pinned text` exits 0 and the build passes. Cheaper substitute: an unpinned copy.
-- [ ] Draw expression, result, memory row and keys in `src/paint.c` per `design/layout.json`. Done when: the state Standard passes in both themes. Cheaper substitute: the old measures.
-- [ ] Fit a long result in `src/paint.c` per Pages by whole pixels down to 15, then scroll with Home and End. Done when: exact fit, one pixel under it, trailing zeros and the longest result of the engine pass at 100 to 300 percent in both themes. Cheaper substitute: cutting it.
-- [ ] Set digits of one width with -1 px tracking in `src/paint.c` per Type and symbols from the face's own metrics. Done when: every digit of a result advances equally and no glyph is moved by hand. Cheaper substitute: shifting glyphs.
-- [ ] Mark the operator that waits for a number in `src/paint.c` with the Keypads 1.5 px cyan ring. Done when: it is marked until the next digit. Cheaper substitute: nothing.
-- [ ] In `src/standard.c` show each error in `engine/standard.c` in the engine's words and go on with the next key. Done when: division by zero, undefined and overflow each recover. Cheaper substitute: a message box.
-- [ ] In `src/standard.c` per Keypads act on release, not after leaving, and repeat held digits and Backspace. Done when: a Windows test receives three real timer callbacks, first at 450 ms and then each 75, and a timer that cannot be set is tried again. Retain cancellation on leaving, focus, key, page, scale and theme changes, with no catch-up burst or extra release action. Cheaper substitute: acting on press.
+- [x] Verify typography on the actual `sdk.json` pin, SDK 2fcc181 adopted in b6179ec (26 tests passed), per Type and symbols. Done when: `python3 tools/sdk_ready.py --pinned text` exits 0 and the build passes. Cheaper substitute: an unpinned copy.
+- [x] Draw expression, result, memory row and keys in `src/paint.c` per `design/layout.json`. Done when: the state Standard passes in both themes. Cheaper substitute: the old measures.
+- [x] Fit a long result in `src/paint.c` per Pages by whole pixels down to 15, then scroll with Home and End. Done when: exact fit, one pixel under it, trailing zeros and the longest result of the engine pass at 100 to 300 percent in both themes. Cheaper substitute: cutting it.
+- [x] Set digits of one width with -1 px tracking in `src/paint.c` per Type and symbols from the face's own metrics. Done when: every digit of a result advances equally and no glyph is moved by hand. Cheaper substitute: shifting glyphs.
+- [x] Mark the operator that waits for a number in `src/paint.c` with the Keypads 1.5 px cyan ring. Done when: it is marked until the next digit. Cheaper substitute: nothing.
+- [x] In `src/standard.c` show each error in `engine/standard.c` in the engine's words and go on with the next key. Done when: division by zero, undefined and overflow each recover. Cheaper substitute: a message box.
+- [x] In `src/standard.c` per Keypads act on release, not after leaving, and repeat held digits and Backspace. Done when: a Windows test receives three real timer callbacks, first at 450 ms and then each 75, and a timer that cannot be set is tried again. Retain cancellation on leaving, focus, key, page, scale and theme changes, with no catch-up burst or extra release action. Cheaper substitute: acting on press.
+- [ ] Consume SDK host regional settings in `src/standard.c` per `design/SPEC.md` line 113. Done when: decimal marks, native digits and grouping including user overrides update both readouts and decimal input on a Windows settings change, and the fixed captures still pass. Cheaper substitute: fixed comma grouping.
 - [ ] Commit: `calculator: standard`
 
 **Test checkpoint:** `python3 tools/check_native.py "Standard" --below-title` exits 0 on frames and layouts of the built program in both themes, and fails when one element is moved by a pixel.

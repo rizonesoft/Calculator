@@ -52,7 +52,8 @@ class Window(unittest.TestCase):
                 for wrong in (np.full_like(drawn, drawn[10, 10]), np.fliplr(drawn)):
                     self.assertGreater(DESIGN.undrawn(expected, wrong, part)[1], DESIGN.LIMITS['drawn'])
             actual = native.join(*pair)
-            got = dict(actual, items=actual['items'][-2:])
+            start = next(i for i, item in enumerate(actual['items']) if item['name'] == 'Backspace')
+            got = dict(actual, items=actual['items'][start:start+2])
             want = dict(ref, items=ref['items'][index:index+2])
             self.assertEqual([i['name'] for i in got['items']], ['Backspace', 'symbol'])
             self.assertIsNone(DESIGN.compare_layout(want, got))
@@ -85,6 +86,12 @@ class Window(unittest.TestCase):
                             expected = row(DESIGN.FRAMES / f'{key}.png')
                             drawn = row(folder / f'{key}.png')
                             self.assertIsNone(DESIGN.compare_frame(expected, drawn, want, (0, 0)), key)
+                            if page == 'standard':
+                                with Image.open(DESIGN.FRAMES / f'{key}.png') as image:
+                                    reference, layout = DESIGN.part(np.array(image.convert('RGB')), ref, True, None)
+                                with Image.open(folder / f'{key}.png') as image:
+                                    frame = np.array(image.convert('RGB'))[32:]
+                                self.assertIsNone(DESIGN.compare_frame(reference, frame, layout, (0, 0)))
                             # Each named button contains its own symbol. Compare it in that local box.
                             for item in items:
                                 if item['name'] == 'symbol':
@@ -96,7 +103,11 @@ class Window(unittest.TestCase):
                                 self.assertIsNone(fault, f'{key} {name}: {fault}')
                     actual = native.join(*pair)
                     if page == 'standard':
-                        self.assertEqual([i['name'] for i in actual['items'][len(items):]], ['Backspace', 'symbol'])
+                        blank = np.zeros((ref['size'][1], ref['size'][0], 3), dtype=np.uint8)
+                        expected = DESIGN.part(blank, ref, True, None)[1]
+                        observed = DESIGN.part(blank, actual, True, None)[1]
+                        self.assertEqual([i['name'] for i in actual['items']], [i['name'] for i in expected['items']])
+                        self.assertIsNone(DESIGN.compare_layout(expected, observed))
                         actual['items'] = actual['items'][:len(items)]
                     for item in actual['items']:
                         item['box'][1] -= 32

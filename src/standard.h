@@ -10,11 +10,15 @@
 enum { NO_CONTROL = -1, RESULT = 29, MODE, PAGE_ACTION, HISTORY };
 typedef struct {
     Standard calc;
+    DisplayLocale locale;
     Scientific sci;
     Prog prog;
     Page page;
     FirstRow row;
-    RowItem backspace[2];
+    RowItem body[RESULT + 3]; /* expression, result, keys and Backspace symbol */
+    int body_count;
+    im_fixed scroll, overflow, expression_overflow;
+    bool show_leading;
     im_allocator key_alloc;
     bool key_failed;
     bool (*schedule)(im_window *, uint32_t);
@@ -31,7 +35,7 @@ typedef struct {
     int hover, down, focus;
     bool held[256], skip_text;
     uint32_t pointer, repeat_at, notice_until;
-    bool light, repeated, scroll_start, failed;
+    bool light, repeated, failed;
     int places;
     const char *notice;
     char shown[256], expression[2 * HISTORY_EXPR_MAX];

@@ -39,7 +39,9 @@ static Num apply(const Num *a, StdOp op, const Num *b) {
     case STD_OP_ADD: return num_add(a, b);
     case STD_OP_SUBTRACT: return num_sub(a, b);
     case STD_OP_MULTIPLY: return num_mul(a, b);
-    case STD_OP_DIVIDE: return num_div(a, b);
+    case STD_OP_DIVIDE:
+        if (num_is_zero(a) && num_is_zero(b)) return num_error(CALC_UNDEFINED);
+        return num_div(a, b);
     default: return num_copy(b);
     }
 }
@@ -93,6 +95,8 @@ static bool clear_calculation(Tx *t) {
 static void fail(Tx *t, int err) {
     if (!clear_calculation(t)) return;
     t->n.entering = false;
+    /* Failed steps are visible until the next edit, never added to history. */
+    txt_set(t->n.expression, sizeof t->n.expression, t->record_expression);
     t->n.error = err;
     t->shown_error = err;
 }
@@ -200,6 +204,11 @@ static void key_unary(Tx *t, StdKey key) {
         num_free(&result);
         return;
     }
+    if (num_err(&result) && txt_len(before) + txt_len(inner) + 1 < sizeof t->record_expression) {
+        txt_set(t->record_expression, sizeof t->record_expression, before);
+        txt_cat(t->record_expression, sizeof t->record_expression, inner);
+        txt_cat(t->record_expression, sizeof t->record_expression, ")");
+    }
     if (!settle(t, F_CUR, result)) return;
     if (txt_len(before) + txt_len(inner) + 1 >= sizeof w->operand_text) {
         t->err = CALC_OVERFLOW;
@@ -231,6 +240,31 @@ static void key_negate(Tx *t) {
     }
 }
 
+/* Writes "left op right =" into the preview and keeps the history line for the commit. A side
+ * written as sqr(...) or the like is given as text; otherwise its number is shown. */
+static bool describe(Tx *t, const Num *left, const char *left_text, StdOp op, const Num *right, const char *right_text, const Num *result) {
+    Standard *w = &t->n;
+    char l[NUM_TEXT_MAX], r[NUM_TEXT_MAX], out[NUM_TEXT_MAX];
+    if (!format(t, left, l, sizeof l) || !format(t, right, r, sizeof r) || (!num_err(result) && !format(t, result, out, sizeof out))) return false;
+    if (txt_len(left_text ? left_text : l) + txt_len(op_symbol(op)) +
+        txt_len(right_text ? right_text : r) >= HISTORY_EXPR_MAX) {
+        t->err = CALC_OVERFLOW;
+        return false;
+    }
+    txt_set(t->record_expression, sizeof t->record_expression, left_text ? left_text : l);
+    txt_cat(t->record_expression, sizeof t->record_expression, op_symbol(op));
+    txt_cat(t->record_expression, sizeof t->record_expression, right_text ? right_text : r);
+    if (num_err(result)) {
+        txt_cat(t->record_expression, sizeof t->record_expression, " =");
+        return true;
+    }
+    txt_set(t->record_result, sizeof t->record_result, out);
+    t->record = true;
+    txt_set(w->expression, sizeof w->expression, t->record_expression);
+    txt_cat(w->expression, sizeof w->expression, " =");
+    return true;
+}
+
 static void key_operator(Tx *t, StdOp op) {
     Standard *w = &t->n;
     if (w->after_op) {                        /* 5 + x changes + to x */
@@ -241,6 +275,9 @@ static void key_operator(Tx *t, StdOp op) {
     Num x;
     if (!value(t, &x)) return;
     Num result = w->pending != STD_OP_NONE ? apply(get(t, F_ACC), w->pending, &x) : num_copy(&x);
+    if (num_err(&result) && num_err(&result) != CALC_MEMORY)
+        describe(t, get(t, F_ACC), w->left_text[0] ? w->left_text : NULL, w->pending, &x,
+                 w->operand_text[0] ? w->operand_text : NULL, &result);
     num_free(&x);
     if (!settle(t, F_ACC, result)) return;
     if (!settle(t, F_CUR, num_copy(get(t, F_ACC)))) return;
@@ -253,27 +290,6 @@ static void key_operator(Tx *t, StdOp op) {
     show_pending(t);
 }
 
-/* Writes "left op right =" into the preview and keeps the history line for the commit. A side
- * written as sqr(...) or the like is given as text; otherwise its number is shown. */
-static bool describe(Tx *t, const Num *left, const char *left_text, StdOp op, const Num *right, const char *right_text, const Num *result) {
-    Standard *w = &t->n;
-    char l[NUM_TEXT_MAX], r[NUM_TEXT_MAX], out[NUM_TEXT_MAX];
-    if (!format(t, left, l, sizeof l) || !format(t, right, r, sizeof r) || !format(t, result, out, sizeof out)) return false;
-    if (txt_len(left_text ? left_text : l) + txt_len(op_symbol(op)) +
-        txt_len(right_text ? right_text : r) >= HISTORY_EXPR_MAX) {
-        t->err = CALC_OVERFLOW;
-        return false;
-    }
-    txt_set(t->record_expression, sizeof t->record_expression, left_text ? left_text : l);
-    txt_cat(t->record_expression, sizeof t->record_expression, op_symbol(op));
-    txt_cat(t->record_expression, sizeof t->record_expression, right_text ? right_text : r);
-    txt_set(t->record_result, sizeof t->record_result, out);
-    t->record = true;
-    txt_set(w->expression, sizeof w->expression, t->record_expression);
-    txt_cat(w->expression, sizeof w->expression, " =");
-    return true;
-}
-
 static void key_equals(Tx *t) {
     Standard *w = &t->n;
     Num x, result;
@@ -283,14 +299,15 @@ static void key_equals(Tx *t) {
     if (w->pending != STD_OP_NONE) {
         StdOp op = w->pending;
         result = apply(get(t, F_ACC), op, &x);
-        if (!num_err(&result)) {
-            ok = describe(t, get(t, F_ACC), w->left_text[0] ? w->left_text : NULL, op, &x, written, &result)
-                 && store(t, F_LAST, num_copy(&x));
+        if (num_err(&result) != CALC_MEMORY)
+            ok = describe(t, get(t, F_ACC), w->left_text[0] ? w->left_text : NULL, op, &x, written, &result);
+        if (ok && !num_err(&result)) {
+            ok = store(t, F_LAST, num_copy(&x));
             if (ok) w->last_op = op;
         }
     } else if (w->last_op != STD_OP_NONE) {   /* repeat the last operation on what is shown, which is the left side */
         result = apply(&x, w->last_op, get(t, F_LAST));
-        if (!num_err(&result)) ok = describe(t, &x, written, w->last_op, get(t, F_LAST), NULL, &result);
+        if (num_err(&result) != CALC_MEMORY) ok = describe(t, &x, written, w->last_op, get(t, F_LAST), NULL, &result);
     } else {
         result = num_copy(&x);
         char text[NUM_TEXT_MAX];
@@ -412,7 +429,7 @@ int std_key(Standard *s, StdKey key) {
     if (key == STD_KEY_MR) return std_recall(s, 0);
     if (key >= STD_KEY_MS && key <= STD_KEY_MMINUS) {
         if (s->error) return s->error;
-        if (s->after_op) return CALC_SYNTAX;
+        if (s->after_op) return CALC_UNFINISHED;
     }
     if ((int)key < STD_KEY_0 || (int)key > STD_KEY_MMINUS) return CALC_OK;     /* not a key */
     Tx t = {0};

@@ -10,6 +10,8 @@ const char *calc_error_text(int error) {
     case CALC_INVALID: return "Invalid input";
     case CALC_OVERFLOW: return "Overflow";
     case CALC_MEMORY: return "Out of memory";
+    case CALC_UNDEFINED: return "Result is undefined";
+    case CALC_UNFINISHED: return "Unfinished expression";
     case CALC_SYNTAX: return "Syntax error";
     default: return "Error";
     }

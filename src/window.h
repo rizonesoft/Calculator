@@ -24,7 +24,7 @@ typedef struct {
     int control, size, radius;
     im_icon_id icon;
     int weight;
-    uint32_t ink, fill;
+    uint32_t ink, fill, gradient_end;
 } RowItem;
 
 typedef struct {

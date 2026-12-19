@@ -677,7 +677,7 @@ static void pages_test(im_window *w) {
 }
 
 static uint32_t clock_ms, requested;
-static bool refuse_frame;
+static bool refuse_frame, refuse_once;
 static uint32_t test_time(void *ctx) {
     (void)ctx;
     return clock_ms;
@@ -686,19 +686,38 @@ static uint32_t test_time(void *ctx) {
 static bool schedule(im_window *w, uint32_t delay) {
     (void)w;
     requested = delay;
+    if (refuse_once) {
+        refuse_once = false;
+        return false;
+    }
     return !refuse_frame;
 }
 
 static uint32_t first_deadline;
+static int due_ticks;
 static void erase_tick(im_window *w) {
     Calculator *a = w->user;
     uint32_t before = im_host_now_ms(&a->host);
+    uint32_t deadline = a->repeat_at;
     calculator_tick(w);
-    if (!a->repeated && a->down != NO_CONTROL && (int32_t)(before - first_deadline) < 0) return;
-    TEST(a->repeated && txt_eq(a->shown, "12"));
+    if (a->down != NO_CONTROL && deadline == a->repeat_at) {
+        TEST((int32_t)(before - deadline) < 0 && w->frame_timer_active);
+        return;
+    }
+    const char *steps[] = {"12", "1", "0", "7", "77", "777"};
+    TEST(a->repeated && txt_eq(a->shown, steps[due_ticks]));
     TEST((int32_t)(im_host_now_ms(&a->host) - first_deadline) >= 0);
-    point(w, 8, IM_POINTER_UP);
-    TEST(txt_eq(a->shown, "12"));
+    due_ticks++;
+    first_deadline = before + 75;
+    if (due_ticks == 3) {
+        point(w, 8, IM_POINTER_UP);
+        TEST(txt_eq(a->shown, "0"));
+        first_deadline = im_host_now_ms(&a->host) + 450;
+        point(w, 13, IM_POINTER_DOWN);
+    }
+    if (due_ticks < 6 && w->frame_timer_active) return;
+    point(w, 13, IM_POINTER_UP);
+    TEST(due_ticks == 6 && txt_eq(a->shown, "777"));
     TEST(im_window_close(w));
 }
 
@@ -732,7 +751,7 @@ static void live_erase(void) {
         if (w.frame_timer_active) TEST(im_window_run_loop());
         TEST(recovery >= 2 && !a.key_failed);
         if (w.state) im_window_close(&w);
-        TEST(txt_eq(a.shown, "12"));
+        TEST(txt_eq(a.shown, "777"));
     }
     calculator_free(&a);
 }
@@ -800,6 +819,225 @@ static void erase_paint(im_window *w) {
     }
 }
 
+static void memory_key(im_window *w, int index, int route) {
+    Calculator *a = w->user;
+    if (route == 0) click(w, index);
+    if (route == 1) {
+        point(w, index, IM_TOUCH_DOWN);
+        point(w, index, IM_TOUCH_UP);
+    }
+    if (route == 2) key(w, "LRPQM"[index], IM_MOD_CTRL);
+    if (route == 3) {
+        a->focus = index;
+        key(w, 13, 0);
+    }
+}
+
+static unsigned readout_pixels(im_canvas *c, int dpi, bool light) {
+    unsigned fingerprint = 0;
+    int inset = (9 * dpi + 48) / 96 + (7 * dpi + 48) / 96;
+    for (int y = dpi; y < (154 * dpi + 48) / 96; y++)
+        for (int x = 0; x < c->width; x++) {
+            uint32_t pixel = c->pixels[y * c->width + x];
+            if (x < inset || x >= c->width - inset)
+                TEST(((pixel & 255) > 128) == light);
+            else
+                fingerprint = 31 * fingerprint + pixel;
+        }
+    return fingerprint;
+}
+
+static void fitting(void) {
+    Calculator a;
+    im_window w;
+    if (!calculator_init(&a, &w)) {
+        TEST(false);
+        return;
+    }
+    w.active = true;
+    a.host.appearance = appearance;
+    im_appearance_defaults(&system_style);
+    system_style.transparency_enabled = false;
+    for (int scale = 0; scale < 5; scale++) {
+        int dpi = (int[]){96, 120, 144, 192, 288}[scale];
+        int width = (320 * dpi + 48) / 96;
+        im_canvas c = {.width = width, .height = (481 * dpi + 48) / 96, .scale = (float)dpi / 96.0f};
+        c.pixels = im_alloc((size_t)width * 2 * c.height * 4);
+        TEST(c.pixels != NULL);
+        if (!c.pixels) break;
+        for (int light = 0; light <= 1; light++) {
+            a.theme = light ? FORCE_LIGHT : FORCE_DARK;
+            key(&w, 27, 0);
+            type(&w, "123456789012345");
+            im_text_style style = calculator_style(&a, 600, true);
+            static const im_opentype_feature digits = {IM_OT_TAG('t', 'n', 'u', 'm'), 1};
+            style.features = &digits;
+            style.feature_count = 1;
+            style.letter_spacing = -(dpi * IM_ONE / 96);
+            style.font_size = ((43 * dpi + 48) / 96) * IM_ONE;
+            im_text_layout layout;
+            if (!im_text_layout_build(&layout, im_host_allocator(&a.host), a.shown, txt_len(a.shown), &style)) {
+                TEST(false);
+                break;
+            }
+            c.width = (layout.width + IM_ONE - 1) / IM_ONE + 2 * ((9 * dpi + 48) / 96 + (7 * dpi + 48) / 96);
+            im_text_layout_destroy(&layout);
+            TEST(c.width > width && c.width <= 2 * width);
+            if (c.width <= width || c.width > 2 * width) break;
+            w.paint(&w, &c);
+            TEST(a.body[0].control == RESULT && a.body[0].size == style.font_size / IM_ONE);
+            c.width--;
+            w.paint(&w, &c);
+            TEST(a.body[0].size == (42 * dpi + 48) / 96 && !a.overflow);
+            c.width = width;
+            type(&w, "67890123456789012");
+            key(&w, 120, 0);
+            type(&w, "*1.0000000000000000000000000000000=");
+            TEST(txt_eq(a.shown, "−12,345,678,901,234,567,890,123,456,789,012.0000000000000000000000000000000"));
+            w.paint(&w, &c);
+            TEST(a.body[1].size == (15 * dpi + 48) / 96 && a.overflow > 0 && a.scroll == a.overflow);
+            if (!scale && im_has_argument(L"--frames"))
+                TEST(im_write(light ? "long-light.raw" : "long-dark.raw", c.pixels, width * c.height * 4,
+                              false, "frame") == IM_OK);
+            key(&w, 35, 0);
+            w.paint(&w, &c);
+            unsigned end = readout_pixels(&c, dpi, light);
+            key(&w, 36, 0);
+            w.paint(&w, &c);
+            unsigned start = readout_pixels(&c, dpi, light);
+            TEST(a.scroll == a.overflow && start != end);
+            key(&w, 39, 0);
+            w.paint(&w, &c);
+            unsigned middle = readout_pixels(&c, dpi, light);
+            TEST(middle != start && middle != end && a.scroll < a.overflow && a.scroll > 0);
+            key(&w, 35, 0);
+            w.paint(&w, &c);
+            TEST(!a.scroll && end == readout_pixels(&c, dpi, light));
+            key(&w, 36, 0);
+            key(&w, 8, 0);
+            TEST(!a.scroll);
+            key(&w, 27, 0);
+            type(&w, "2+");
+            PadRect plus, times;
+            TEST(calculator_bounds(&a, 24, &plus) && calculator_bounds(&a, 16, &times));
+            int p = (plus.y + plus.h / 2) * width + plus.x;
+            int m = (times.y + times.h / 2) * width + times.x;
+            unsigned ring = light ? 0x006a86 : 0x6be4fb;
+            w.paint(&w, &c);
+            TEST(near_colour(c.pixels[p], ring) && !near_colour(c.pixels[m], ring));
+            if (!scale && im_has_argument(L"--frames"))
+                TEST(im_write(light ? "waiting-light.raw" : "waiting-dark.raw", c.pixels, width * c.height * 4,
+                              false, "frame") == IM_OK);
+            type(&w, "*");
+            w.paint(&w, &c);
+            TEST(!near_colour(c.pixels[p], ring) && near_colour(c.pixels[m], ring));
+            type(&w, "3");
+            w.paint(&w, &c);
+            TEST(!near_colour(c.pixels[m], ring) && !a.failed);
+            if (!scale) {
+                type(&w, "=+");
+                key(&w, 27, 0);
+                w.paint(&w, &c);
+                TEST(!near_colour(c.pixels[p], ring));
+                type(&w, "0/0=");
+                w.paint(&w, &c);
+                TEST(!a.calc.after_op && txt_eq(a.shown, "Result is undefined"));
+                TEST(txt_eq(a.expression, "0 ÷ 0 =") && a.body[1].size <= 26);
+                TEST(!a.body[a.body_count - 1].gradient_end);
+                TEST(!near_colour(c.pixels[450 * width + 250], 0xffa752));
+                if (im_has_argument(L"--frames"))
+                    TEST(im_write(light ? "error-light.raw" : "error-dark.raw", c.pixels, width * c.height * 4,
+                                  false, "frame") == IM_OK);
+            }
+        }
+        im_free(c.pixels);
+    }
+    calculator_free(&a);
+}
+
+static void interactions(void) {
+    Calculator a;
+    im_window w;
+    if (!calculator_init(&a, &w)) {
+        TEST(false);
+        return;
+    }
+    type(&w, "8*120=24*12=960+288=*1.15=");
+    TEST(txt_eq(a.shown, "1,435.20") && txt_eq(a.expression, "1,248 × 1.15 ="));
+    const char *lines[] = {"1248 × 1.15", "960 + 288", "24 × 12", "8 × 120"};
+    TEST(history_count(&a.history) == 4);
+    for (int i = 0; i < 4; i++) {
+        const HistoryEntry *entry = history_get(&a.history, i);
+        TEST(entry && txt_eq(entry->expression, lines[i]));
+    }
+    key(&w, 27, 0);
+    type(&w, "5+*3");
+    key(&w, 13, 0);
+    TEST(txt_eq(a.shown, "15") && txt_eq(a.expression, "5 × 3 ="));
+    type(&w, "=");
+    TEST(txt_eq(a.shown, "45") && txt_eq(a.expression, "15 × 3 ="));
+    type(&w, "-6");
+    key(&w, 46, 0);
+    type(&w, "5=");
+    TEST(txt_eq(a.shown, "40") && txt_eq(a.expression, "45 − 5 ="));
+    type(&w, "200+10%=");
+    TEST(txt_eq(a.shown, "220"));
+    type(&w, "4r");
+    TEST(txt_eq(a.shown, "0.25"));
+    type(&w, "Q");
+    TEST(txt_eq(a.shown, "0.0625"));
+    type(&w, "@");
+    TEST(txt_eq(a.shown, "0.25"));
+    key(&w, 120, 0);
+    TEST(txt_eq(a.shown, "−0.25"));
+    for (int route = 0; route < 4; ++route) {
+        key(&w, 27, 0);
+        type(&w, "8");
+        TEST(!calculator_enabled(&a, 0) && !calculator_enabled(&a, 1));
+        memory_key(&w, 4, route);
+        TEST(calculator_enabled(&a, 0) && calculator_enabled(&a, 1));
+        key(&w, 27, 0);
+        type(&w, "4");
+        memory_key(&w, 2, route);
+        key(&w, 27, 0);
+        type(&w, "3");
+        memory_key(&w, 3, route);
+        type(&w, "+");
+        memory_key(&w, 4, route);
+        TEST(a.notice && txt_eq(a.notice, "Unfinished expression"));
+        memory_key(&w, 1, route);
+        TEST(txt_eq(a.shown, "9"));
+        type(&w, "=");
+        TEST(txt_eq(a.shown, "12"));
+        memory_key(&w, 0, route);
+        TEST(!std_has_memory(&a.calc));
+        if (route == 3) TEST(a.focus == 2);
+    }
+    a.locale = (DisplayLocale){GROUP_POINT, ','};
+    key(&w, 27, 0);
+    type(&w, "1000,5-2001=");
+    TEST(txt_eq(a.shown, "−1.000,5") && txt_eq(a.expression, "1.000,5 − 2.001 ="));
+    a.locale = (DisplayLocale){GROUP_COMMA, '.'};
+    const char *errors[] = {"Cannot divide by zero", "Result is undefined", "Invalid input", "Overflow"};
+    for (int i = 0; i < 4; i++) {
+        key(&w, 27, 0);
+        if (i < 2) type(&w, i ? "0/0=" : "7/0=");
+        if (i == 2) {
+            type(&w, "9");
+            key(&w, 120, 0);
+            click(&w, 11);
+        }
+        if (i == 3) {
+            type(&w, "999999999999");
+            for (int j = 0; j < 20 && !a.calc.error; j++) type(&w, "Q");
+        }
+        TEST(txt_eq(a.shown, errors[i]) && !calculator_enabled(&a, RESULT) && !calculator_enabled(&a, 24));
+        type(&w, "3+4=");
+        TEST(txt_eq(a.shown, "7"));
+    }
+    calculator_free(&a);
+}
+
 static void erase_tests(void) {
     Calculator a;
     im_window w;
@@ -823,6 +1061,72 @@ static void erase_tests(void) {
     refuse_frame = false;
     click(&w, 8);
     TEST(txt_eq(a.shown, "1"));
+    for (int digit = 0; digit < 10; digit++) {
+        key(&w, 27, 0);
+        type(&w, "1");
+        int button = pad_lookup(PAD_STD, '0' + digit);
+        refuse_once = true;
+        point(&w, button, IM_POINTER_DOWN);
+        TEST(!refuse_once && a.down == button);
+        clock_ms += 449;
+        w.tick(&w);
+        TEST(txt_eq(a.shown, "1"));
+        char entry[] = {'1', '0' + digit, '0' + digit, '0' + digit, 0};
+        clock_ms++;
+        refuse_once = true;
+        w.tick(&w);
+        TEST(!refuse_once && a.down == button);
+        TEST(txt_len(a.calc.entry) == 2);
+        clock_ms += 74;
+        w.tick(&w);
+        TEST(txt_len(a.calc.entry) == 2);
+        clock_ms++;
+        w.tick(&w);
+        TEST(txt_len(a.calc.entry) == 3);
+        clock_ms += 500;
+        w.tick(&w);
+        w.tick(&w);
+        point(&w, button, IM_POINTER_UP);
+        TEST(txt_eq(a.calc.entry, entry));
+    }
+    for (int device = IM_POINTER_KIND_MOUSE; device <= IM_POINTER_KIND_PEN; ++device) {
+        bool contact = device != IM_POINTER_KIND_MOUSE;
+        im_event press = {.kind = contact ? IM_TOUCH_DOWN : IM_POINTER_DOWN, .x = 45, .y = 310,
+                          .pointer_kind = (im_pointer_kind)device, .pointer_id = device,
+                          .mouse_button = contact ? IM_MOUSE_BUTTON_NONE : IM_MOUSE_BUTTON_PRIMARY};
+        im_event release = press;
+        release.kind = contact ? IM_TOUCH_UP : IM_POINTER_UP;
+        key(&w, 27, 0);
+        w.event(&w, &press);
+        TEST(txt_eq(a.shown, "0"));
+        w.event(&w, &release);
+        TEST(txt_eq(a.shown, "7"));
+        w.event(&w, &press);
+        clock_ms += 450;
+        w.tick(&w);
+        TEST(txt_eq(a.shown, "77"));
+        im_event other = press;
+        other.pointer_id += 10;
+        w.event(&w, &other);
+        w.event(&w, &release);
+        clock_ms += 500;
+        w.tick(&w);
+        TEST(a.down == NO_CONTROL && txt_eq(a.shown, "77"));
+        w.event(&w, &press);
+        w.event(&w, &(im_event){.kind = IM_WINDOW_ACTIVE_CHANGED, .active = false});
+        clock_ms += 500;
+        w.tick(&w);
+        w.event(&w, &release);
+        TEST(txt_eq(a.shown, "77"));
+        refuse_frame = true;
+        w.event(&w, &press);
+        w.event(&w, &release);
+        TEST(txt_eq(a.shown, "77") && a.down == NO_CONTROL);
+        refuse_frame = false;
+        w.event(&w, &press);
+        w.event(&w, &release);
+        TEST(txt_eq(a.shown, "777"));
+    }
     const int erase = pad_lookup(PAD_STD, 8);
     for (int device = 0; device < 3; ++device) {
         key(&w, 27, 0);
@@ -940,7 +1244,7 @@ static void erase_tests(void) {
     key(&w, 9, 0);
     TEST(a.focus == erase + 1);
     const char *entries[] = {"0", "7", "12.", "12", "8+23", "6+3=", "1/0="};
-    const char *edited[] = {"0", "0", "12", "-1", "2", "9", "0"};
+    const char *edited[] = {"0", "0", "12", "−1", "2", "9", "0"};
     const char *answers[] = {"1", "1", "13", "0", "10", "10", "1"};
     for (int i = 0; i < 7; ++i) {
         key(&w, 27, 0);
@@ -1208,6 +1512,8 @@ int im_main(void) {
     if (live_only) return failures ? 1 : 0;
     live_erase();
     erase_tests();
+    interactions();
+    fitting();
     routing();
     test_activation();
     Calculator a;

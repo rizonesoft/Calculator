@@ -4,13 +4,11 @@
 #include <impossible/clipboard.h>
 #include <impossible/win_host.h>
 
-static const DisplayLocale locale = {GROUP_COMMA, '.'};
-
 static int scale(const Calculator *app, int value) { return (int)((value * (int64_t)app->dpi + 48) / 96); }
 
 bool calculator_bounds(const Calculator *app, int control, PadRect *r) {
     int extra = scale(app, app->row.extra);
-    int x = scale(app, 9), y = scale(app, 156);
+    int x = scale(app, 9);
     int width = app->width;
     if (control >= MODE) {
         for (int i = 0; i < app->row.count; ++i) {
@@ -25,7 +23,7 @@ bool calculator_bounds(const Calculator *app, int control, PadRect *r) {
     if (app->page != STANDARD_PAGE) return false;
     switch (control) {
     case RESULT:
-        *r = (PadRect){x, extra + scale(app, 101), width - 2 * x, y - scale(app, 101)};
+        *r = (PadRect){x, extra + scale(app, 96), width - 2 * x, scale(app, 154) - scale(app, 96)};
         break;
     default:
         if (!pad_rect(PAD_STD, control, width, app->height - extra, app->dpi, r)) return false;
@@ -56,9 +54,47 @@ static int hit(Calculator *app, int x, int y) {
     return NO_CONTROL;
 }
 
+/* The engine stores ASCII signed decimals. Format each number independently,
+ * keeping the exponent separate from grouped integer digits. */
+static void readout(DisplayLocale locale, const char *p, char *out, size_t cap) {
+    out[0] = 0;
+    while (*p) {
+        if (*p == '-') {
+            txt_cat(out, cap, "−");
+            p++;
+        } else if (*p >= '0' && *p <= '9') {
+            const char *start = p;
+            while (*p >= '0' && *p <= '9') p++;
+            if (*p == '.') {
+                p++;
+                while (*p >= '0' && *p <= '9') p++;
+            }
+            char token[NUM_TEXT_MAX + STD_ENTRY_DIGITS + 1], grouped[sizeof token * 2];
+            size_t n = (size_t)(p - start), caret;
+            if (n >= sizeof token) {
+                txt_cat(out, cap, start);
+                return;
+            }
+            memcpy(token, start, n);
+            token[n] = 0;
+            if (display_group(locale, token, 0, grouped, sizeof grouped, &caret))
+                txt_set(grouped, sizeof grouped, token);
+            txt_cat(out, cap, grouped);
+            if (*p == 'e' || *p == 'E') {
+                txt_cat_char(out, cap, *p++);
+                if (*p == '-' || *p == '+') txt_cat(out, cap, *p++ == '-' ? "−" : "+");
+                while (*p >= '0' && *p <= '9') txt_cat_char(out, cap, *p++);
+            }
+        } else {
+            txt_cat_char(out, cap, *p++);
+        }
+    }
+}
+
 void calculator_present_value(Calculator *app) {
     Standard *s = &app->calc;
-    size_t caret;
+    app->scroll = app->overflow = app->expression_overflow = 0;
+    app->show_leading = !s->entering && !s->error;
     char raw[NUM_TEXT_MAX + STD_ENTRY_DIGITS + 1];
     txt_set(raw, sizeof raw, s->display);
     if (!s->entering && !s->error && app->places) {
@@ -71,37 +107,19 @@ void calculator_present_value(Calculator *app) {
                 txt_cat_char(raw, sizeof raw, '0');
         }
     }
-    if (s->error || display_group(locale, raw, 0, app->shown, sizeof app->shown, &caret))
+    if (s->error)
         txt_set(app->shown, sizeof app->shown, s->display);
-    app->expression[0] = 0;
-    const char *p = s->expression;
-    while (*p) {
-        if (*p < '0' || *p > '9') {
-            txt_cat_char(app->expression, sizeof app->expression, *p++);
-            continue;
-        }
-        size_t n = 0;
-        while ((p[n] >= '0' && p[n] <= '9') || p[n] == '.')
-            n++;
-        char token[NUM_TEXT_MAX], grouped[256];
-        if (n >= sizeof token) {
-            txt_set(app->expression, sizeof app->expression, s->expression);
-            break;
-        }
-        memcpy(token, p, n);
-        token[n] = 0;
-        if (display_group(locale, token, 0, grouped, sizeof grouped, &caret))
-            txt_set(grouped, sizeof grouped, token);
-        txt_cat(app->expression, sizeof app->expression, grouped);
-        p += n;
-    }
+    else
+        readout(app->locale, raw, app->shown, sizeof app->shown);
+    readout(app->locale, s->expression, app->expression, sizeof app->expression);
 }
 
 static void notify(im_window *window, const char *text) {
     Calculator *app = window->user;
     app->notice = text;
-    app->notice_until = im_host_now_ms(&app->host) + 1200;
-    im_window_request_frame(window, 1200);
+    uint32_t delay = txt_eq(text, "Copied") ? 900 : 1200;
+    app->notice_until = im_host_now_ms(&app->host) + delay;
+    im_window_request_frame(window, delay);
 }
 
 static void paste(im_window *window) {
@@ -114,7 +132,7 @@ static void paste(im_window *window) {
         return;
     }
     Num n = {0};
-    int err = display_paste(locale, buf, len, &n);
+    int err = display_paste(app->locale, buf, len, &n);
     if (!err) err = std_paste(&app->calc, &n);
     num_free(&n);
     if (err) {
@@ -123,7 +141,7 @@ static void paste(im_window *window) {
     }
     app->places = 0;
     app->notice = NULL;
-    app->scroll_start = false;
+    app->scroll = 0;
     calculator_present_value(app);
 }
 
@@ -171,7 +189,7 @@ static void activate(im_window *window, int control) {
     }
     app->notice = NULL;
     app->places = places;
-    app->scroll_start = false;
+    app->scroll = 0;
     calculator_present_value(app);
 }
 
@@ -235,8 +253,18 @@ static bool request_repeat(im_window *w, uint32_t delay) {
     return !w->state || im_window_request_frame(w, delay);
 }
 
-static void stop_erase(Calculator *a) {
-    if (a->down == pad_lookup(PAD_STD, 8)) cancel(a);
+static bool repeats(int control) {
+    const PadKey *k = pad_key(PAD_STD, control);
+    return k && (k->action <= STD_KEY_9 || k->action == STD_KEY_BACKSPACE);
+}
+
+static void arm(im_window *w, uint32_t delay) {
+    Calculator *a = w->user;
+    if (!a->schedule(w, delay) && !a->schedule(w, delay)) cancel(a);
+}
+
+static void stop_repeat(Calculator *a) {
+    if (repeats(a->down)) cancel(a);
     if (a->held[8]) a->blocked[8] = true;
 }
 
@@ -244,13 +272,13 @@ void calculator_tick(im_window *window) {
     Calculator *app = window->user;
     uint32_t now = im_host_now_ms(&app->host);
     if (app->notice && (int32_t)(now - app->notice_until) >= 0) app->notice = NULL;
-    if (app->down == pad_lookup(PAD_STD, 8) && (int32_t)(now - app->repeat_at) >= 0) {
+    if (repeats(app->down) && (int32_t)(now - app->repeat_at) >= 0) {
         activate(window, app->down);
         app->repeated = true;
         app->repeat_at = now + 75;
     }
-    if (app->down == pad_lookup(PAD_STD, 8)) {
-        if (!app->schedule(window, app->repeat_at - now)) cancel(app);
+    if (repeats(app->down)) {
+        arm(window, app->repeat_at - now);
     } else if (app->notice) {
         im_window_request_frame(window, 75);
     }
@@ -265,7 +293,7 @@ static bool dispatch(im_window *window, const im_event *e) {
     int target = hit(a, e->x, e->y);
     switch (e->kind) {
     case IM_THEME_CHANGED:
-        stop_erase(a);
+        stop_repeat(a);
         /* Leave this unhandled so the SDK invalidates the entire window. */
         return false;
     case IM_TOUCH_DOWN:
@@ -278,9 +306,9 @@ static bool dispatch(im_window *window, const im_event *e) {
         }
         a->down = target;
         a->pointer = e->pointer_id;
-        if (target == pad_lookup(PAD_STD, 8)) {
+        if (repeats(target)) {
             a->repeat_at = im_host_now_ms(&a->host) + 450;
-            if (!a->schedule(window, 450)) cancel(a);
+            arm(window, 450);
         }
         return true;
     case IM_TOUCH_MOVE:
@@ -303,7 +331,7 @@ static bool dispatch(im_window *window, const im_event *e) {
         if (e->pointer_id != a->pointer) return false;
         /* fall through */
     case IM_DPI_CHANGED:
-        stop_erase(a);
+        stop_repeat(a);
         a->hover = NO_CONTROL;
         cancel(a);
         return true;
@@ -334,7 +362,7 @@ static bool dispatch(im_window *window, const im_event *e) {
             return true;
         }
         if (e->key != 8)
-            stop_erase(a);
+            stop_repeat(a);
         else if (a->down != NO_CONTROL)
             cancel(a);
         a->skip_text = a->held[e->key] && e->key != 8;
@@ -354,17 +382,27 @@ static bool dispatch(im_window *window, const im_event *e) {
             return true;
         }
         if (e->key == 9 && !(e->mods & ~IM_MOD_SHIFT)) return traverse(a, e->mods != 0, false);
+        if (a->page == STANDARD_PAGE && !e->mods && a->overflow &&
+            (a->focus == NO_CONTROL || a->focus == RESULT) && (e->key == 37 || e->key == 39)) {
+            int step = scale(a, 32) * IM_ONE;
+            if (e->key == 37)
+                a->scroll = a->overflow - a->scroll < step ? a->overflow : a->scroll + step;
+            else
+                a->scroll = a->scroll < step ? 0 : a->scroll - step;
+            return true;
+        }
         if (a->focus >= 0 && a->focus < RESULT && !e->mods && e->key >= 37 && e->key <= 40)
             return move_key(a, e->key);
         if (a->focus >= MODE && !e->mods && e->key >= 37 && e->key <= 40)
             return traverse(a, e->key <= 38, true);
         if (!e->mods && (e->key == 13 || e->key == 32) && a->focus != NO_CONTROL) {
             activate(window, a->focus);
+            if (!calculator_enabled(a, a->focus)) traverse(a, false, false);
             a->skip_text = true;
             return true;
         }
         if (a->page == STANDARD_PAGE && !e->mods && (e->key == 36 || e->key == 35)) {
-            a->scroll_start = e->key == 36;
+            a->scroll = e->key == 36 ? a->overflow : 0;
             return true;
         }
         break;
@@ -374,7 +412,7 @@ static bool dispatch(im_window *window, const im_event *e) {
             a->skip_text = false;
             return true;
         }
-        if (e->codepoint >= 32) stop_erase(a);
+        if (e->codepoint >= 32) stop_repeat(a);
         if (a->skip_text) {
             a->skip_text = false;
             return false;
@@ -418,6 +456,7 @@ bool calculator_init(Calculator *a, im_window *window) {
                           .backdrop = IM_BACKDROP_MICA,
                           .event = calculator_event,
                           .tick = calculator_tick};
+    a->locale = (DisplayLocale){GROUP_COMMA, '.'};
     a->set_minimum = im_window_set_min_size;
     a->set_client = im_window_set_client_size;
     a->schedule = request_repeat;

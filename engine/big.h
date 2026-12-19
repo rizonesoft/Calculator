@@ -9,7 +9,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-enum { CALC_OK = 0, CALC_DIV_ZERO, CALC_INVALID, CALC_OVERFLOW, CALC_MEMORY, CALC_SYNTAX };
+enum { CALC_OK = 0, CALC_DIV_ZERO, CALC_INVALID, CALC_OVERFLOW, CALC_MEMORY, CALC_SYNTAX, CALC_UNDEFINED, CALC_UNFINISHED };
 
 /* Text for the display, such as "Cannot divide by zero". */
 const char *calc_error_text(int error);

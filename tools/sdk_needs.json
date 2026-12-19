@@ -51,6 +51,12 @@
       "D05 T01 §10"
     ]
   },
+  "region": {
+    "what": "live Windows regional number settings and overrides",
+    "sections": [
+      "D07 T01 §40"
+    ]
+  },
   "text": {
     "what": "digits of one width and tracking",
     "sections": [

@@ -28,7 +28,7 @@ static void ink(im_text *out, uint32_t color) {
         /* CSS serializes opacity at the shortest precision that round-trips to the same byte. */
         unsigned percent = (alpha * 100 + 127) / 255;
         if ((percent * 255 + 50) / 100 == alpha)
-            im_add_number(out, percent, 2);
+            im_add_number(out, percent % 10 ? percent : percent / 10, percent % 10 ? 2 : 1);
         else
             im_add_number(out, (alpha * 1000 + 127) / 255, 3);
     }
@@ -44,9 +44,9 @@ static void layout(im_text *out, const Calculator *a) {
     im_add(out, ",");
     number(out, a->height);
     im_add(out, "],\"items\":[");
-    int count = a->row.count + (a->page == STANDARD_PAGE ? 2 : 0);
+    int count = a->row.count + (a->page == STANDARD_PAGE ? a->body_count : 0);
     for (int i = 0; i < count; i++) {
-        const RowItem *item = i < a->row.count ? &a->row.items[i] : &a->backspace[i - a->row.count];
+        const RowItem *item = i < a->row.count ? &a->row.items[i] : &a->body[i - a->row.count];
         if (i) im_add(out, ",");
         im_add(out, "{\"name\":\"");
         im_add(out, item->name);
@@ -72,7 +72,14 @@ static void layout(im_text *out, const Calculator *a) {
         im_add(out, ",\"ink\":\"");
         ink(out, item->ink);
         im_add(out, "\",\"fill\":\"");
-        if (item->fill) ink(out, item->fill);
+        if (item->gradient_end) {
+            im_add(out, "linear-gradient(");
+            ink(out, item->fill);
+            im_add(out, ", ");
+            ink(out, item->gradient_end);
+            im_add(out, ")");
+        } else if (item->fill)
+            ink(out, item->fill);
         im_add(out, "\"}");
     }
     im_add(out, "]}}");
@@ -114,6 +121,19 @@ static bool save(Calculator *a, im_canvas *canvas, const char *dir) {
     return ok;
 }
 
+static bool example(im_window *w) {
+    Calculator *a = w->user;
+    const char *steps[] = {"8*120=", "24*12=", "960+288=", "*1.15="};
+    const char *results[] = {"960", "288", "1248", "1435.2"};
+    for (unsigned i = 0; i < 4; ++i) {
+        for (const char *s = steps[i]; *s; ++s)
+            if (!w->event(w, &(im_event){.kind = IM_TEXT_INPUT, .codepoint = (uint32_t)*s})) return false;
+        const HistoryEntry *entry = history_get(&a->history, 0);
+        if (history_count(&a->history) != i + 1 || !entry || !im_equal(entry->result, results[i])) return false;
+    }
+    return true;
+}
+
 static bool capture(int count, char **args) {
     if (count != 7 || !im_equal(args[1], "--design-state") || !im_equal(args[3], "--theme") ||
         !im_equal(args[5], "--out") || !*args[6] || im_is_link(args[6]))
@@ -133,7 +153,7 @@ static bool capture(int count, char **args) {
     a.theme = light ? FORCE_LIGHT : FORCE_DARK;
     w.active = true;
     bool ok = false;
-    if (calculator_switch(&w, page)) {
+    if (calculator_switch(&w, page) && (page != STANDARD_PAGE || example(&w))) {
         im_canvas canvas = {.width = a.width,
                             .height = a.height,
                             .scale = 1,

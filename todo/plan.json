@@ -22,6 +22,7 @@
     "sdk-backspace",
     "sdk-activation",
     "sdk-storage",
+    "region",
     "text",
     "uia",
     "page-window",
@@ -66,6 +67,11 @@
       "im_[a-z_]*(file_lock|lock_file|named_mutex|process_lock|storage_lock|app_lock|state_lock)",
       "IM_[A-Z_]*(NO_MEMORY|OUT_OF_MEMORY|NOMEM|ALLOC_FAILED)",
       "im_file_test_[a-z_]*(observer|callback|barrier|pause|hook|checkpoint|notify|stop|stage|boundary|break)"
+    ],
+    "region": [
+      "python3",
+      "tools/sdk_ready.py",
+      "region"
     ],
     "text": [
       "python3",

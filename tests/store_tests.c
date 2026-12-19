@@ -111,7 +111,13 @@ static bool resume(void) {
     prog_key(&u->programmer, PROG_KEY_DIVIDE);
     prog_key(&u->programmer, PROG_KEY_0);
     prog_key(&u->programmer, PROG_KEY_EQUALS);
+    CHECK(!std_key(&u->standard, STD_KEY_C));
+    CHECK(!std_key(&u->standard, STD_KEY_DIVIDE));
+    CHECK(!std_key(&u->standard, STD_KEY_0));
+    CHECK(std_key(&u->standard, STD_KEY_EQUALS) == CALC_UNDEFINED);
     Store *err = cycle(u);
+    CHECK(err && err->standard.error == CALC_UNDEFINED && txt_eq(err->standard.display, "Result is undefined"));
+    CHECK(!std_key(&err->standard, STD_KEY_4) && txt_eq(err->standard.display, "4"));
     CHECK(err && err->scientific.error == CALC_DIV_ZERO && err->programmer.error == CALC_DIV_ZERO);
     sci_backspace(&err->scientific);
     sci_insert(&err->scientific, "2");
