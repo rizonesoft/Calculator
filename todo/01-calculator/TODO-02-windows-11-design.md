@@ -467,27 +467,29 @@ Calculator 03c929f adopted SDK 553ec37, a green descendant of 696ea41 with share
 
 ## 12. Backspace symbol
 
-The SDK has drawn the operator's B1. `src/paint.c` still draws an outline of its own. This takes the place of T01 §7.
+> **Started:** 2026-12-19T08:07Z
+
+**Corrected 2026-12-19:** This replaces T01 §7. The current Standard key paints the word Backspace instead of the earlier private outline. Replace that text with the SDK's CalculatorBackspace symbol. The other keypad bodies belong to §§16, 17, 18 and 21. Screen reader integration follows in §23.
 
 **Phase:** 2
 **Needs:** display-session, sdk-backspace
 **Surface:** yes
-**Fidelity:** `design/SPEC.md` "Symbols" and "Acceptance", `design/frames/`, `design/layout.json`.
+**Fidelity:** `design/SPEC.md` "Type and symbols", "Acceptance" and the key rules at line 101, `design/frames/`, `design/layout.json`.
 **Job:** take back the last digit, or hold to take back more.
 **Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
 **Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
-**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files. Windows tests run privately through Windows Python from WSL. Retain exclusive publication to fresh local destinations and refusal of occupied or linked output. Test out-of-order input, delayed timers, allocation failure and retry.
 
 **Build order:**
 
 1. Use the SDK's symbol in `src/paint.c`. Done when: no outline is left.
 2. Test its states. Done when: each passes.
 
-- [ ] Move `sdk.json` to a green SDK commit that has `CalculatorBackspace`, in a commit of its own. Done when: `python3 design/check_design.py --symbols --pinned` passes. Cheaper substitute: an unpinned copy.
-- [ ] Draw it with the SDK's icon control in `src/paint.c`. Done when: a captured key equals the glyph of the SDK in both themes. Cheaper substitute: a copy of the outline.
-- [ ] Remove the private outline from `src/paint.c`. Done when: a test finds no symbol path in `src/`. Cheaper substitute: leaving it.
-- [ ] Repeat while it is held and stop on release, leaving, another key, a lost focus and a changed theme or scale. Done when: each stops it, and no digit is taken away after it. Cheaper substitute: release only.
-- [ ] Name the key Backspace. Done when: the element list has the name. Cheaper substitute: the sign.
+- [x] Verify the green `sdk.json` pin in 83a31d7 supplies `CalculatorBackspace` from `design/calculator.html`. Done when: `python3 design/check_design.py --symbols --pinned` passes. Cheaper substitute: an unpinned copy.
+- [ ] Draw the Standard key in `src/paint.c` using the SDK icon control and authored 20 px grid from `design/layout.json`. Done when: the actual key and symbol crops pass the approved thresholds in both themes, with hover, press, focus, contrast, scaling and draw failure tested. Cheaper substitute: a copied outline.
+- [ ] Remove the text fallback and exclude private icon paths from `src/` per `design/SPEC.md` "Type and symbols". Done when: the source test rejects a private path and the glyph test rejects a missing or wrong symbol. Cheaper substitute: leaving the fallback.
+- [ ] Implement hold and cancellation in `src/standard.c` per `design/SPEC.md` line 101. Done when: mouse, pen and touch tap once on release or repeat after 450 ms every 75 ms, with no extra deletion on release. Leaving, cancellation, Escape, another key, lost focus, deactivation, page, theme or scale change stops repeat even on late ticks or releases. Test physical Backspace and fresh input after cancellation. Cheaper substitute: release only.
+- [ ] Name the live key Backspace in `src/capture.c` per `design/layout.json`. Done when: the ordered live list contains the named key and its symbol with correct bounds, radius, ink and fill, while all first-row comparisons still pass. Cheaper substitute: the sign.
 - [ ] Commit: `calculator: the SDK's backspace symbol`
 
 **Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.
