@@ -179,6 +179,8 @@ bool calculator_switch(im_window *w, Page page) {
     } else if (!resize_page(w, spec)) {
         return false;
     }
+    /* A rejected transition keeps the outgoing press. Only a committed switch releases capture. */
+    if (w->state) im_window_cancel_capture(w);
     for (int i = 0; i < 256; ++i)
         /* Modifier keys have no repeating action or queued text of their own. */
         if (a->held[i] && (i < 16 || i > 18)) a->blocked[i] = true;

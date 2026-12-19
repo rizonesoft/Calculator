@@ -374,7 +374,9 @@ The window that `src/standard.c` opens draws its own header. It gets the frame a
 
 **Resolved 2026-12-18:** SDK 8f2a47d, adopted in 200e5e1, supplies live client sizing (D07 T01 §25) and the authored optical grid (D01 T02 §17). The window tests exercise rollback and 1,000 live switches. Run `python3 tools/check_desktop_dpi.py` with Windows Python, pywin32 and both 96 and 144 DPI displays to compare all 16 capture pairs.
 
-**Parked 2026-12-18:** Impossible SDK accepted request 1797625883834032-969b0c as D07 T01 §29 (release this window's native capture on switch) and §30 (publish PNG and layout atomically without deleting foreign replacements). Adopt a green SDK build containing both, exercise real capture release and locked or replaced outputs, and finish Round 1 findings 6 and 1 before completion review.
+**Resolved 2026-12-19:** SDK 2d5f92a, pinned in 9957b47, supplies D07 T01 §29. Calculator releases native capture on successful page switches. The private desktop test in tests/capture_switch.py observes real mouse capture before Alt+2 and its release on Scientific (Round 1 finding 6). Local Windows tests use the SDK private desktop launcher through tools/windows_capture.py.
+
+**Parked 2026-12-19:** Request 1797625883834032-969b0c still waits for Impossible SDK D07 T01 §30. Adopt a green build with atomic PNG and layout publication, exercise locked and replaced outputs, and finish Round 1 finding 1 before completion review.
 
 **Build order:**
 
@@ -386,7 +388,7 @@ The window that `src/standard.c` opens draws its own header. It gets the frame a
 - [ ] Start in one state with `--design-state` and `--theme`, with the clock stopped, no motion and transparency off, and leave its frame and element list in `--out`. Done when: a release build refuses it, two runs give the same bytes, and name, box, text, type, radius, ink and fill come from the live element tree in the notation of `design/layout.json`. Cheaper substitute: a list written by hand.
 - [x] Draw that window at 96 DPI whatever the scale of the desktop, with its client area from y = 32 until the title bar is hosted. Done when: a desktop at 150 percent gives the same frames. Cheaper substitute: refusing to run.
 - [x] Remove the painted header and theme button from `src/paint.c`. Done when: nothing is drawn above the first row. Cheaper substitute: covering it.
-- [ ] Hand keys, focus and repaints to the page that is shown. Done when: a key never reaches a hidden page. Cheaper substitute: one large switch.
+- [x] Hand keys, focus and repaints to the page that is shown. Done when: a key never reaches a hidden page. Cheaper substitute: one large switch.
 - [x] Keep the value when the page changes between Standard and Scientific. Done when: a test of both pages' engines passes it through, and other pages keep their own. Cheaper substitute: zero.
 - [x] Commit: `window: first row and pages`
 

@@ -67,6 +67,11 @@ class Window(unittest.TestCase):
                     self.assertEqual([item['name'] for item in items], [item['name'] for item in actual['items']])
                     self.assertIsNone(DESIGN.compare_layout(want, actual))
 
+    def test_switch_releases_native_capture(self):
+        python = sys.executable if os.name == 'nt' else os.getenv('WINDOWS_PYTHON', 'python.exe')
+        native.launch([python, '-I', native.windows_path(Path(__file__).resolve().with_name('capture_switch.py')),
+                       native.windows_path(BUILD / 'Calculator.exe')], True, 15)
+
     def test_capture(self):
         with tempfile.TemporaryDirectory(prefix='capture output ') as temp:
             folder = Path(temp)
