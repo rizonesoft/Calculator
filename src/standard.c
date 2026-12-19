@@ -257,7 +257,7 @@ void calculator_tick(im_window *window) {
     im_window_invalidate(window, 0, 0, app->width, app->height);
 }
 
-bool calculator_event(im_window *window, const im_event *e) {
+static bool dispatch(im_window *window, const im_event *e) {
     Calculator *a = window->user;
     if ((e->kind == IM_POINTER_DOWN || e->kind == IM_POINTER_UP) &&
         e->pointer_kind == IM_POINTER_KIND_MOUSE && e->mouse_button != IM_MOUSE_BUTTON_PRIMARY)
@@ -320,12 +320,16 @@ bool calculator_event(im_window *window, const im_event *e) {
         return false;
     case IM_KEY_DOWN:
         if ((unsigned)e->key >= 256) return false;
-        if (e->key == 8 && e->key_repeat && !a->held[8]) return true;
+        if (e->key_repeat && !a->held[e->key]) {
+            a->skip_text = true;
+            return true;
+        }
         if (a->blocked[e->key]) {
             a->skip_text = true;
             return true;
         }
         if (e->key == 27 && a->down != NO_CONTROL) {
+            a->blocked[27] = true;
             cancel(a);
             return true;
         }
@@ -386,6 +390,14 @@ bool calculator_event(im_window *window, const im_event *e) {
     a->focus = NO_CONTROL;
     activate(window, control);
     return true;
+}
+
+bool calculator_event(im_window *window, const im_event *e) {
+    Calculator *a = window->user;
+    bool pressing = a->down != NO_CONTROL;
+    bool handled = dispatch(window, e);
+    /* A cancelled press needs the SDK's repaint even for a modifier with no action. */
+    return handled || (pressing && a->down == NO_CONTROL && e->kind != IM_THEME_CHANGED);
 }
 
 bool calculator_init(Calculator *a, im_window *window) {

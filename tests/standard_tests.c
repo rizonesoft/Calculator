@@ -702,6 +702,18 @@ static void erase_tick(im_window *w) {
     TEST(im_window_close(w));
 }
 
+static int recovery;
+static void recovery_paint(im_window *w, im_canvas *canvas) {
+    Calculator *a = w->user;
+    im_allocator saved = a->key_alloc;
+    if (!recovery) a->key_alloc = (im_allocator){0};
+    calculator_paint(w, canvas);
+    a->key_alloc = saved;
+    if (!recovery) TEST(a->key_failed && w->pending_count > 0);
+    else TEST(!a->key_failed);
+    recovery++;
+}
+
 static void live_erase(void) {
     Calculator a;
     im_window w;
@@ -709,6 +721,7 @@ static void live_erase(void) {
         TEST(false);
         return;
     }
+    w.paint = recovery_paint;
     w.tick = erase_tick;
     TEST(im_window_open(&w, false));
     if (w.state) {
@@ -717,6 +730,7 @@ static void live_erase(void) {
         point(&w, 8, IM_POINTER_DOWN);
         TEST(a.down == 8 && w.frame_timer_active);
         if (w.frame_timer_active) TEST(im_window_run_loop());
+        TEST(recovery >= 2 && !a.key_failed);
         if (w.state) im_window_close(&w);
         TEST(txt_eq(a.shown, "12"));
     }
@@ -749,6 +763,11 @@ static void erase_paint(im_window *w) {
         if (scale == 1 && im_has_argument(L"--frames"))
             TEST(im_write("erase-focus.raw", c.pixels, 320 * 481 * 4, false, "frame") == IM_OK);
         TEST(c.pixels[edge - 2 * scale] != rest && c.pixels[edge] == rest);
+        TEST(near_colour(c.pixels[edge - 2 * scale], 0xffffff));
+        a->theme = FORCE_LIGHT;
+        w->paint(w, &c);
+        TEST(near_colour(c.pixels[edge - 2 * scale], 0x1a1a1a));
+        a->theme = FORCE_DARK;
         point(w, 8, IM_POINTER_MOVE);
         w->paint(w, &c);
         uint32_t hover = c.pixels[edge + 10 * scale];
@@ -808,7 +827,7 @@ static void erase_tests(void) {
     for (int device = 0; device < 3; ++device) {
         key(&w, 27, 0);
         type(&w, "12345");
-        im_event e = {.kind = device == 1 ? IM_TOUCH_DOWN : IM_POINTER_DOWN, .x = 270, .y = 210,
+        im_event e = {.kind = device != IM_POINTER_KIND_MOUSE ? IM_TOUCH_DOWN : IM_POINTER_DOWN, .x = 270, .y = 210,
                       .pointer_kind = (im_pointer_kind)device, .pointer_id = device,
                       .mouse_button = device ? IM_MOUSE_BUTTON_NONE : IM_MOUSE_BUTTON_PRIMARY};
         clock_ms = UINT32_MAX - 100;
@@ -829,15 +848,40 @@ static void erase_tests(void) {
         w.tick(&w);
         w.tick(&w);
         TEST(txt_eq(a.shown, "12"));
-        e.kind = device == 1 ? IM_TOUCH_UP : IM_POINTER_UP;
+        e.kind = device != IM_POINTER_KIND_MOUSE ? IM_TOUCH_UP : IM_POINTER_UP;
         w.event(&w, &e);
         clock_ms += 100;
         w.tick(&w);
         TEST(txt_eq(a.shown, "12"));
-        e.kind = device == 1 ? IM_TOUCH_DOWN : IM_POINTER_DOWN;
+        e.kind = device != IM_POINTER_KIND_MOUSE ? IM_TOUCH_DOWN : IM_POINTER_DOWN;
         w.event(&w, &e);
-        e.kind = device == 1 ? IM_TOUCH_UP : IM_POINTER_UP;
+        e.kind = device != IM_POINTER_KIND_MOUSE ? IM_TOUCH_UP : IM_POINTER_UP;
         w.event(&w, &e);
+        TEST(txt_eq(a.shown, "1"));
+    }
+    key(&w, 27, 0);
+    type(&w, "12345");
+    point(&w, erase, IM_POINTER_DOWN);
+    w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 27});
+    w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 27, .key_repeat = true});
+    w.event(&w, &(im_event){.kind = IM_KEY_UP, .key = 27});
+    TEST(txt_eq(a.shown, "12,345"));
+    point(&w, erase, IM_POINTER_DOWN);
+    TEST(w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 16, .mods = IM_MOD_SHIFT}));
+    TEST(a.down == NO_CONTROL);
+    w.event(&w, &(im_event){.kind = IM_KEY_UP, .key = 16});
+    for (int k = 13; k <= 32; k += 19) {
+        key(&w, 27, 0);
+        type(&w, "123");
+        a.focus = erase;
+        w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = k});
+        w.event(&w, &(im_event){.kind = IM_WINDOW_FOCUS_LOST});
+        w.event(&w, &(im_event){.kind = IM_WINDOW_ACTIVE_CHANGED, .active = true});
+        w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = k, .key_repeat = true});
+        w.event(&w, &(im_event){.kind = IM_TEXT_INPUT, .codepoint = k});
+        w.event(&w, &(im_event){.kind = IM_KEY_UP, .key = k});
+        TEST(txt_eq(a.shown, "12"));
+        key(&w, k, 0);
         TEST(txt_eq(a.shown, "1"));
     }
     const im_event stops[] = {{.kind = IM_THEME_CHANGED}, {.kind = IM_DPI_CHANGED, .dpi = 144},

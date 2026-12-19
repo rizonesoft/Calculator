@@ -215,7 +215,8 @@ static void control(Paint *p, int i) {
             rect = (im_rect){rect.left - offset, rect.top - offset, rect.right + offset, rect.bottom + offset};
             radius = corners(px(p, 9));
         }
-        im_stroke_argb(&p->surface, rect, radius, px(p, 2) * IM_ONE, c.focus);
+        uint32_t ring = k && k->action == STD_KEY_BACKSPACE && !contrast ? c.ink : c.focus;
+        im_stroke_argb(&p->surface, rect, radius, px(p, 2) * IM_ONE, ring);
     }
 }
 
