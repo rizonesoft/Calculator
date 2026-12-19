@@ -64,11 +64,14 @@ def desktop(build):
 
 
 if __name__ == '__main__':
-    if os.name == 'nt':
-        desktop(Path(sys.argv[1]))
+    if os.name == 'nt' and sys.argv[1:2] == ['--worker']:
+        if os.environ.get('IMPOSSIBLE_PRIVATE_DESKTOP_ACTIVE') != '1':
+            raise SystemExit('The DPI worker needs an SDK private desktop')
+        desktop(Path(sys.argv[2]))
     else:
         from check_native import launch, windows_path
         root = Path(__file__).resolve().parents[1]
-        build = Path(os.getenv('IMPOSSIBLE_BUILD', root / 'build/linux')).resolve()
-        launch([os.getenv('WINDOWS_PYTHON', 'python.exe'), '-I', windows_path(Path(__file__).resolve()),
-                windows_path(build)], True, 120)
+        build = Path(sys.argv[1] if len(sys.argv) > 1 else os.getenv('IMPOSSIBLE_BUILD', root / 'build/linux'))
+        python = sys.executable if os.name == 'nt' else os.getenv('WINDOWS_PYTHON', 'python.exe')
+        launch([python, '-I', windows_path(Path(__file__).resolve()), '--worker',
+                windows_path(build.resolve())], True, 120)

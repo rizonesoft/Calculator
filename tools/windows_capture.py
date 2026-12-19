@@ -39,8 +39,11 @@ def watch_parent():
 if __name__ == "__main__":
     own_job()
     threading.Thread(target=watch_parent, daemon=True).start()
-    process = subprocess.Popen(sys.argv[2:], stdin=subprocess.DEVNULL)
+    sys.path.insert(0, sys.argv[2])
+    import private_desktop
+
     try:
-        sys.exit(process.wait(timeout=float(sys.argv[1])))
+        result = private_desktop.run(sys.argv[3:], timeout=float(sys.argv[1]), force_private=True)
+        sys.exit(result.returncode)
     except subprocess.TimeoutExpired:
         sys.exit(124)

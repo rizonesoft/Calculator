@@ -219,6 +219,18 @@ class Native(unittest.TestCase):
     def test_windows_job(self):
         python = sys.executable if os.name == "nt" else shutil.which(os.getenv("WINDOWS_PYTHON", "python.exe"))
         self.assertTrue(python)
+        # Verify the actual desktop of the child, including when a visible run was requested upstream.
+        probe = """import ctypes, os
+u, k = ctypes.windll.user32, ctypes.windll.kernel32
+u.GetThreadDesktop.restype = ctypes.c_void_p
+desktop = ctypes.c_void_p(u.GetThreadDesktop(k.GetCurrentThreadId()))
+name = ctypes.create_unicode_buffer(256)
+size = ctypes.c_ulong()
+assert u.GetUserObjectInformationW(desktop, 2, name, ctypes.sizeof(name), ctypes.byref(size))
+assert name.value == os.environ.get("IMPOSSIBLE_PRIVATE_DESKTOP_NAME") and name.value.startswith("im-test-")
+"""
+        with mock.patch.dict(os.environ, IMPOSSIBLE_VISIBLE_DESKTOP="1"):
+            native.launch([native.windows_path(Path(python)), "-I", "-c", probe], True, 5)
         child = self.home / "tree.py"
         child.write_text("""import os, subprocess, sys, time
 from pathlib import Path

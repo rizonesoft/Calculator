@@ -1,5 +1,6 @@
 """Capture Calculator in isolated directories, then run the approved comparison."""
 import argparse
+import functools
 import hashlib
 import io
 import json
@@ -25,10 +26,25 @@ def windows_path(path):
     return subprocess.check_output(["wslpath", "-w", str(path)], text=True, timeout=5).strip()
 
 
+@functools.cache
+def sdk_tools():
+    if sdk := os.getenv("IMPOSSIBLE_SDK_DIR"):
+        return Path(sdk) / "tools"
+    # Standalone checks use the same pinned tree as app_build.
+    repo = Path(os.getenv("IMPOSSIBLE_SDK_REPO", ROOT.parent / "SDK"))
+    sys.path.insert(0, str(repo / "tools"))
+    try:
+        import app_build
+        return app_build.sdk_at(app_build.pinned(ROOT), sdk=repo) / "tools"
+    finally:
+        sys.path.pop(0)
+
+
 def launch(command, windows, timeout):
     if windows:
         python = sys.executable if os.name == "nt" else os.environ.get("WINDOWS_PYTHON", "python.exe")
-        command = [python, "-I", windows_path(ROOT / "tools/windows_capture.py"), str(timeout), *command]
+        command = [python, "-I", "-B", windows_path(ROOT / "tools/windows_capture.py"), str(timeout),
+                   windows_path(sdk_tools()), *command]
     process = subprocess.Popen(command, stdin=subprocess.PIPE, start_new_session=os.name != "nt")
     try:
         status = process.wait(timeout=timeout + (5 if windows else 0))
