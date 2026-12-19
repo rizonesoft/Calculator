@@ -41,7 +41,7 @@ title: "TODO-02 -- Calculator on Windows 11"
 | 6 | §6 | Everything that is kept | §2, §3, §5 | [x] |
 | 7 | §7 | Native frames and layouts against the design | -- | [x] |
 | 8 | §8 | Selenium UI and the colours of the contract | §7 | [x] |
-| 9 | §9 | Window, first row and pages | §7, §8, §1 | [ ] |
+| 9 | §9 | Window, first row and pages | §7, §8, §1 | [x] |
 | 10 | §10 | Windows 11 title bar | §9 | [ ] |
 | 11 | §11 | Standard | §9, §2, §12 | [ ] |
 | 12 | §12 | Backspace symbol | §9 | [ ] |
@@ -394,9 +394,12 @@ The window that `src/standard.c` opens draws its own header. It gets the frame a
 - [x] Remove the painted header and theme button from `src/paint.c`. Done when: nothing is drawn above the first row. Cheaper substitute: covering it.
 - [x] Hand keys, focus and repaints to the page that is shown. Done when: a key never reaches a hidden page. Cheaper substitute: one large switch.
 - [x] Keep the value when the page changes between Standard and Scientific. Done when: a test of both pages' engines passes it through, and other pages keep their own. Cheaper substitute: zero.
-- [ ] Commit: `window: first row and pages`
+- [x] Commit: `window: first row and pages`
 
 **Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-19 | §9 | 7c70dbeb3dd7f92091c96032db9f5736ad5e0b4f
+> **Review:** `docs/reviews/d01-t02-s9.json`
 
 ## 10. Windows 11 title bar
 
