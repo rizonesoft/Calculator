@@ -36,7 +36,7 @@ bool calculator_enabled(const Calculator *app, int control) {
     PadRect box;
     if (control >= MODE) return calculator_bounds(app, control, &box);
     if (app->page != STANDARD_PAGE) return false;
-    if (control == RESULT) return !app->calc.error;
+    if (control == RESULT) return !app->calc.error && !app->unfinished;
 
     const PadKey *key = pad_key(PAD_STD, control);
     if (!key) return false;
@@ -93,6 +93,7 @@ static void readout(DisplayLocale locale, const char *p, char *out, size_t cap) 
 
 void calculator_present_value(Calculator *app) {
     Standard *s = &app->calc;
+    app->unfinished = false;
     app->scroll = app->overflow = app->expression_overflow = 0;
     app->show_leading = !s->entering && !s->error;
     char raw[NUM_TEXT_MAX + STD_ENTRY_DIGITS + 1];
@@ -119,7 +120,6 @@ static void notify(im_window *window, const char *text) {
     app->notice = text;
     uint32_t delay = txt_eq(text, "Copied") ? 900 : 1200;
     app->notice_until = im_host_now_ms(&app->host) + delay;
-    im_window_request_frame(window, delay);
 }
 
 static void paste(im_window *window) {
@@ -183,6 +183,12 @@ static void activate(im_window *window, int control) {
                key != STD_KEY_MMINUS)
         places = 0;
     int err = std_key(s, key);
+    if (err == CALC_UNFINISHED) {
+        app->unfinished = true;
+        app->notice = NULL;
+        txt_set(app->shown, sizeof app->shown, calc_error_text(err));
+        return;
+    }
     if (err && (err == CALC_MEMORY || !s->error)) {
         notify(window, calc_error_text(err));
         return;
@@ -258,9 +264,22 @@ static bool repeats(int control) {
     return k && (k->action <= STD_KEY_9 || k->action == STD_KEY_BACKSPACE);
 }
 
-static void arm(im_window *w, uint32_t delay) {
+/* The SDK owns one frame timer. A hold and a notice can both be pending. */
+static void schedule_next(im_window *w) {
     Calculator *a = w->user;
-    if (!a->schedule(w, delay) && !a->schedule(w, delay)) cancel(a);
+    if (!a->notice && !repeats(a->down)) {
+        if (w->state && w->frame_timer_active) im_window_cancel_frame(w);
+        return;
+    }
+    uint32_t now = im_host_now_ms(&a->host);
+    int32_t wait = a->notice ? (int32_t)(a->notice_until - now) : INT32_MAX;
+    int32_t hold = (int32_t)(a->repeat_at - now);
+    if (repeats(a->down) && hold < wait) wait = hold;
+    uint32_t delay = wait > 0 ? (uint32_t)wait : 1;
+    if (!a->schedule(w, delay) && !a->schedule(w, delay)) {
+        cancel(a);
+        a->notice = NULL;
+    }
 }
 
 static void stop_repeat(Calculator *a) {
@@ -271,18 +290,19 @@ static void stop_repeat(Calculator *a) {
 void calculator_tick(im_window *window) {
     Calculator *app = window->user;
     uint32_t now = im_host_now_ms(&app->host);
-    if (app->notice && (int32_t)(now - app->notice_until) >= 0) app->notice = NULL;
+    bool changed = app->notice && (int32_t)(now - app->notice_until) >= 0;
+    if (changed) app->notice = NULL;
     if (repeats(app->down) && (int32_t)(now - app->repeat_at) >= 0) {
+        changed = true;
         activate(window, app->down);
         app->repeated = true;
         app->repeat_at = now + 75;
     }
-    if (repeats(app->down)) {
-        arm(window, app->repeat_at - now);
-    } else if (app->notice) {
-        im_window_request_frame(window, 75);
-    }
-    im_window_invalidate(window, 0, 0, app->width, app->height);
+    int down = app->down;
+    const char *notice = app->notice;
+    schedule_next(window);
+    if (changed || down != app->down || notice != app->notice)
+        im_window_invalidate(window, 0, 0, app->width, app->height);
 }
 
 static bool dispatch(im_window *window, const im_event *e) {
@@ -304,12 +324,10 @@ static bool dispatch(im_window *window, const im_event *e) {
             cancel(a);
             return true;
         }
+        if (!calculator_enabled(a, target)) return true;
         a->down = target;
         a->pointer = e->pointer_id;
-        if (repeats(target)) {
-            a->repeat_at = im_host_now_ms(&a->host) + 450;
-            arm(window, 450);
-        }
+        if (repeats(target)) a->repeat_at = im_host_now_ms(&a->host) + 450;
         return true;
     case IM_TOUCH_MOVE:
     case IM_POINTER_MOVE:
@@ -433,7 +451,12 @@ static bool dispatch(im_window *window, const im_event *e) {
 bool calculator_event(im_window *window, const im_event *e) {
     Calculator *a = window->user;
     bool pressing = a->down != NO_CONTROL;
+    bool holding = repeats(a->down);
+    const char *notice = a->notice;
+    uint32_t deadline = a->notice_until;
     bool handled = dispatch(window, e);
+    if (holding != repeats(a->down) || notice != a->notice || deadline != a->notice_until)
+        schedule_next(window);
     /* A cancelled press needs the SDK's repaint even for a modifier with no action. */
     return handled || (pressing && a->down == NO_CONTROL && e->kind != IM_THEME_CHANGED);
 }

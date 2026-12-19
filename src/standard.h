@@ -20,7 +20,7 @@ typedef struct {
     im_fixed scroll, overflow, expression_overflow;
     bool show_leading;
     im_allocator key_alloc;
-    bool key_failed;
+    bool key_failed, unfinished;
     bool (*schedule)(im_window *, uint32_t);
     bool (*set_minimum)(im_window *, int, int);
     bool (*set_client)(im_window *, int, int);

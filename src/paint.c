@@ -40,7 +40,8 @@ static void label(Paint *p, PadRect box, const char *text, int weight, int size,
         style.features = &tabular;
         style.feature_count = 1;
     }
-    if (fit && !p->app->calc.error) style.letter_spacing = -p->surface.scale;
+    bool error = p->app->page == STANDARD_PAGE && (p->app->calc.error || p->app->unfinished);
+    if (fit && !error) style.letter_spacing = -p->surface.scale;
     size_t bytes = txt_len(text);
     int minimum = fit ? 15 : size;
     int inset = end ? px(p, fit ? 7 : 9) : 0;
@@ -215,7 +216,7 @@ static void control(Paint *p, int i) {
                                           rect.top + (rect.bottom - rect.top) / 2);
         p->surface.transform = &transform;
     }
-    im_radii radius = corners(px(p, 6));
+    im_radii radius = corners(px(p, k && i >= 5 ? 6 : 4));
     bool equals = enabled && k && k->action == STD_KEY_EQUALS;
     bool number = k && k->action <= STD_KEY_NEGATE;
     bool op = k && k->action >= STD_KEY_ADD && k->action <= STD_KEY_DIVIDE;
@@ -235,10 +236,6 @@ static void control(Paint *p, int i) {
             im_gradient_fill_rect_linear(&p->surface, rect, radius, &gradient);
         } else
             im_fill_argb(&p->surface, rect, radius, fill);
-        if (op && a->calc.after_op && (int)a->calc.pending == k->action - STD_KEY_ADD + STD_OP_ADD) {
-            im_fill_argb(&p->surface, rect, radius, c.pending);
-            im_stroke_argb(&p->surface, rect, radius, p->surface.scale * 3 / 2, c.accent);
-        }
         if (a->light) {
             im_fixed edge = p->surface.scale;
             im_rect outer = {rect.left - edge, rect.top - edge, rect.right + edge, rect.bottom + edge};
@@ -246,14 +243,16 @@ static void control(Paint *p, int i) {
         } else
             im_stroke_edges_argb(&p->surface, rect, radius, 0, IM_ONE, 0, 0, c.rule);
     }
+    if (op && a->calc.after_op && (int)a->calc.pending == k->action - STD_KEY_ADD + STD_OP_ADD)
+        im_stroke_argb(&p->surface, rect, radius, p->surface.scale * 3 / 2, c.accent);
     if (!contrast && enabled && a->hover == i && (!k || i < 5))
         im_fill_argb(&p->surface, rect, radius,
                      im_brush_over(&p->surface.palette, IM_BRUSH_SubtleFillColorSecondary, 0, 0, IM_ONE));
     if (i == RESULT) {
-        uint32_t ink = a->calc.error && !contrast
+        uint32_t ink = !enabled && !contrast
                            ? im_brush_over(&p->surface.palette, IM_BRUSH_SystemFillColorCritical, 0, 0, IM_ONE)
                            : c.ink;
-        label(p, r, a->shown, 600, a->calc.error ? 26 : 43, ink, READOUT, true);
+        label(p, r, a->shown, 600, enabled ? 43 : 26, ink, READOUT, true);
     } else if (k) {
         int size = i < 5 ? 12 : number ? 21 : equals ? 25 : op ? 23 : 16;
         bool selected = contrast ? enabled && (a->hover == i || pressed) : equals;

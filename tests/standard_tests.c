@@ -744,6 +744,10 @@ static void live_erase(void) {
     w.tick = erase_tick;
     TEST(im_window_open(&w, false));
     if (w.state) {
+        point(&w, 13, IM_POINTER_DOWN);
+        TEST(w.frame_timer_active);
+        point(&w, 13, IM_POINTER_CANCEL);
+        TEST(!w.frame_timer_active);
         type(&w, "123");
         first_deadline = im_host_now_ms(&a.host) + 450;
         point(&w, 8, IM_POINTER_DOWN);
@@ -841,7 +845,7 @@ static unsigned readout_pixels(im_canvas *c, int dpi, bool light) {
             uint32_t pixel = c->pixels[y * c->width + x];
             if (x < inset || x >= c->width - inset)
                 TEST(((pixel & 255) > 128) == light);
-            else
+            else if (y < (151 * dpi + 48) / 96) /* Exclude the scrollbar. */
                 fingerprint = 31 * fingerprint + pixel;
         }
     return fingerprint;
@@ -917,13 +921,17 @@ static void fitting(void) {
             key(&w, 8, 0);
             TEST(!a.scroll);
             key(&w, 27, 0);
-            type(&w, "2+");
+            type(&w, "2");
             PadRect plus, times;
             TEST(calculator_bounds(&a, 24, &plus) && calculator_bounds(&a, 16, &times));
             int p = (plus.y + plus.h / 2) * width + plus.x;
             int m = (times.y + times.h / 2) * width + times.x;
             unsigned ring = light ? 0x006a86 : 0x6be4fb;
             w.paint(&w, &c);
+            unsigned interior = c.pixels[p + 9];
+            type(&w, "+");
+            w.paint(&w, &c);
+            TEST(c.pixels[p + 9] == interior);
             TEST(near_colour(c.pixels[p], ring) && !near_colour(c.pixels[m], ring));
             if (!scale && im_has_argument(L"--frames"))
                 TEST(im_write(light ? "waiting-light.raw" : "waiting-dark.raw", c.pixels, width * c.height * 4,
@@ -936,6 +944,15 @@ static void fitting(void) {
             TEST(!near_colour(c.pixels[m], ring) && !a.failed);
             if (!scale) {
                 type(&w, "=+");
+                system_style.palette.theme = IM_CONTRAST;
+                system_style.palette.slot[IM_SLOT_COLOR_HIGHLIGHT] = 0xffef1201;
+                w.paint(&w, &c);
+                TEST(near_colour(c.pixels[p], 0xef1201) && !near_colour(c.pixels[m], 0xef1201));
+                type(&w, "*");
+                w.paint(&w, &c);
+                TEST(!near_colour(c.pixels[p], 0xef1201) && near_colour(c.pixels[m], 0xef1201));
+                im_appearance_defaults(&system_style);
+                system_style.transparency_enabled = false;
                 key(&w, 27, 0);
                 w.paint(&w, &c);
                 TEST(!near_colour(c.pixels[p], ring));
@@ -990,6 +1007,14 @@ static void interactions(void) {
     TEST(txt_eq(a.shown, "0.25"));
     key(&w, 120, 0);
     TEST(txt_eq(a.shown, "−0.25"));
+    key(&w, 27, 0);
+    type(&w, "42");
+    point(&w, 0, IM_POINTER_DOWN);
+    TEST(a.down == NO_CONTROL);
+    key(&w, 'M', IM_MOD_CTRL);
+    point(&w, 0, IM_POINTER_UP);
+    TEST(std_has_memory(&a.calc));
+    key(&w, 'L', IM_MOD_CTRL);
     for (int route = 0; route < 4; ++route) {
         key(&w, 27, 0);
         type(&w, "8");
@@ -1004,7 +1029,7 @@ static void interactions(void) {
         memory_key(&w, 3, route);
         type(&w, "+");
         memory_key(&w, 4, route);
-        TEST(a.notice && txt_eq(a.notice, "Unfinished expression"));
+        TEST(!a.notice && txt_eq(a.shown, "Unfinished expression") && txt_eq(a.expression, "3 +"));
         memory_key(&w, 1, route);
         TEST(txt_eq(a.shown, "9"));
         type(&w, "=");
@@ -1013,6 +1038,26 @@ static void interactions(void) {
         TEST(!std_has_memory(&a.calc));
         if (route == 3) TEST(a.focus == 2);
     }
+    /* The inactive Standard error must not affect another page's digit spacing. */
+    key(&w, 27, 0);
+    type(&w, "1/0=");
+    TEST(calculator_switch(&w, PROGRAMMER_PAGE));
+    type(&w, "12345");
+    im_canvas frame = {.width = 400, .height = 589, .scale = 1};
+    size_t bytes = 400 * 589 * sizeof *frame.pixels;
+    frame.pixels = im_alloc(bytes);
+    uint32_t *original = im_alloc(bytes);
+    TEST(frame.pixels && original);
+    if (frame.pixels && original) {
+        w.paint(&w, &frame);
+        memcpy(original, frame.pixels, bytes);
+        TEST(a.calc.error == CALC_DIV_ZERO && std_key(&a.calc, STD_KEY_C) == CALC_OK);
+        w.paint(&w, &frame);
+        TEST(!memcmp(original, frame.pixels, bytes) && !a.failed);
+    }
+    im_free(original);
+    im_free(frame.pixels);
+    TEST(calculator_switch(&w, STANDARD_PAGE));
     a.locale = (DisplayLocale){GROUP_POINT, ','};
     key(&w, 27, 0);
     type(&w, "1000,5-2001=");
@@ -1047,7 +1092,21 @@ static void erase_tests(void) {
     }
     a.host.now_ms = test_time;
     a.schedule = schedule;
+    a.host.clipboard_set_utf8 = write_text;
     type(&w, "123");
+    click(&w, RESULT);
+    TEST(requested == 900 && a.notice);
+    writes = 0;
+    clock_ms += 800;
+    point(&w, 13, IM_POINTER_DOWN);
+    TEST(requested == 100);
+    point(&w, 13, IM_POINTER_LEAVE);
+    clock_ms += 99;
+    w.tick(&w);
+    TEST(a.notice && requested == 1);
+    clock_ms++;
+    w.tick(&w);
+    TEST(!a.notice && a.down == NO_CONTROL && txt_eq(a.shown, "123"));
     refuse_frame = true;
     click(&w, 8);
     TEST(requested == 450 && a.down == NO_CONTROL && txt_eq(a.shown, "123"));
