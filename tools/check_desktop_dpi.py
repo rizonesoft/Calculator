@@ -1,4 +1,5 @@
 """Compare captures on real 100% and 150% monitors. Run from WSL with Windows Python and pywin32."""
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -7,6 +8,25 @@ import tempfile
 
 PAGES = ('standard', 'scientific', 'programmer', 'date-calculation', 'add-to-a-date',
          'converter', 'settings', 'keep-on-top')
+
+
+ROUTE = ('standard', 'standard', 'scientific', 'programmer', 'date-calculation', 'add-to-a-date',
+         'date-calculation', 'converter', 'settings', 'keep-on-top', 'standard')
+
+
+def test_minimum(hwnd, dpi, page, size):
+    import win32con
+    import win32gui
+
+    expected = tuple((n * dpi + 48) // 96 for n in size)
+    left, top, right, bottom = win32gui.GetWindowRect(hwnd)
+    width, height = right - left, bottom - top
+    flags = win32con.SWP_NOMOVE | win32con.SWP_NOZORDER | win32con.SWP_NOACTIVATE
+    for dx, dy in ((1, 0), (0, 1), (64, 64)):
+        win32gui.SetWindowPos(hwnd, 0, 0, 0, width - dx, height - dy, flags)
+        actual = win32gui.GetClientRect(hwnd)[2:]
+        if actual != expected:
+            raise RuntimeError(f'{page} at {dpi} DPI after shrinking by {dx},{dy}: {actual} expected {expected}')
 
 
 def desktop(build):
@@ -28,31 +48,48 @@ def desktop(build):
     if not {96, 144} <= monitors.keys():
         raise SystemExit(f'Need 96 and 144 DPI monitors, found {sorted(monitors)}')
 
-    def run(dpi, program, *args):
+    layout = json.loads((Path(__file__).resolve().parents[1] / 'design/layout.json').read_text(encoding='utf-8'))
+
+    def run(dpi, program, *args, scratch=None):
         # CW_USEDEFAULT uses STARTF_USEPOSITION. Only inspect windows of this test process.
         info = win32process.STARTUPINFO()
         info.dwFlags = 4
         info.dwX, info.dwY = monitors[dpi]
         command = subprocess.list2cmdline([str(build / program), *args])
-        process, thread, pid, _ = win32process.CreateProcess(None, command, None, None, False, 0, None, None, info)
-        seen = set()
+        process, thread, pid, _ = win32process.CreateProcess(None, command, None, None, False, 0, None, scratch, info)
+        seen = []
 
         def watch(hwnd, unused):
             if win32process.GetWindowThreadProcessId(hwnd)[1] == pid and win32gui.IsWindowVisible(hwnd):
-                seen.add(user.GetDpiForWindow(hwnd))
+                marker = Path(scratch) / 'ready'
+                if not marker.exists():
+                    return
+                page = marker.read_text(encoding='ascii')
+                if page != ROUTE[len(seen)] or user.GetDpiForWindow(hwnd) != dpi:
+                    raise RuntimeError(f'Unexpected page or DPI at step {len(seen)}: {page}, expected {dpi} DPI')
+                test_minimum(hwnd, dpi, page, layout[page]['size'])
+                seen.append(page)
+                marker.unlink()
 
-        while win32event.WaitForSingleObject(process, 20) == win32event.WAIT_TIMEOUT:
-            if program == 'standard-tests.exe':
-                win32gui.EnumWindows(watch, None)
+        try:
+            while win32event.WaitForSingleObject(process, 20) == win32event.WAIT_TIMEOUT:
+                if scratch:
+                    win32gui.EnumWindows(watch, None)
+        except BaseException:
+            # Let the bounded fixture exit and release its working folder before cleanup.
+            win32event.WaitForSingleObject(process, 8000)
+            raise
         if win32process.GetExitCodeProcess(process):
             raise RuntimeError(command)
         return seen
 
     frames = {}
     for dpi in (96, 144):
-        seen = run(dpi, 'standard-tests.exe', '--live-pages')
-        if seen != {dpi}:
-            raise RuntimeError(f'Expected {dpi} DPI, observed {seen}')
+        with tempfile.TemporaryDirectory(prefix='calculator sizing ') as scratch:
+            seen = run(dpi, 'standard-tests.exe', '--track-pages', scratch=scratch)
+        if tuple(seen) != ROUTE:
+            raise RuntimeError(f'Incomplete resize route at {dpi} DPI: {seen}')
+        print(f'{dpi} DPI: {len(seen) * 3} undersized resizes constrained across {len(seen)} steps')
         for page in PAGES:
             for theme in ('dark', 'light'):
                 with tempfile.TemporaryDirectory(prefix='calculator desktop ') as tmp:

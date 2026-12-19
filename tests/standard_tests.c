@@ -814,6 +814,8 @@ static void retry_switches(im_window *w) {
 }
 
 static int live_step;
+static bool track_pages;
+static int waiting_ticks;
 static bool repainted;
 
 static void live_paint(im_window *w, im_canvas *canvas) {
@@ -835,6 +837,19 @@ static void live_frame(im_window *w) {
     TEST(w->painted && w->last_width == (spec->width * a->dpi + 48) / 96);
     TEST(w->last_height == (spec->height * a->dpi + 48) / 96);
     TEST(a->width == w->last_width && a->height == w->last_height);
+    /* Keep pumping native resize messages until the private desktop driver acknowledges this paint. */
+    if (track_pages) {
+        if (!waiting_ticks) TEST(im_write("ready", spec->state, txt_len(spec->state), false, "step") == IM_OK);
+        if (!failures && im_exists("ready")) {
+            if (++waiting_ticks <= 250 && im_window_request_frame(w, 20)) return;
+            TEST(false);
+        }
+        waiting_ticks = 0;
+        if (failures) {
+            im_window_close(w);
+            return;
+        }
+    }
     if (!live_step) {
         im_text dpi = {0};
         im_add_number(&dpi, a->dpi, 1);
@@ -895,7 +910,8 @@ static void live_pages(void) {
 int im_main(void) {
     int count = 0;
     char **args = im_args(&count);
-    bool live_only = args && count == 2 && im_equal(args[1], "--live-pages");
+    track_pages = args && count == 2 && im_equal(args[1], "--track-pages");
+    bool live_only = track_pages || (args && count == 2 && im_equal(args[1], "--live-pages"));
     im_args_free(args);
     live_pages();
     if (live_only) return failures ? 1 : 0;
