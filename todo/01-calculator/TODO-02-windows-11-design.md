@@ -380,7 +380,7 @@ The window that `src/standard.c` opens draws its own header. It gets the frame a
 
 **Resolved 2026-12-19:** Calculator adopted SDK 01d3eb6 in 1f66358. The SDK publishes the PNG and layout together to a nonexistent local Windows directory under an existing parent. Pass that new directory as `--out`. The checker creates a fresh parent per invocation. The fault suite exercises both partial writes, interrupted staging cleanup in its own directory and a competing writer before rename (Round 1 finding 1). The native frame follows Calculator's theme. Only primary mouse clicks activate controls, with touch and pen handled separately.
 
-**Parked 2026-12-19:** The page-window probe still requires the Impossible SDK D07 T01 §30 stamp for request 1797625883834032-969b0c. Resume at the completion review after verifying the candidate.
+**Resolved 2026-12-19:** Impossible SDK stamped D07 T01 §30 on main. Calculator adopted the verified implementation d81312a in 83a31d7 for request 1797663227620358-c1453c. Both partial writes and interrupted publication recover without leaving a partial pair, and a competing writer retains its output.
 
 **Build order:**
 
@@ -389,12 +389,12 @@ The window that `src/standard.c` opens draws its own header. It gets the frame a
 
 - [x] Open each page at its size by `design/SPEC.md` "Layout" in `src/window.c`. Done when: each size equals `design/layout.json`. Cheaper substitute: one size.
 - [x] Draw the first row with menu, name and the page's own buttons. Done when: the row of the states Standard, Scientific and Converter passes. Cheaper substitute: the old picker.
-- [ ] Start in one state with `--design-state` and `--theme`, with the clock stopped, no motion and transparency off, and leave its frame and element list in `--out`. Done when: a release build refuses it, two runs give the same bytes, and name, box, text, type, radius, ink and fill come from the live element tree in the notation of `design/layout.json`. Cheaper substitute: a list written by hand.
+- [x] Start in one state with `--design-state` and `--theme`, with the clock stopped, no motion and transparency off, and leave its frame and element list in `--out`. Done when: a release build refuses it, two runs give the same bytes, and name, box, text, type, radius, ink and fill come from the live element tree in the notation of `design/layout.json`. Cheaper substitute: a list written by hand.
 - [x] Draw that window at 96 DPI whatever the scale of the desktop, with its client area from y = 32 until the title bar is hosted. Done when: a desktop at 150 percent gives the same frames. Cheaper substitute: refusing to run.
 - [x] Remove the painted header and theme button from `src/paint.c`. Done when: nothing is drawn above the first row. Cheaper substitute: covering it.
 - [x] Hand keys, focus and repaints to the page that is shown. Done when: a key never reaches a hidden page. Cheaper substitute: one large switch.
 - [x] Keep the value when the page changes between Standard and Scientific. Done when: a test of both pages' engines passes it through, and other pages keep their own. Cheaper substitute: zero.
-- [x] Commit: `window: first row and pages`
+- [ ] Commit: `window: first row and pages`
 
 **Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.
 
