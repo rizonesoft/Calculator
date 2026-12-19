@@ -214,6 +214,13 @@ void calculator_paint(im_window *window, im_canvas *canvas) {
     a->width = canvas->width;
     a->height = canvas->height;
     a->dpi = dpi;
+    im_window_theme_mode mode = a->theme == FORCE_LIGHT  ? IM_WINDOW_THEME_LIGHT
+                                : a->theme == FORCE_DARK ? IM_WINDOW_THEME_DARK
+                                                         : IM_WINDOW_THEME_AUTO;
+    if (window->theme_mode != mode && !im_window_set_theme_mode(window, mode)) {
+        a->failed = true;
+        return;
+    }
     im_palette palette = appearance.palette;
     Colors c = calculator_colours(&palette, a->theme);
     if (palette.theme != IM_CONTRAST) a->light = palette.theme == IM_LIGHT;

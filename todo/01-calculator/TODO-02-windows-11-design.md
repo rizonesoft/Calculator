@@ -376,7 +376,11 @@ The window that `src/standard.c` opens draws its own header. It gets the frame a
 
 **Resolved 2026-12-19:** SDK 2d5f92a, pinned in 9957b47, supplies D07 T01 §29. Calculator releases native capture on successful page switches. The private desktop test in tests/capture_switch.py observes real mouse capture before Alt+2 and its release on Scientific (Round 1 finding 6). Local Windows tests use the SDK private desktop launcher through tools/windows_capture.py.
 
-**Parked 2026-12-19:** Request 1797625883834032-969b0c still waits for Impossible SDK D07 T01 §30. Adopt a green build with atomic PNG and layout publication, exercise locked and replaced outputs, and finish Round 1 finding 1 before completion review.
+**Requested-by:** impossible/apps 1797648625652391-7020fd
+
+**Resolved 2026-12-19:** Calculator adopted SDK 01d3eb6 in 1f66358. The SDK publishes the PNG and layout together to a nonexistent local Windows directory under an existing parent. Pass that new directory as `--out`. The checker creates a fresh parent per invocation. The fault suite exercises both partial writes, interrupted staging cleanup in its own directory and a competing writer before rename (Round 1 finding 1). The native frame follows Calculator's theme. Only primary mouse clicks activate controls, with touch and pen handled separately.
+
+**Parked 2026-12-19:** The page-window probe still requires the Impossible SDK D07 T01 §30 stamp for request 1797625883834032-969b0c. Resume at the completion review after verifying the candidate.
 
 **Build order:**
 

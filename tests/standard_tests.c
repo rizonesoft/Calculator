@@ -45,7 +45,9 @@ static void point(im_window *w, int index, im_event_kind kind) {
         TEST(false);
         return;
     }
-    w->event(w, &(im_event){.kind = kind, .x = r.x + r.w / 2, .y = r.y + r.h / 2});
+    im_mouse_button button =
+        kind == IM_POINTER_DOWN || kind == IM_POINTER_UP ? IM_MOUSE_BUTTON_PRIMARY : IM_MOUSE_BUTTON_NONE;
+    w->event(w, &(im_event){.kind = kind, .mouse_button = button, .x = r.x + r.w / 2, .y = r.y + r.h / 2});
 }
 static void click(im_window *w, int index) {
     point(w, index, IM_POINTER_DOWN);
@@ -416,9 +418,12 @@ static void test_appearance(im_window *w) {
     w->backdrop_active = false;
     const ThemeChoice choices[] = {FOLLOW_SYSTEM, FORCE_DARK, FORCE_LIGHT};
     for (int choice = 0; choice < 3; choice++) {
+        const im_window_theme_mode modes[] = {IM_WINDOW_THEME_AUTO, IM_WINDOW_THEME_DARK,
+                                              IM_WINDOW_THEME_LIGHT};
         a->theme = choices[choice];
         system_style.palette.theme = choice == 2 ? IM_DARK : IM_LIGHT;
         theme_frame(w, &canvas);
+        TEST(w->theme_mode == modes[choice]);
         check_background(&canvas, choice != 1, false, false);
         retained(w, &count);
         system_style.palette.theme = IM_CONTRAST;
@@ -438,7 +443,7 @@ static void test_appearance(im_window *w) {
         TEST(equals_ink > 10);
         if (choice == 2 && im_has_argument(L"--frames"))
             TEST(im_write("contrast.raw", canvas.pixels, 320 * 481 * 4, false, "frame") == IM_OK);
-        TEST(a->theme == choices[choice]);
+        TEST(a->theme == choices[choice] && w->theme_mode == modes[choice]);
         retained(w, &count);
         system_style.palette.theme = choice == 1 ? IM_LIGHT : IM_DARK;
         theme_frame(w, &canvas);
@@ -686,6 +691,17 @@ static void routing(void) {
     for (int i = 0; i < 3; i++)
         key(&w, 9, 0);
     TEST(a.focus == RESULT);
+    for (int button = IM_MOUSE_BUTTON_SECONDARY; button <= IM_MOUSE_BUTTON_MIDDLE; ++button) {
+        im_event mouse = {.kind = IM_POINTER_DOWN, .mouse_button = (im_mouse_button)button, .x = 24, .y = 50};
+        TEST(!w.event(&w, &mouse) && a.down == NO_CONTROL && a.focus == RESULT);
+        point(&w, MODE, IM_POINTER_DOWN);
+        mouse.kind = IM_POINTER_UP;
+        TEST(!w.event(&w, &mouse) && a.down == MODE && a.command == NO_CONTROL);
+        point(&w, MODE, IM_POINTER_UP);
+        TEST(a.command == MODE);
+        a.command = NO_CONTROL;
+        a.focus = RESULT;
+    }
     point(&w, MODE, IM_POINTER_MOVE);
     TEST(a.hover == MODE);
     w.event(&w, &(im_event){.kind = IM_POINTER_LEAVE});
@@ -950,11 +966,14 @@ int im_main(void) {
     point(&w, 8, IM_POINTER_CANCEL);
     point(&w, 8, IM_POINTER_UP);
     TEST(txt_eq(a.shown, "12"));
-    w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .x = 296, .y = 18});
-    w.event(&w, &(im_event){.kind = IM_POINTER_UP, .x = 296, .y = 18});
+    w.event(&w,
+            &(im_event){.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .x = 296, .y = 18});
+    w.event(&w,
+            &(im_event){.kind = IM_POINTER_UP, .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .x = 296, .y = 18});
     TEST(a.theme == FOLLOW_SYSTEM && txt_eq(a.shown, "12"));
     for (int y = 34; y <= 35; y++) {
-        w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .x = 296, .y = y});
+        w.event(&w, &(im_event){
+                        .kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .x = 296, .y = y});
         TEST(a.down == HISTORY);
         w.event(&w, &(im_event){.kind = IM_POINTER_CANCEL});
     }

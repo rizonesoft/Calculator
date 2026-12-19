@@ -26,7 +26,8 @@ from pathlib import Path
 assert sys.argv[1::2] == ["--design-state", "--theme", "--out"]
 _, state, _, theme, _, folder = sys.argv[1:]
 out = Path(folder)
-assert not list(out.iterdir())
+assert not out.exists() and not list(out.parent.iterdir())
+out.mkdir()
 key = state + "-" + theme
 home = Path(__file__).parent
 with (home / "calls").open("a", encoding="utf-8") as log:
@@ -46,7 +47,7 @@ frame = out / (key + ".png")
 original = source / "frames" / frame.name
 layout = json.loads((source / "layout.json").read_text(encoding="utf-8"))[state]
 if fault == "collision":
-    (out.parent / frame.name).write_bytes(b"prior")
+    (out.parent.parent / frame.name).write_bytes(b"prior")
 if fault == "link":
     frame.symlink_to(original)
 elif fault == "oversize":

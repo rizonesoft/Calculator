@@ -29,7 +29,7 @@ def invoke(folder, page='standard', theme='dark', exe=CAPTURE, extra=()):
 
 class Window(unittest.TestCase):
     def test_first_rows(self):
-        with tempfile.TemporaryDirectory(prefix='calculator rows ') as temp:
+        with tempfile.TemporaryDirectory(prefix='calculator rows ', dir=native.capture_temp()) as temp:
             for page in PAGES:
                 with self.subTest(page=page):
                     ref = REFERENCE[page]
@@ -41,7 +41,6 @@ class Window(unittest.TestCase):
                     for theme in DESIGN.THEMES:
                         key = f'{page}-{theme}'
                         folder = Path(temp) / key
-                        folder.mkdir()
                         invoke(folder, page, theme)
                         pair.append(native.capture_files(folder, key, page, ref['size'], Path(temp)))
                         if items:
@@ -73,19 +72,23 @@ class Window(unittest.TestCase):
                        native.windows_path(BUILD / 'Calculator.exe')], True, 15)
 
     def test_capture(self):
-        with tempfile.TemporaryDirectory(prefix='capture output ') as temp:
-            folder = Path(temp)
+        with tempfile.TemporaryDirectory(prefix='capture output ', dir=native.capture_temp()) as temp:
+            folder = Path(temp) / "output pair"
             for options in [dict(exe=BUILD / 'Calculator.exe'), dict(page='unknown'),
                             dict(theme='wrong'), dict(extra=('--out', temp))]:
                 with self.assertRaises(ValueError):
                     invoke(folder, **options)
-                self.assertFalse(list(folder.iterdir()))
+                self.assertFalse(list(Path(temp).iterdir()))
             for args in [[], ['--design-state'], ['--theme', 'light'],
                          ['--design-state', 'standard', '--out', temp, '--theme', 'dark'],
                          ['--design-state', 'standard', '--theme', 'dark', '--out', '']]:
                 with self.assertRaises(ValueError):
                     native.launch([native.windows_path(CAPTURE), *args], True, 12)
-                self.assertFalse(list(folder.iterdir()))
+                self.assertFalse(list(Path(temp).iterdir()))
+            folder.mkdir()
+            with self.assertRaises(ValueError):
+                invoke(folder)
+            self.assertFalse(list(folder.iterdir()))
             for name in ('layout.json', 'standard-dark.png', 'unrelated.txt'):
                 occupied = folder / name
                 occupied.write_bytes(b'keep')
@@ -96,10 +99,13 @@ class Window(unittest.TestCase):
                 self.assertEqual(list(folder.iterdir()), [occupied])
                 self.assertEqual(occupied.read_bytes(), b'keep')
                 occupied.unlink()
+            folder.rmdir()
+
             def capture():
                 invoke(folder)
                 return {file.name: file.read_bytes() for file in folder.iterdir()}
             first = capture()
             for file in folder.iterdir():
                 file.unlink()
+            folder.rmdir()
             self.assertEqual(first, capture())

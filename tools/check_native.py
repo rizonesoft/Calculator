@@ -166,6 +166,17 @@ def executable_identity(program):
     return digest(program)
 
 
+@functools.cache
+def capture_temp():
+    """SDK publication requires a local drive. WSL's own temp folder is a UNC path on Windows."""
+    if os.name == "nt":
+        return None
+    python = os.environ.get("WINDOWS_PYTHON", "python.exe")
+    path = subprocess.check_output([python, "-I", "-c", "import tempfile; print(tempfile.gettempdir())"],
+                                   text=True, timeout=5).strip()
+    return subprocess.check_output(["wslpath", "-u", path], text=True, timeout=5).strip()
+
+
 def run(program, requested, restrictions, scratch=None, timeout=TIMEOUT):
     want = json.loads(design.LAYOUT.read_text(encoding="utf-8"))
     states = [design.slug(name) for name in requested] or list(want)
@@ -173,6 +184,8 @@ def run(program, requested, restrictions, scratch=None, timeout=TIMEOUT):
         raise ValueError(f"duplicate or unknown states: {states}")
     program = program.absolute()
     identity = executable_identity(program)
+    if scratch is None and program.suffix.lower() == ".exe":
+        scratch = capture_temp()
     folder = Path(tempfile.mkdtemp(prefix="calculator-native-", dir=scratch)).absolute()
     print(f"Candidate: {folder}", flush=True)
     windows = os.name == "nt" or program.suffix.lower() == ".exe"
@@ -189,8 +202,9 @@ def run(program, requested, restrictions, scratch=None, timeout=TIMEOUT):
         pair = []
         for theme in design.THEMES:
             key = f"{state}-{theme}"
-            out = folder / key
-            out.mkdir()
+            invocation = folder / key
+            invocation.mkdir()
+            out = invocation / "pair"
             try:
                 check_build()
                 launch([*command, "--design-state", state, "--theme", theme, "--out",

@@ -56,8 +56,9 @@ def desktop(build):
         for page in PAGES:
             for theme in ('dark', 'light'):
                 with tempfile.TemporaryDirectory(prefix='calculator desktop ') as tmp:
-                    run(dpi, 'Calculator-capture.exe', '--design-state', page, '--theme', theme, '--out', tmp)
-                    pair = {f.name: f.read_bytes() for f in Path(tmp).iterdir()}
+                    out = Path(tmp) / 'pair'
+                    run(dpi, 'Calculator-capture.exe', '--design-state', page, '--theme', theme, '--out', str(out))
+                    pair = {f.name: f.read_bytes() for f in out.iterdir()}
                     if set(pair) != {f'{page}-{theme}.png', 'layout.json'} or frames.setdefault((page, theme), pair) != pair:
                         raise RuntimeError(f'Capture mismatch for {page} {theme} at {dpi} DPI')
     print(f'Live windows at 96 and 144 DPI, {len(frames)} identical PNG and JSON pairs')

@@ -71,12 +71,11 @@ def save(exe, path, value):
 
 def capture_faults(exe, root):
     out = root / "capture output"
-    out.mkdir()
     args = ["--design-state", "standard", "--theme", "dark", "--out", out]
     reference = None
-    for option in ("--fail-png", "--fail-layout"):
+    for option in ("--fail-png", "--fail-layout", "--abandon"):
         assert subprocess.call([exe, option, *args]) == 42, option
-        assert not list(out.iterdir()), option
+        assert not list(root.glob("capture output*")), option
         subprocess.check_call([exe, *args])
         pair = {file.name: file.read_bytes() for file in out.iterdir()}
         assert set(pair) == {"standard-dark.png", "layout.json"} and all(pair.values())
@@ -85,6 +84,10 @@ def capture_faults(exe, root):
         reference = pair
         for file in out.iterdir():
             file.unlink()
+        out.rmdir()
+    assert subprocess.call([exe, "--compete", *args]) == 42
+    assert list(root.glob("capture output*")) == [out]
+    assert out.read_bytes() == b"foreign"
 
 
 def exercise(exe, root, faults):

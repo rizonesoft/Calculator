@@ -228,6 +228,9 @@ void calculator_tick(im_window *window) {
 
 bool calculator_event(im_window *window, const im_event *e) {
     Calculator *a = window->user;
+    if ((e->kind == IM_POINTER_DOWN || e->kind == IM_POINTER_UP) &&
+        e->pointer_kind == IM_POINTER_KIND_MOUSE && e->mouse_button != IM_MOUSE_BUTTON_PRIMARY)
+        return false;
     int target = hit(a, e->x, e->y);
     switch (e->kind) {
     case IM_THEME_CHANGED:

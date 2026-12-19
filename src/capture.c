@@ -79,14 +79,9 @@ static im_host_result fixed_style(void *ctx, im_appearance *style) {
 }
 
 static bool save(Calculator *a, im_canvas *canvas, const char *dir) {
-    im_text png = {0}, json = {0}, data = {0}, unique = {0};
-    im_add(&png, dir);
-    im_add(&png, "\\");
+    im_text png = {0}, data = {0};
     im_add(&png, pages[a->page].state);
     im_add(&png, a->light ? "-light.png" : "-dark.png");
-    im_add(&json, dir);
-    im_add(&json, "\\layout.json");
-    im_add_number(&unique, im_now(), 1);
     layout(&data, a);
     im_image image = {.width = a->width,
                       .height = a->height,
@@ -101,25 +96,15 @@ static bool save(Calculator *a, im_canvas *canvas, const char *dir) {
     uint8_t *bytes = NULL;
     size_t length = 0;
     bool ok = false;
-    if (!data.failed && !unique.failed && !png.failed && !json.failed &&
-        im_png_encode(&image, &options, &alloc, &bytes, &length) == IM_IMAGE_OK &&
-        im_write(png.data, bytes, length, false, unique.data) == IM_OK) {
-        ok = im_write(json.data, data.data, data.length, false, unique.data) == IM_OK;
-        if (!ok) im_delete(png.data);
+    if (!data.failed && !png.failed &&
+        im_png_encode(&image, &options, &alloc, &bytes, &length) == IM_IMAGE_OK) {
+        im_publish_entry pair[] = {{png.data, bytes, length}, {"layout.json", data.data, data.length}};
+        ok = im_publish_dir(dir, pair, 2) == IM_OK;
     }
     if (bytes) alloc.free(alloc.ctx, bytes, length);
     im_text_free(&data);
     im_text_free(&png);
-    im_text_free(&json);
-    im_text_free(&unique);
     return ok;
-}
-
-static bool occupied(void *user, const char *name, bool folder) {
-    (void)name;
-    (void)folder;
-    *(bool *)user = true;
-    return false;
 }
 
 static bool capture(int count, char **args) {
@@ -131,8 +116,6 @@ static bool capture(int count, char **args) {
         page++;
     bool light = im_equal(args[4], "light");
     if (page == PAGE_COUNT || (!light && !im_equal(args[4], "dark"))) return false;
-    bool used = false;
-    if (im_list(args[6], occupied, &used) != IM_OK || used) return false;
     Calculator a;
     im_window w;
     if (!calculator_init(&a, &w)) return false;
@@ -155,18 +138,46 @@ static bool capture(int count, char **args) {
     return ok;
 }
 
+#ifdef CALCULATOR_FILE_FAULTS
+static void compete(im_file_tx_stage stage, const char *target, const char *path, void *user) {
+    (void)path;
+    if (stage == IM_FILE_TX_AFTER_FLUSH_BEFORE_REPLACE)
+        *(bool *)user = im_write(target, "foreign", 7, false, "race") == IM_OK;
+}
+#endif
+
 int im_main(void) {
     int count = 0;
     char **args = im_args(&count);
 #ifdef CALCULATOR_FILE_FAULTS
+    /* Only the fault suite owns the entire parent directory and can clean abandoned siblings. */
+    if (args && count == 8 && im_equal(args[1], "--abandon")) {
+        size_t removed = 0;
+        im_file_test_reset();
+        im_file_test_fail_next(IM_FILE_FAULT_ABANDON_BEFORE_REPLACE, 0);
+        bool saved = capture(count - 1, args + 1);
+        bool clean = !saved && im_publish_dir_clean_abandoned(args[7], &removed) == IM_OK;
+        im_args_free(args);
+        return clean && removed == 1 ? 42 : 1;
+    }
+    if (args && count == 8 && im_equal(args[1], "--compete")) {
+        bool won = false;
+        im_file_test_reset();
+        im_file_test_set_observer(compete, &won);
+        bool saved = capture(count - 1, args + 1);
+        im_file_test_reset();
+        im_args_free(args);
+        return won && !saved ? 42 : 1;
+    }
     if (args && count == 8 && (im_equal(args[1], "--fail-png") || im_equal(args[1], "--fail-layout"))) {
         unsigned index = im_equal(args[1], "--fail-layout") ? 1 : 0;
         im_file_test_reset();
-        im_file_test_fail_next(IM_FILE_FAULT_DISK_FULL, index);
+        im_file_test_fail_next_output(IM_FILE_FAULT_DISK_FULL, index, 0);
         bool saved = capture(count - 1, args + 1);
         im_file_test_stats stats = im_file_test_get_stats();
         im_args_free(args);
-        return !saved && stats.disk_full_partial_bytes && stats.replace_calls == index ? 42 : 1;
+        bool failed = !saved && stats.disk_full_partial_bytes && stats.flush_calls == index && !stats.replace_calls;
+        return failed ? 42 : 1;
     }
 #endif
     bool ok = args && capture(count, args);
