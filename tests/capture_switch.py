@@ -36,6 +36,13 @@ def check(program):
                     raise ct.WinError()
                 return info.capture
 
+            def paint():
+                # Synchronous input and close can overtake queued WM_PAINT. Settle the
+                # actual client before driving it and before testing a clean shutdown.
+                if not user.RedrawWindow(window, None, None, 0x101):  # RDW_INVALIDATE | RDW_UPDATENOW
+                    raise ct.WinError()
+
+            paint()
             dpi = user.GetDpiForWindow(window)
             point = (52 * dpi // 96 << 16) | (24 * dpi // 96)
             user.SendMessageW(window, 0x201, 1, point)  # WM_LBUTTONDOWN over navigation
@@ -45,8 +52,10 @@ def check(program):
             assert user.GetClientRect(window, ct.byref(rect)) and rect.right == (474 * dpi + 48) // 96
             assert not captured(), 'page switch retained mouse capture'
             user.SendMessageW(window, 0x202, 0, point)
+            paint()
             user.SendMessageW(window, 0x10, 0, 0)
-            assert app.wait() == 0
+            status = app.wait()
+            assert status == 0, f'Calculator exited with status {status}'
         finally:
             if app.poll() is None:
                 app.kill()
