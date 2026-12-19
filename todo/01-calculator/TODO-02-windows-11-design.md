@@ -430,13 +430,15 @@ The SDK's title bar, with the program's icon and name, and nothing drawn in its 
 
 ## 11. Standard
 
-The approved page. Press, hold, cancel and repeat are in `src/standard.c` already and are kept.
+> **Started:** 2026-12-19T18:35Z
+
+**Corrected 2026-12-19:** Only Backspace repeats today. Extend its scheduling and cancellation to digits. The historical Current state predates the Selenium faces, SDK first row and Backspace symbol. Keep these. The approved Standard example in `src/capture.c` must exercise the real calculator, while ordinary startup stays empty.
 
 **Requested-by:** impossible/apps 1797516880405580-d92104
 
 **Requested-by:** impossible/apps 1797551870748332-826b1e
 
-Calculator 03c929f adopted SDK 553ec37, a green descendant of 696ea41 with shared tracking and OpenType substitution. The text probe still requires SDK D01 T02 §11 for glyph positioning.
+Calculator 03c929f adopted SDK 553ec37, a green descendant of 696ea41 with shared tracking and OpenType substitution. The subsequent pin b6179ec also supplies SDK D01 T02 §11 for glyph positioning.
 
 **Updated 2026-12-18:** Impossible Fonts v2.013 at 93c45a00 supplies Selenium UI 1.103 for request 1797517405780447-4259c6. The native readouts use explicit `tnum` and the result uses `im_text_style.letter_spacing`. Keep the ten-digit checks in Semibold at 43 px and Light at 40 px, the unchanged default advances and the rendered alignment test. Compare the finished Standard page against the approved references without changing their limits.
 
@@ -447,20 +449,20 @@ Calculator 03c929f adopted SDK 553ec37, a green descendant of 696ea41 with share
 **Job:** calculate without thinking about the program.
 **Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
 **Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
-**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files. Keep Windows Python on the SDK private desktop and WSL on Python 3. Retain exclusive capture publication, refusal of linked or occupied paths and cleanup after failed writes.
 
 **Build order:**
 
-1. Move `src/standard.c` to the new layout. Done when: the state passes.
+1. Update `src/paint.c`, `src/standard.c` and `src/capture.c` per `design/SPEC.md` Pages, Keypads and Acceptance. Done when: the state passes.
 2. Walk it by keyboard. Done when: the walk passes.
 
-- [ ] Build with an SDK that has digits of one width and tracking, by moving `sdk.json` to a green commit in a commit of its own when the pinned one lacks it. Done when: `python3 tools/sdk_ready.py --pinned text` exits 0 and the build passes. Cheaper substitute: an unpinned copy.
-- [ ] Draw expression, result, memory row and keys in `src/standard.c`. Done when: the state Standard passes in both themes. Cheaper substitute: the old measures.
-- [ ] Fit a long result by smaller type, then by scrolling. Done when: exact fit, one pixel under it, trailing zeros and the longest result of the engine pass at 100 to 300 percent in both themes. Cheaper substitute: cutting it.
-- [ ] Set digits of one width with -1 px tracking from the face's own metrics. Done when: every digit of a result advances equally and no glyph is moved by hand. Cheaper substitute: shifting glyphs.
-- [ ] Mark the operator that waits for a number. Done when: it is marked until the next digit. Cheaper substitute: nothing.
-- [ ] Show each error in the engine's words and go on with the next key. Done when: division by zero, undefined and overflow each recover. Cheaper substitute: a message box.
-- [ ] Act on release, not after leaving, and repeat held digits and Backspace. Done when: a Windows test receives three real timer callbacks, first at 450 ms and then each 75, and a timer that cannot be set is tried again. Cheaper substitute: acting on press.
+- [x] Verify b6179ec (26 tests passed) builds with an SDK that has digits of one width and tracking, by moving `sdk.json` to a green commit in a commit of its own when the pinned one lacks it. Done when: `python3 tools/sdk_ready.py --pinned text` exits 0 and the build passes. Cheaper substitute: an unpinned copy.
+- [ ] Draw expression, result, memory row and keys in `src/paint.c` per `design/layout.json`. Done when: the state Standard passes in both themes. Cheaper substitute: the old measures.
+- [ ] Fit a long result in `src/paint.c` per Pages by whole pixels down to 15, then scroll with Home and End. Done when: exact fit, one pixel under it, trailing zeros and the longest result of the engine pass at 100 to 300 percent in both themes. Cheaper substitute: cutting it.
+- [ ] Set digits of one width with -1 px tracking in `src/paint.c` per Type and symbols from the face's own metrics. Done when: every digit of a result advances equally and no glyph is moved by hand. Cheaper substitute: shifting glyphs.
+- [ ] Mark the operator that waits for a number in `src/paint.c` with the Keypads 1.5 px cyan ring. Done when: it is marked until the next digit. Cheaper substitute: nothing.
+- [ ] In `src/standard.c` show each error in `engine/standard.c` in the engine's words and go on with the next key. Done when: division by zero, undefined and overflow each recover. Cheaper substitute: a message box.
+- [ ] In `src/standard.c` per Keypads act on release, not after leaving, and repeat held digits and Backspace. Done when: a Windows test receives three real timer callbacks, first at 450 ms and then each 75, and a timer that cannot be set is tried again. Retain cancellation on leaving, focus, key, page, scale and theme changes, with no catch-up burst or extra release action. Cheaper substitute: acting on press.
 - [ ] Commit: `calculator: standard`
 
 **Test checkpoint:** `python3 tools/check_native.py "Standard" --below-title` exits 0 on frames and layouts of the built program in both themes, and fails when one element is moved by a pixel.
