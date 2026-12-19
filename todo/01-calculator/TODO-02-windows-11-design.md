@@ -44,7 +44,7 @@ title: "TODO-02 -- Calculator on Windows 11"
 | 9 | §9 | Window, first row and pages | §7, §8, §1 | [x] |
 | 10 | §10 | Windows 11 title bar | §9 | [ ] |
 | 11 | §11 | Standard | §9, §2, §12 | [ ] |
-| 12 | §12 | Backspace symbol | §9 | [ ] |
+| 12 | §12 | Backspace symbol | §9 | [x] |
 | 13 | §13 | Copy and paste | §11, T01 §2 | [ ] |
 | 14 | §14 | Navigation pane | §11, §5 | [ ] |
 | 15 | §15 | History and memory pane | §11, §3, §2 | [ ] |
@@ -494,9 +494,12 @@ Calculator 03c929f adopted SDK 553ec37, a green descendant of 696ea41 with share
 - [x] Remove the text fallback and exclude private icon paths from `src/` per `design/SPEC.md` "Type and symbols". Done when: the source test rejects a private path and the glyph test rejects a missing or wrong symbol. Cheaper substitute: leaving the fallback.
 - [x] Implement hold and cancellation in `src/standard.c` per `design/SPEC.md` line 101. Done when: mouse, pen and touch tap once on release or repeat after 450 ms every 75 ms, with no extra deletion on release. Leaving, cancellation, Escape, another key, lost focus, deactivation, page, theme or scale change stops repeat even on late ticks or releases. Test physical Backspace and fresh input after cancellation. Cheaper substitute: release only.
 - [x] Name the live key Backspace in `src/capture.c` per `design/layout.json`. Done when: the ordered live list contains the named key and its symbol with correct bounds, radius, ink and fill, while all first-row comparisons still pass. Cheaper substitute: the sign.
-- [ ] Commit: `calculator: the SDK's backspace symbol`
+- [x] Commit: `calculator: the SDK's backspace symbol`
 
 **Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-19 | §12 | e2b8f9acd13b2dcd91b6f28cc721f01e3e042f64
+> **Review:** `docs/reviews/d01-t02-s12.json`
 
 ## 13. Copy and paste
 
