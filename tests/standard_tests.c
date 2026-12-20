@@ -823,17 +823,38 @@ static void erase_paint(im_window *w) {
     }
 }
 
-static void memory_key(im_window *w, int index, int route) {
+static void route_key(im_window *w, int index, int route) {
     Calculator *a = w->user;
     if (route == 0) click(w, index);
     if (route == 1) {
         point(w, index, IM_TOUCH_DOWN);
         point(w, index, IM_TOUCH_UP);
     }
-    if (route == 2) key(w, "LRPQM"[index], IM_MOD_CTRL);
+    if (route == 2) {
+        int shortcut = pad_key(PAD_STD, index)->shortcut;
+        if (index < 5) key(w, "LRPQM"[index], IM_MOD_CTRL);
+        else if (shortcut == PAD_F9) key(w, 120, 0);
+        else if (shortcut == 127) key(w, 46, 0);
+        else if (shortcut == 8 || shortcut == 27) key(w, shortcut, 0);
+        else type(w, (char[]){(char)shortcut, 0});
+    }
     if (route == 3) {
         a->focus = index;
         key(w, 13, 0);
+    }
+}
+
+static void sequence(im_window *w, int route, const char *keys) {
+    while (*keys) {
+        char code = *keys++;
+        if (route == 2 && code >= 32 && code < 127) {
+            type(w, (char[]){code, 0});
+            continue;
+        }
+        int index = pad_lookup(PAD_STD, code);
+        TEST(index >= 0);
+        if (index < 0) return;
+        route_key(w, index, route);
     }
 }
 
@@ -985,34 +1006,39 @@ static void interactions(void) {
         TEST(false);
         return;
     }
-    type(&w, "8*120=24*12=960+288=*1.15=");
-    TEST(txt_eq(a.shown, "1,435.20") && txt_eq(a.expression, "1,248 × 1.15 ="));
-    const char *lines[] = {"1248 × 1.15", "960 + 288", "24 × 12", "8 × 120"};
-    TEST(history_count(&a.history) == 4);
-    for (int i = 0; i < 4; i++) {
-        const HistoryEntry *entry = history_get(&a.history, i);
-        TEST(entry && txt_eq(entry->expression, lines[i]));
+    for (int route = 0; route < 4; route++) {
+        history_clear(&a.history);
+        sequence(&w, route, "\033");
+        sequence(&w, route, "8*120=24*12=960+288=*1.15=");
+        TEST(txt_eq(a.shown, "1,435.20") && txt_eq(a.expression, "1,248 × 1.15 ="));
+        const char *lines[] = {"1248 × 1.15", "960 + 288", "24 × 12", "8 × 120"};
+        TEST(history_count(&a.history) == 4);
+        for (int i = 0; i < 4; i++) {
+            const HistoryEntry *entry = history_get(&a.history, i);
+            TEST(entry && txt_eq(entry->expression, lines[i]));
+        }
+        sequence(&w, route, "\033");
+        sequence(&w, route, "5+*3");
+        if (route == 2) key(&w, 13, 0);
+        else sequence(&w, route, "=");
+        TEST(txt_eq(a.shown, "15") && txt_eq(a.expression, "5 × 3 ="));
+        sequence(&w, route, "=");
+        TEST(txt_eq(a.shown, "45") && txt_eq(a.expression, "15 × 3 ="));
+        sequence(&w, route, "-6");
+        sequence(&w, route, "\177");
+        sequence(&w, route, "5=");
+        TEST(txt_eq(a.shown, "40") && txt_eq(a.expression, "45 − 5 ="));
+        sequence(&w, route, "200+10%=");
+        TEST(txt_eq(a.shown, "220"));
+        sequence(&w, route, "4r");
+        TEST(txt_eq(a.shown, "0.25"));
+        sequence(&w, route, "Q");
+        TEST(txt_eq(a.shown, "0.0625"));
+        sequence(&w, route, "@");
+        TEST(txt_eq(a.shown, "0.25"));
+        route_key(&w, pad_lookup(PAD_STD, PAD_F9), route);
+        TEST(txt_eq(a.shown, "−0.25"));
     }
-    key(&w, 27, 0);
-    type(&w, "5+*3");
-    key(&w, 13, 0);
-    TEST(txt_eq(a.shown, "15") && txt_eq(a.expression, "5 × 3 ="));
-    type(&w, "=");
-    TEST(txt_eq(a.shown, "45") && txt_eq(a.expression, "15 × 3 ="));
-    type(&w, "-6");
-    key(&w, 46, 0);
-    type(&w, "5=");
-    TEST(txt_eq(a.shown, "40") && txt_eq(a.expression, "45 − 5 ="));
-    type(&w, "200+10%=");
-    TEST(txt_eq(a.shown, "220"));
-    type(&w, "4r");
-    TEST(txt_eq(a.shown, "0.25"));
-    type(&w, "Q");
-    TEST(txt_eq(a.shown, "0.0625"));
-    type(&w, "@");
-    TEST(txt_eq(a.shown, "0.25"));
-    key(&w, 120, 0);
-    TEST(txt_eq(a.shown, "−0.25"));
     key(&w, 27, 0);
     type(&w, "42");
     point(&w, 0, IM_POINTER_DOWN);
@@ -1022,25 +1048,25 @@ static void interactions(void) {
     TEST(std_has_memory(&a.calc));
     key(&w, 'L', IM_MOD_CTRL);
     for (int route = 0; route < 4; ++route) {
-        key(&w, 27, 0);
-        type(&w, "8");
+        sequence(&w, route, "\033");
+        sequence(&w, route, "8");
         TEST(!calculator_enabled(&a, 0) && !calculator_enabled(&a, 1));
-        memory_key(&w, 4, route);
+        route_key(&w, 4, route);
         TEST(calculator_enabled(&a, 0) && calculator_enabled(&a, 1));
-        key(&w, 27, 0);
-        type(&w, "4");
-        memory_key(&w, 2, route);
-        key(&w, 27, 0);
-        type(&w, "3");
-        memory_key(&w, 3, route);
-        type(&w, "+");
-        memory_key(&w, 4, route);
+        sequence(&w, route, "\033");
+        sequence(&w, route, "4");
+        route_key(&w, 2, route);
+        sequence(&w, route, "\033");
+        sequence(&w, route, "3");
+        route_key(&w, 3, route);
+        sequence(&w, route, "+");
+        route_key(&w, 4, route);
         TEST(!a.notice && txt_eq(a.shown, "Unfinished expression") && txt_eq(a.expression, "3 +"));
-        memory_key(&w, 1, route);
+        route_key(&w, 1, route);
         TEST(txt_eq(a.shown, "9"));
-        type(&w, "=");
+        sequence(&w, route, "=");
         TEST(txt_eq(a.shown, "12"));
-        memory_key(&w, 0, route);
+        route_key(&w, 0, route);
         TEST(!std_has_memory(&a.calc));
         if (route == 3) TEST(a.focus == 2);
     }
@@ -1715,19 +1741,35 @@ int im_main(void) {
     key(&w, 'C', IM_MOD_CTRL);
     TEST(a.calc.error == CALC_DIV_ZERO && writes == 2);
     key(&w, 27, 0);
-    for (int i = 0; i < 29; i++) {
-        key(&w, 27, 0);
-        type(&w, "4");
-        click(&w, 4);
-        Standard other;
-        TEST(std_init(&other, NULL));
-        std_key(&other, STD_KEY_4);
-        std_key(&other, STD_KEY_MS);
-        std_key(&other, (StdKey)pad_key(PAD_STD, i)->action);
-        click(&w, i);
-        TEST(txt_eq(a.calc.display, other.display) && a.calc.pending == other.pending);
-        std_free(&other);
-        click(&w, 0);
+    for (int route = 0; route < 4; route++) {
+        for (int i = 0; i < RESULT; i++) {
+            sequence(&w, route, "\0334");
+            route_key(&w, 4, route);
+            sequence(&w, route, "\0337");
+            Standard other;
+            if (!std_init(&other, NULL)) {
+                TEST(false);
+                continue;
+            }
+            std_key(&other, STD_KEY_4);
+            std_key(&other, STD_KEY_MS);
+            std_key(&other, STD_KEY_C);
+            std_key(&other, STD_KEY_7);
+            std_key(&other, (StdKey)pad_key(PAD_STD, i)->action);
+            size_t count = history_count(&a.history);
+            route_key(&w, i, route);
+            TEST(txt_eq(a.calc.display, other.display) && a.calc.pending == other.pending);
+            TEST(txt_eq(a.calc.expression, other.expression) && a.calc.error == other.error);
+            TEST(a.calc.memory->count == other.memory->count);
+            if (other.memory->count) {
+                int order = 1;
+                TEST(num_cmp(memory_get(a.calc.memory, 0), memory_get(other.memory, 0), &order) == CALC_OK &&
+                     order == 0);
+            }
+            TEST(history_count(&a.history) <= count + 1);
+            std_free(&other);
+            if (std_has_memory(&a.calc)) route_key(&w, 0, route);
+        }
     }
     key(&w, 27, 0);
     key(&w, 9, 0);
