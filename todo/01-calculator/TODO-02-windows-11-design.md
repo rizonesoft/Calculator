@@ -43,7 +43,7 @@ title: "TODO-02 -- Calculator on Windows 11"
 | 8 | §8 | Selenium UI and the colours of the contract | §7 | [x] |
 | 9 | §9 | Window, first row and pages | §7, §8, §1 | [x] |
 | 10 | §10 | Windows 11 title bar | §9 | [ ] |
-| 11 | §11 | Standard | §9, §2, §12 | [ ] |
+| 11 | §11 | Standard | §9, §2, §12 | [x] |
 | 12 | §12 | Backspace symbol | §9 | [x] |
 | 13 | §13 | Copy and paste | §11, T01 §2 | [ ] |
 | 14 | §14 | Navigation pane | §11, §5 | [ ] |
@@ -474,9 +474,12 @@ Calculator 03c929f adopted SDK 553ec37, a green descendant of 696ea41 with share
 - [x] In `src/standard.c` show each error in `engine/standard.c` in the engine's words and go on with the next key. Done when: division by zero, undefined and overflow each recover. Cheaper substitute: a message box.
 - [x] In `src/standard.c` per Keypads act on release, not after leaving, and repeat held digits and Backspace. Done when: a Windows test receives three real timer callbacks, first at 450 ms and then each 75, and a timer that cannot be set is tried again. Retain cancellation on leaving, focus, key, page, scale and theme changes, with no catch-up burst or extra release action. Cheaper substitute: acting on press.
 - [x] Consume SDK host regional settings in `src/standard.c` per `design/SPEC.md` line 113. Done when: decimal marks, native digits and grouping including user overrides update both readouts and decimal input on a Windows settings change, and the fixed captures still pass. Cheaper substitute: fixed comma grouping.
-- [ ] Commit: `calculator: standard`
+- [x] Commit: `calculator: standard`
 
 **Test checkpoint:** `python3 tools/check_native.py "Standard" --below-title` exits 0 on frames and layouts of the built program in both themes, and fails when one element is moved by a pixel.
+
+> **Verified:** 2026-12-20 | §11 | ca342a493a8c4c02429d60b1f66b08d78b95e26e
+> **Review:** `docs/reviews/d01-t02-s11.json`
 
 ## 12. Backspace symbol
 
