@@ -970,6 +970,14 @@ static void fitting(bool light) {
     calculator_free(&a);
 }
 
+static im_number_format regional;
+
+static im_host_result read_region(void *ctx, im_number_format *out) {
+    (void)ctx;
+    *out = regional;
+    return IM_HOST_OK;
+}
+
 static void interactions(void) {
     Calculator a;
     im_window w;
@@ -1056,11 +1064,54 @@ static void interactions(void) {
     im_free(original);
     im_free(frame.pixels);
     TEST(calculator_switch(&w, STANDARD_PAGE));
-    a.locale = (DisplayLocale){GROUP_POINT, ','};
+    TEST(im_host_number_format(&a.host, &regional) == IM_HOST_OK);
+    calculator_system_numbers(&a);
+    TEST(txt_eq(a.format.decimal_sep, regional.decimal_sep));
+    a.host.number_format = read_region;
+    im_number_format_default(&regional);
+    txt_set(regional.grouping_sep, sizeof regional.grouping_sep, ".");
+    txt_set(regional.decimal_sep, sizeof regional.decimal_sep, ",");
+    w.event(&w, &(im_event){.kind = IM_NUMBER_FORMAT_CHANGED});
     key(&w, 27, 0);
     type(&w, "1000,5-2001=");
     TEST(txt_eq(a.shown, "−1.000,5") && txt_eq(a.expression, "1.000,5 − 2.001 ="));
-    a.locale = (DisplayLocale){GROUP_COMMA, '.'};
+    key(&w, 27, 0);
+    type(&w, "12345678+1234567,00");
+    regional.secondary_group = 2;
+    txt_set(regional.grouping_sep, sizeof regional.grouping_sep, " ");
+    txt_set(regional.decimal_sep, sizeof regional.decimal_sep, "٫");
+    w.event(&w, &(im_event){.kind = IM_NUMBER_FORMAT_CHANGED});
+    TEST(txt_eq(a.shown, "12 34 567٫00") && txt_eq(a.expression, "1 23 45 678 +"));
+    TEST(txt_eq(a.calc.entry, "1234567.00") && a.calc.pending == STD_OP_ADD);
+    regional.secondary_group = 0;
+    w.event(&w, &(im_event){.kind = IM_NUMBER_FORMAT_CHANGED});
+    TEST(txt_eq(a.shown, "1234 567٫00"));
+    regional.primary_group = 0;
+    regional.digit_sub = IM_DIGIT_SUB_NATIONAL;
+    const char *digits[] = {"٠","١","٢","٣","٤","٥","٦","٧","٨","٩"};
+    for (int i = 0; i < 10; i++) txt_set(regional.digits[i], sizeof regional.digits[i], digits[i]);
+    w.event(&w, &(im_event){.kind = IM_NUMBER_FORMAT_CHANGED});
+    TEST(txt_eq(a.shown, "١٢٣٤٥٦٧٫٠٠") && txt_eq(a.expression, "١٢٣٤٥٦٧٨ +"));
+    type(&w, "=");
+    TEST(txt_eq(a.shown, "١٣٥٨٠٢٤٥"));
+    key(&w, 27, 0);
+    for (uint32_t cp = 0x661; cp <= 0x663; cp++) {
+        if (cp == 0x662) w.event(&w, &(im_event){.kind = IM_TEXT_INPUT, .codepoint = 0x66b});
+        w.event(&w, &(im_event){.kind = IM_TEXT_INPUT, .codepoint = cp});
+    }
+    TEST(txt_eq(a.shown, "١٫٢٣") && txt_eq(a.calc.entry, "1.23"));
+    im_text_style native = calculator_style(&a, 600, true);
+    native.font_size = 43 * IM_ONE;
+    im_text_layout layout;
+    if (im_text_layout_build(&layout, im_host_allocator(&a.host), a.shown, txt_len(a.shown), &native)) {
+        TEST(layout.glyph_count == 4);
+        for (size_t i = 0; i < layout.glyph_count; i++)
+            TEST(layout.glyphs[i].glyph_id && !layout.glyphs[i].missing_cp);
+        im_text_layout_destroy(&layout);
+    } else TEST(false);
+    a.host.number_format = NULL;
+    w.event(&w, &(im_event){.kind = IM_NUMBER_FORMAT_CHANGED});
+    TEST(txt_eq(a.shown, "1.23"));
     const char *errors[] = {"Cannot divide by zero", "Result is undefined", "Invalid input", "Overflow"};
     for (int i = 0; i < 4; i++) {
         key(&w, 27, 0);

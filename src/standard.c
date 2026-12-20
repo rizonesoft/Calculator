@@ -54,39 +54,41 @@ static int hit(Calculator *app, int x, int y) {
     return NO_CONTROL;
 }
 
-/* The engine stores ASCII signed decimals. Format each number independently,
- * keeping the exponent separate from grouped integer digits. */
-static void readout(DisplayLocale locale, const char *p, char *out, size_t cap) {
-    out[0] = 0;
+static bool digit(char c) { return c >= '0' && c <= '9'; }
+
+static bool boundary(const im_number_format *f, size_t remaining) {
+    if (!f->primary_group || remaining < f->primary_group) return false;
+    remaining -= f->primary_group;
+    return !remaining || (f->secondary_group && remaining % f->secondary_group == 0);
+}
+
+/* Only group integer runs. Fraction and exponent digits still use the same host snapshot. */
+static void readout(const im_number_format *f, const char *p, char *out, size_t cap) {
+    const char *integer_end = p;
+    bool fraction = false;
+    size_t used = 0;
+    *out = 0;
     while (*p) {
-        if (*p == '-') {
-            txt_cat(out, cap, "−");
-            p++;
-        } else if (*p >= '0' && *p <= '9') {
-            const char *start = p;
-            while (*p >= '0' && *p <= '9') p++;
-            if (*p == '.') {
-                p++;
-                while (*p >= '0' && *p <= '9') p++;
+        char c = *p++;
+        char literal[] = {c, 0};
+        const char *text = literal;
+        if (digit(c)) {
+            if (!fraction && p > integer_end) {
+                integer_end = p;
+                while (digit(*integer_end)) integer_end++;
             }
-            char token[NUM_TEXT_MAX + STD_ENTRY_DIGITS + 1], grouped[sizeof token * 2];
-            size_t n = (size_t)(p - start), caret;
-            if (n >= sizeof token) {
-                txt_cat(out, cap, start);
-                return;
-            }
-            memcpy(token, start, n);
-            token[n] = 0;
-            if (display_group(locale, token, 0, grouped, sizeof grouped, &caret))
-                txt_set(grouped, sizeof grouped, token);
-            txt_cat(out, cap, grouped);
-            if (*p == 'e' || *p == 'E') {
-                txt_cat_char(out, cap, *p++);
-                if (*p == '-' || *p == '+') txt_cat(out, cap, *p++ == '-' ? "−" : "+");
-                while (*p >= '0' && *p <= '9') txt_cat_char(out, cap, *p++);
-            }
+            text = f->digits[c - '0'];
         } else {
-            txt_cat_char(out, cap, *p++);
+            if (c == '-') text = "−";
+            if (c == '.') text = f->decimal_sep;
+            fraction = c == '.' || c == 'e' || c == 'E' ||
+                       (fraction && (c == '-' || c == '+'));
+        }
+        txt_set(out + used, cap - used, text);
+        used += txt_len(out + used);
+        if (p < integer_end && boundary(f, (size_t)(integer_end - p))) {
+            txt_set(out + used, cap - used, f->grouping_sep);
+            used += txt_len(out + used);
         }
     }
 }
@@ -111,8 +113,32 @@ void calculator_present_value(Calculator *app) {
     if (s->error)
         txt_set(app->shown, sizeof app->shown, s->display);
     else
-        readout(app->locale, raw, app->shown, sizeof app->shown);
-    readout(app->locale, s->expression, app->expression, sizeof app->expression);
+        readout(&app->format, raw, app->shown, sizeof app->shown);
+    readout(&app->format, s->expression, app->expression, sizeof app->expression);
+}
+
+void calculator_system_numbers(Calculator *a) {
+    im_host_number_format(&a->host, &a->format);
+    calculator_number_fonts(a);
+    if (a->unfinished)
+        readout(&a->format, a->calc.expression, a->expression, sizeof a->expression);
+    else
+        calculator_present_value(a);
+}
+
+static bool matches(const char *text, uint32_t cp) {
+    uint32_t first;
+    size_t len = txt_len(text);
+    return len && im_utf8_decode(text, len, &first) == len && first == cp;
+}
+
+static uint32_t number_input(const im_number_format *f, uint32_t cp) {
+    for (unsigned i = 0; i < 10; i++)
+        if (matches(f->digits[i], cp)) return '0' + i;
+    uint32_t decimal;
+    if (im_utf8_decode(f->decimal_sep, txt_len(f->decimal_sep), &decimal) && decimal == cp) return '.';
+    if (cp == 0x2212 || matches(f->negative_sign, cp)) return '-';
+    return cp;
 }
 
 static void notify(im_window *window, const char *text) {
@@ -132,7 +158,11 @@ static void paste(im_window *window) {
         return;
     }
     Num n = {0};
-    int err = display_paste(app->locale, buf, len, &n);
+    const im_number_format *f = &app->format;
+    DisplayLocale locale = {txt_eq(f->grouping_sep, ".") ? GROUP_POINT :
+                            txt_eq(f->grouping_sep, ",") ? GROUP_COMMA : GROUP_NONE,
+                            txt_eq(f->decimal_sep, ",") ? ',' : '.'};
+    int err = display_paste(locale, buf, len, &n);
     if (!err) err = std_paste(&app->calc, &n);
     num_free(&n);
     if (err) {
@@ -312,6 +342,9 @@ static bool dispatch(im_window *window, const im_event *e) {
         return false;
     int target = hit(a, e->x, e->y);
     switch (e->kind) {
+    case IM_NUMBER_FORMAT_CHANGED:
+        calculator_system_numbers(a);
+        return true;
     case IM_THEME_CHANGED:
         stop_repeat(a);
         /* Leave this unhandled so the SDK invalidates the entire window. */
@@ -440,8 +473,9 @@ static bool dispatch(im_window *window, const im_event *e) {
         return false;
     }
     if (a->page != STANDARD_PAGE) return page_input(a, e);
-    int control = pad_input(PAD_STD, e->kind == IM_TEXT_INPUT,
-                            e->kind == IM_TEXT_INPUT ? e->codepoint : (uint32_t)e->key, e->mods);
+    bool text = e->kind == IM_TEXT_INPUT;
+    uint32_t code = text ? number_input(&a->format, e->codepoint) : (uint32_t)e->key;
+    int control = pad_input(PAD_STD, text, code, e->mods);
     if (control < 0) return false;
     a->focus = NO_CONTROL;
     activate(window, control);
@@ -479,7 +513,7 @@ bool calculator_init(Calculator *a, im_window *window) {
                           .backdrop = IM_BACKDROP_MICA,
                           .event = calculator_event,
                           .tick = calculator_tick};
-    a->locale = (DisplayLocale){GROUP_COMMA, '.'};
+    im_number_format_default(&a->format);
     a->set_minimum = im_window_set_min_size;
     a->set_client = im_window_set_client_size;
     a->schedule = request_repeat;
@@ -500,6 +534,7 @@ bool calculator_init(Calculator *a, im_window *window) {
 
 void calculator_free(Calculator *a) {
     im_font_fallback_destroy(&a->fallback);
+    im_win_font_fallback_store_destroy(&a->regional_fonts);
     sci_free(&a->sci);
     std_free(&a->calc);
     history_clear(&a->history);

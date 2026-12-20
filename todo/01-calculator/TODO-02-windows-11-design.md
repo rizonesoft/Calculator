@@ -445,7 +445,7 @@ Calculator 03c929f adopted SDK 553ec37, a green descendant of 696ea41 with share
 **Phase:** 2
 **Needs:** display-session, text, region
 
-**Parked 2026-12-19:** Impossible SDK D07 T01 §40 owns live Windows regional number settings, including user overrides and changes, requested in 1797705576117847-b4e369. Resume on a green pin with that host API. Preserve the fixed capture locale and the existing plan review and design check. Navigation, history, keep on top and exact clipboard transfers are in §§14, 15, 21 and 13 respectively.
+**Resumed 2026-12-20:** Calculator 517bf49 adopted SDK 5a8610a for Windows regional settings and live changes (1797705576117847-b4e369, SDK D07 T01 §40 stamped at 9fadfa3). Captures retain the fixed locale. Navigation, history, keep on top and exact clipboard transfers are in §§14, 15, 21 and 13 respectively.
 **Surface:** yes
 **Fidelity:** `design/SPEC.md` "Pages" and "Acceptance", `design/frames/`, `design/layout.json`.
 **Job:** calculate without thinking about the program.
@@ -473,7 +473,7 @@ Calculator 03c929f adopted SDK 553ec37, a green descendant of 696ea41 with share
 - [x] Mark the operator that waits for a number in `src/paint.c` with the Keypads 1.5 px cyan ring. Done when: it is marked until the next digit. Cheaper substitute: nothing.
 - [x] In `src/standard.c` show each error in `engine/standard.c` in the engine's words and go on with the next key. Done when: division by zero, undefined and overflow each recover. Cheaper substitute: a message box.
 - [x] In `src/standard.c` per Keypads act on release, not after leaving, and repeat held digits and Backspace. Done when: a Windows test receives three real timer callbacks, first at 450 ms and then each 75, and a timer that cannot be set is tried again. Retain cancellation on leaving, focus, key, page, scale and theme changes, with no catch-up burst or extra release action. Cheaper substitute: acting on press.
-- [ ] Consume SDK host regional settings in `src/standard.c` per `design/SPEC.md` line 113. Done when: decimal marks, native digits and grouping including user overrides update both readouts and decimal input on a Windows settings change, and the fixed captures still pass. Cheaper substitute: fixed comma grouping.
+- [x] Consume SDK host regional settings in `src/standard.c` per `design/SPEC.md` line 113. Done when: decimal marks, native digits and grouping including user overrides update both readouts and decimal input on a Windows settings change, and the fixed captures still pass. Cheaper substitute: fixed comma grouping.
 - [ ] Commit: `calculator: standard`
 
 **Test checkpoint:** `python3 tools/check_native.py "Standard" --below-title` exits 0 on frames and layouts of the built program in both themes, and fails when one element is moved by a pixel.

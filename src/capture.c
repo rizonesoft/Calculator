@@ -150,6 +150,7 @@ static bool capture(int count, char **args) {
     if (fail_icon) a.key_alloc = (im_allocator){0};
 #endif
     a.host.appearance = fixed_style;
+    a.host.number_format = NULL; /* Keep SDK defaults even on a settings notification. */
     a.theme = light ? FORCE_LIGHT : FORCE_DARK;
     w.active = true;
     bool ok = false;

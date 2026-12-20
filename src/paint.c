@@ -173,10 +173,12 @@ static RowItem *key_item(Paint *p, int index, const PadKey *k, int size, int wei
     PadBox b;
     int extra = px(p, a->row.extra);
     if (!pad_box(PAD_STD, index, a->width, a->height - extra, p->dpi, &b)) return NULL;
+    const char *text = k->action == STD_KEY_POINT ? a->format.decimal_sep :
+                       k->action <= STD_KEY_9 ? a->format.digits[k->action] : k->label;
     const char *name = k->action == STD_KEY_C ? "Clear" : k->action == STD_KEY_NEGATE ? "Change sign"
-                       : k->action == STD_KEY_BACKSPACE ? "Backspace" : k->label;
+                       : k->action == STD_KEY_BACKSPACE ? "Backspace" : text;
     RowItem *key = &a->body[a->body_count++];
-    *key = (RowItem){.name = name, .text = k->action == STD_KEY_BACKSPACE ? NULL : k->label,
+    *key = (RowItem){.name = name, .text = k->action == STD_KEY_BACKSPACE ? NULL : text,
                      .control = index, .radius = index < 5 ? 4 : 6, .size = size, .weight = weight,
                      .x = pad_coord(b.x), .y = pad_coord(b.y) + extra * IM_ONE,
                      .width = pad_coord(b.w), .height = pad_coord(b.h), .ink = color};

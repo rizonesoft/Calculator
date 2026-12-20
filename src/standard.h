@@ -4,13 +4,15 @@
 #include "ui/text.h"
 #include "host.h"
 #include <impossible/window.h>
+#include <impossible/fonts.h>
 
 #include "window.h"
 
 enum { NO_CONTROL = -1, RESULT = 29, MODE, PAGE_ACTION, HISTORY };
 typedef struct {
     Standard calc;
-    DisplayLocale locale;
+    im_number_format format;
+    im_win_font_fallback_store regional_fonts;
     Scientific sci;
     Prog prog;
     Page page;
@@ -38,10 +40,13 @@ typedef struct {
     bool light, repeated, failed;
     int places;
     const char *notice;
-    char shown[256], expression[2 * HISTORY_EXPR_MAX];
+    /* At most one UTF-8 group separator (15 bytes) per digit (7 bytes). */
+    char shown[22 * (NUM_TEXT_MAX + STD_ENTRY_DIGITS + 1)], expression[22 * (HISTORY_EXPR_MAX + 2)];
 } Calculator;
 
 im_text_style calculator_style(const Calculator *a, int weight, bool readout);
+void calculator_system_numbers(Calculator *app);
+void calculator_number_fonts(Calculator *app);
 bool calculator_faces(Calculator *app);
 bool calculator_init(Calculator *app, im_window *window);
 void calculator_free(Calculator *app);

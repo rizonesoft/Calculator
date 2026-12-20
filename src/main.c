@@ -11,6 +11,7 @@ int im_main(void) {
     Calculator app;
     im_window window;
     if (!calculator_init(&app, &window)) return 1;
+    calculator_system_numbers(&app);
     bool ok = im_window_run(&window, once);
     calculator_free(&app);
     return ok && !app.failed && !app.key_failed ? 0 : 3;
