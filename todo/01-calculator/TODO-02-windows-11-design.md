@@ -554,6 +554,14 @@ Numbers go in and out in the system's own form. `engine/display.c` reads and wri
 
 **Corrected 2026-12-21:** Since §11, `src/standard.c` copies the grouped readout and parses a limited selection of separators. The grouped copy expectation in `tests/standard_tests.c` conflicts with `design/SPEC.md` under Pages. Write an ungrouped decimal for terminating values and a reduced numerator/denominator for recurring values so that even 1/3 survives unchanged. Use regional digits, decimal mark and minus. On paste prefer a valid regional number to a plain ASCII number when ambiguous. Scientific and Programmer gain their additional input grammars in §§16 and 17.
 
+**Corrected 2026-12-21 after plan review:** Copy the active entry before equals and the exact current operand otherwise. Compare independent bytes and exact arithmetic for both, including pending operations, negative, localized, ambiguous and maximum size values and 1/3 times 3. Paste replaces an entry, continues pending work and recovers from errors. Check CE, next digit and repeated equals. Refusal including zero denominator must preserve the accumulator, entry, pending operation, repeat operand, expression and history. Verify continuation after refusal.
+
+Only Standard offers numeric exchange today. Reject both operations without changing state in other shells. Test that isolation on every page. Add and test Scientific expressions in §16, Programmer base input in §17, Converter active side in §18 and Standard exchange in the small window in §21. Both date views and Settings decline numeric exchange.
+
+Open Copy on secondary mouse or pen, touch hold, menu key or Shift+F10 at the result. Disable it on errors. Check keyboard navigation, Escape, outside dismissal, focus restoration and no release activation. Replace the expression with Copied for 900 ms, restart on repeated success and clear on input or failure. Compare native Standard in both themes and check menu bounds, feedback and focus at 100 and 300 percent and on appearance changes.
+
+Bound synchronous SDK busy retries to the current action with no deferred paste across page, entry, focus or locale changes. Test both directions with a measured one second Windows holder and persistent contention, readback and recovery on an isolated clipboard. Verify preparation failure preserves prior content and report post-clear publication loss separately. Never test against the operator's clipboard. SDK request `1797878640076239-0ef456` owns isolated proof and distinguishing Windows publication failures.
+
 **Build order:**
 
 1. Write `src/clipboard.c`. Done when: every shown value pastes back equal.
