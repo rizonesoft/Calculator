@@ -51,6 +51,7 @@ jobs:
           key: tools-windows-latest-${{ hashFiles('SDK/toolchain.json') }}
       - name: Build
         run: |
+          python -m pip install --disable-pip-version-check "pillow==13.0.0"
           python SDK/tools/bootstrap.py
           python SDK/tools/app_build.py Calculator --no-test
       - name: Operate the title bar
