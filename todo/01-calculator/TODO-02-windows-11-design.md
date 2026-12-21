@@ -416,6 +416,8 @@ The SDK's title bar, with the program's icon and name, and nothing drawn in its 
 **Phase:** 2
 **Needs:** display-session, caption, restore
 
+**Resolved 2026-12-22:** Calculator 7e72d5a pins SDK 9cd7ce7 (Build 50897386042, request 1797891521439127-cd5658), which contains the restore repair 525d157. Both walks return to the exact outer rectangle and now run in the regular suite as `test_native_window_walk`.
+
 **Parked 2026-12-21:** Impossible SDK owns native frame sizing. SDK 99e09c4 grows the restored rectangle by 11 px in height after maximise at minimum size and 155 px in width after minimise at user size on the 144 DPI private desktop. Request 1797845163806663-0f8da3 covers both cases in SDK `src/window.c` WM_GETMINMAXINFO. Resume with a green pin containing the restore repair and verify both placements with `python3 tools/check_caption_restore.py`. Keep the review record and the one design check.
 **Surface:** yes
 **Fidelity:** `design/SPEC.md` "Window" and "Acceptance", `design/frames/`, `design/layout.json`.
@@ -437,7 +439,7 @@ The SDK's title bar, with the program's icon and name, and nothing drawn in its 
 
 - [x] Per `tools/sdk_needs.json`, build with an SDK that has the Windows 11 title bar, by moving `sdk.json` to a green commit in a commit of its own when the pinned one lacks it. Done when: `python3 tools/sdk_ready.py --pinned caption` exits 0 and the build passes. Cheaper substitute: an unpinned copy.
 - [x] Per Window in `design/SPEC.md`, host the title bar with the icon from `identity/` and the title Calculator in `src/window.c`. Done when: icon, title and the first row of the page are where `design/layout.json` has them. Cheaper substitute: a painted strip.
-- [ ] In `src/window.c` per Window, leave minimise, maximise, restore, close, snap choices, system menu and drag to the host. Done when: the walk over each passes by pointer, touch and keyboard. Cheaper substitute: a button of our own.
+- [x] In `src/window.c` per Window, leave minimise, maximise, restore, close, snap choices, system menu and drag to the host. Done when: the walk over each passes by pointer, touch and keyboard. Cheaper substitute: a button of our own.
 - [x] In `src/paint.c` per Window, show the inactive window as the contract does. Done when: an inactive window has the plain surface and the paler title. Cheaper substitute: one look.
 - [x] In `src/capture.c` per Window, add `inactive-window` with the Standard example. Done when: its own output names and inactive appearance pass in both themes and reactivation restores the title and icon. Cheaper substitute: a renamed active frame.
 - [x] In `src/capture.c` per Acceptance, serialize the live surface and title before the first row. Done when: bounds, type, ink, full 160 degree gradient with middle stop or plain fill match and missing, displaced or restyled titles fail. Cheaper substitute: reference metadata.
