@@ -13,9 +13,25 @@ class GuiThreadInfo(ct.Structure):
                 ('move', w.HWND), ('caret', w.HWND), ('rect', w.RECT)]
 
 
+def monitors(user):
+    """The DPI and the top left corner of each monitor."""
+    found = []
+
+    @ct.WINFUNCTYPE(w.BOOL, w.HMONITOR, w.HDC, ct.POINTER(w.RECT), w.LPARAM)
+    def each(monitor, _, bounds, __):
+        x, y = w.UINT(), w.UINT()
+        assert not ct.windll.shcore.GetDpiForMonitor(monitor, 0, ct.byref(x), ct.byref(y))
+        found.append((x.value, bounds[0].left, bounds[0].top))
+        return True
+
+    assert user.EnumDisplayMonitors(None, None, each, 0)
+    return found
+
+
 def check(program, mode):
     user = ct.windll.user32
     user.FindWindowW.restype = w.HWND
+    user.GetDC.restype = w.HDC
     user.SetProcessDpiAwarenessContext(ct.c_void_p(-4))
     with subprocess.Popen([program]) as app:
         try:
@@ -71,10 +87,59 @@ def check(program, mode):
                 assert user.GetWindowRect(window, ct.byref(rect))
                 return rect.left, rect.top, rect.right, rect.bottom
 
+            def lights(x, y, probe):
+                """Whether a press at x, y changes the fill at the probe. The press is cancelled, so nothing acts."""
+                rest = pixel(*probe)
+                user.SendMessageW(window, 0x201, 1, ((y * dpi + 48) // 96) << 16 | ((x * dpi + 48) // 96))
+                paint()
+                pressed = pixel(*probe)
+                user.SendMessageW(window, 0x1f, 0, 0)  # WM_CANCELMODE
+                paint()
+                assert pixel(*probe) == rest, 'the cancelled press stayed lit'
+                return pressed != rest
+
+            def pixel(x, y):
+                dc = w.HDC(user.GetDC(window))
+                try:
+                    color = ct.windll.gdi32.GetPixel(dc, (x * dpi + 48) // 96, (y * dpi + 48) // 96)
+                finally:
+                    user.ReleaseDC(window, dc)
+                assert color != -1, 'the window has no readable pixel'
+                return color
+
             def command(code):
                 user.SendMessageW(window, 0x112, code, 0)
                 paint()
 
+            if mode == '--dpi':
+                # Windows itself changes the DPI when the window reaches a monitor with another scale.
+                screens = {}
+                for scale, x, y in monitors(user):
+                    screens.setdefault(scale, (x + 60, y + 60))
+                if len(screens) < 2:
+                    print(f'ONE DPI ONLY: {sorted(screens)}')
+                    raise SystemExit(3)  # test_window.py skips on this.
+                route = [dpi, *(scale for scale in screens if scale != dpi), dpi]
+                for scale in route:
+                    assert user.SetWindowPos(window, None, *screens[scale], 0, 0, 0x15)  # Keep size, order and focus.
+                    wait_for(lambda: user.GetDpiForWindow(window) == scale, f'no change to {scale} DPI')
+                    dpi = scale
+                    paint()
+                    rect = w.RECT()
+                    assert user.GetClientRect(window, ct.byref(rect))
+                    assert (rect.right, rect.bottom) == tuple((v * dpi + 48) // 96 for v in (320, 481)), (dpi, rect.bottom)
+                    row = [hit(x, 16) for x in (24, 112, 205, 251, 297)]
+                    assert row == [3, 2, 8, 9, 20], (dpi, row)
+                    assert [hit(112, y) for y in (31, 32)] == [2, 1], dpi  # The caption ends at 32.
+                    # Each button of the first row lights up inside its own edges and not beside them.
+                    for probe, points in (((8, 52), ((5, 35, True), (43, 69, True), (2, 52, False), (46, 52, False),
+                                                     (24, 72, False))),
+                                          ((280, 52), ((277, 35, True), (315, 69, True), (274, 52, False)))):
+                        for x, y, inside in points:
+                            assert lights(x, y, probe) == inside, (dpi, x, y, inside)
+                user.SendMessageW(window, 0x112, 0xf060, 0)  # SC_CLOSE
+                assert app.wait() == 0
+                return
             rect = w.RECT()
             assert user.GetClientRect(window, ct.byref(rect))
             assert (rect.right, rect.bottom) == tuple((v * dpi + 48) // 96 for v in (320, 481)), rect.bottom

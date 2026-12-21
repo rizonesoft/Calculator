@@ -171,6 +171,18 @@ class Window(unittest.TestCase):
                                native.windows_path(Path(__file__).resolve().with_name('capture_switch.py')),
                                native.windows_path(BUILD / 'Calculator.exe'), mode], True, 15)
 
+    def test_native_dpi_change(self):
+        # Windows changes the DPI itself as the window reaches a monitor with another scale, there and back.
+        python = sys.executable if os.name == 'nt' else os.getenv('WINDOWS_PYTHON', 'python.exe')
+        try:
+            native.launch([python, '-I',
+                           native.windows_path(Path(__file__).resolve().with_name('capture_switch.py')),
+                           native.windows_path(BUILD / 'Calculator.exe'), '--dpi'], True, 15)
+        except ValueError as error:
+            if str(error) != 'capture exited 3':
+                raise
+            self.skipTest('every monitor here has the same scale')
+
     def test_capture(self):
         with tempfile.TemporaryDirectory(prefix='capture output ', dir=native.capture_temp()) as temp:
             folder = Path(temp) / "output pair"
