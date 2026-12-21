@@ -10,7 +10,7 @@ Approved by the operator on 2026-12-17: "approve all 3 designs, import the desig
 
 The window is the Windows 11 window that Impossible SDK gives every program. Nothing of it is drawn here.
 
-- Title bar 32 px high; icon 16 x 16 at x = 16; title at x = 48 in 12/16 Regular; at least 48 px of free space to drag by. Values are those of the SDK's `TitleBar`.
+- Title bar 32 px high; icon 16 x 16 at x = 16; title at x = 48 in 12/16 Regular; at least 48 px of free space to drag by. Values are those of the SDK's `TitleBar`. Both Date views centre the group including the drag space and native buttons. At 360 px wide the icon starts at x = 52.61, the title at x = 84.61, the navigation button at x = 33 and the page heading at x = 81.
 - Minimise, maximise, restore and close are Windows' own, 46 x 32 each, with snap choices on the maximise button. The red of close, the rounded corners of 8 px, the border and the shadow are Windows' too.
 - In an inactive window the title is `TextFillColorTertiary`, the icon half as strong and the surface `SolidBackgroundFillColorBase`.
 - The surface runs at 160 degrees, dark `#1f2936`, `#1b232f` at 55 percent, `#1a2434`; light `#eef4fa`, `#eaf0f7` at 55 percent, `#e6eef8`. With Windows' transparency on, the SDK's Mica lies under it and it covers 80 percent; with transparency off it covers all. Frames are taken with transparency off.

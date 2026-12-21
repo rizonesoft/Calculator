@@ -2,6 +2,7 @@
 #include "colours.h"
 #include "engine.h"
 #include "ui/text.h"
+#include "controls/title_bar.h"
 #include "host.h"
 #include <impossible/window.h>
 #include <impossible/fonts.h>
@@ -17,6 +18,11 @@ typedef struct {
     Prog prog;
     Page page;
     FirstRow row;
+    im_title_bar caption;
+    im_rect logo;
+    Colors frame_colors;
+    bool caption_ready, caption_retry;
+    bool (*set_caption)(im_window *, int, im_caption_test);
     RowItem body[RESULT + 3]; /* expression, result, keys and Backspace symbol */
     int body_count;
     im_fixed scroll, overflow, expression_overflow;
@@ -61,3 +67,5 @@ void calculator_cancel(Calculator *app);
 void calculator_present_value(Calculator *app);
 bool page_input(Calculator *app, const im_event *event);
 PadRect row_bounds(const RowItem *item, int dpi);
+bool calculator_caption(im_window *window, im_surface *surface);
+im_caption_hit calculator_caption_hit(const im_window *window, int x, int y, unsigned dpi);

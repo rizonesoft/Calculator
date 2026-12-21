@@ -1,5 +1,6 @@
 #include "../engine/text.h"
 #include "standard.h"
+#include "identity.h"
 #include "ui/text.h"
 
 const PageSpec pages[PAGE_COUNT] = {
@@ -236,4 +237,84 @@ PadRect row_bounds(const RowItem *item, int dpi) {
     int x = physical(item->x, dpi), y = physical(item->y, dpi);
     return (PadRect){x, y, physical(item->x + item->width, dpi) - x,
                      physical(item->y + item->height, dpi) - y};
+}
+
+static im_fixed dips(int px, unsigned dpi) {
+    return (im_fixed)((int64_t)px * 96 * IM_ONE / dpi);
+}
+
+im_caption_hit calculator_caption_hit(const im_window *window, int x, int y, unsigned dpi) {
+    Calculator *a = window->user;
+    if (!dpi || x < 0 || y < 0) return IM_CAPTION_CLIENT;
+    im_fixed dx = dips(x, dpi), dy = dips(y, dpi);
+    im_rect r = a->logo;
+    if (dx >= r.left && dx < r.right && dy >= r.top && dy < r.bottom) return IM_CAPTION_ICON;
+    im_title_part part = im_title_bar_hit(&a->caption, dx, dy, IM_DEVICE_MOUSE);
+    if (part == IM_TITLE_NATIVE && dx < a->caption.options.left_inset) return IM_CAPTION_DRAG;
+    return part == IM_TITLE_DRAG ? IM_CAPTION_DRAG : IM_CAPTION_CLIENT;
+}
+
+/* The application identity is RGBA artwork, separate from the SDK symbol catalogue.
+ * Reserve it in the leading inset so the SDK can lay out a compact caption. */
+static void logo(im_surface *s, im_rect r, bool inactive) {
+    static const uint32_t *const icons[] = {identity_16, identity_20, identity_24, identity_28, identity_32,
+                                            identity_36, identity_40, identity_44, identity_48};
+    int size = (16 * s->scale + IM_ONE / 2) / IM_ONE;
+    int slot = size < 16 ? 0 : size > 48 ? 8 : (size - 16 + 2) / 4;
+    int side = 16 + 4 * slot;
+    int left = (int)(((int64_t)r.left * s->scale / IM_ONE + IM_ONE / 2) / IM_ONE);
+    int top = (int)(((int64_t)r.top * s->scale / IM_ONE + IM_ONE / 2) / IM_ONE);
+    for (int y = 0; y < size; y++) {
+        for (int x = 0; x < size; x++) {
+            uint32_t pixel = icons[slot][y * side / size * side + x * side / size];
+            if (inactive) pixel = (pixel & (UINT32_MAX >> 8)) | (((pixel >> 24) + 1) / 2 << 24);
+            if (!(pixel >> 24)) continue;
+            im_fixed l = (left + x) * IM_ONE, t = (top + y) * IM_ONE;
+            im_fill_argb(s, (im_rect){l, t, l + IM_ONE, t + IM_ONE}, (im_radii){0}, pixel);
+        }
+    }
+}
+
+bool calculator_caption(im_window *w, im_surface *s) {
+    Calculator *a = w->user;
+    im_fixed left = 0, right = 138 * IM_ONE;
+    if (w->state) {
+        if (!a->caption_ready) {
+            if (!a->set_caption(w, 32, calculator_caption_hit)) return false;
+            if (im_window_get_state(w) == IM_WINDOW_NORMAL && !a->set_client(w, w->width, w->height))
+                return false;
+            if (!im_window_set_icon_rgba(w, identity_64, 64, 64)) return false;
+            a->caption_ready = true;
+        }
+        im_caption_metrics metrics;
+        if (!im_window_caption_metrics(w, &metrics) || !metrics.dpi) return false;
+        left = dips(metrics.left_inset, metrics.dpi);
+        right = dips(metrics.right_inset, metrics.dpi);
+    }
+    im_fixed width = dips(s->width, a->dpi);
+    im_fixed x = left + 16 * IM_ONE;
+    a->logo = (im_rect){x, 8 * IM_ONE, x + 16 * IM_ONE, 24 * IM_ONE};
+    im_fixed padding = im_value(&s->palette, IM_VALUE_TitleBarLeftHeaderPaddingWidth)[0];
+    im_title_bar_options o = {.width = width, .left_inset = a->logo.right + 16 * IM_ONE - padding,
+                              .right_inset = right, .title = a->page == SMALL_PAGE ? NULL : "Calculator",
+                              .name = "Calculator", .inactive = !w->active, .text_scale = a->row.text_scale,
+                              .palette = s->palette, .caption = calculator_style(a, 400, false),
+                              .alloc = im_host_allocator(&a->host)};
+    o.caption.font_size = im_type_ramp(IM_TYPE_CAPTION)->font_size;
+    o.caption.line_height = 16 * IM_ONE;
+    /* The Date views centre their compact caption group, including the drag region. */
+    if (a->page == DATE_PAGE || a->page == ADD_DATE_PAGE) {
+        im_title_layout measured;
+        if (!im_title_bar_measure(&o, &measured)) return false;
+        im_fixed drag = im_value(&s->palette, IM_VALUE_TitleBarMinDragRegionWidth)[0];
+        im_fixed spare = width - right - drag - measured.parts[IM_TITLE_TEXT].right;
+        if (spare > 0) {
+            o.left_inset += spare / 2;
+            a->logo.left += spare / 2;
+            a->logo.right += spare / 2;
+        }
+    }
+    if (!im_title_bar_update(&a->caption, &o, im_host_now_ms(&a->host))) return false;
+    logo(s, a->logo, !w->active);
+    return im_title_bar_draw(&a->caption, s);
 }

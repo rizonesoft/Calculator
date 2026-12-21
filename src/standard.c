@@ -514,6 +514,8 @@ bool calculator_init(Calculator *a, im_window *window) {
                           .event = calculator_event,
                           .tick = calculator_tick};
     im_number_format_default(&a->format);
+    im_title_bar_init(&a->caption);
+    a->set_caption = im_window_set_caption;
     a->set_minimum = im_window_set_min_size;
     a->set_client = im_window_set_client_size;
     a->schedule = request_repeat;
@@ -533,6 +535,7 @@ bool calculator_init(Calculator *a, im_window *window) {
 }
 
 void calculator_free(Calculator *a) {
+    im_title_bar_destroy(&a->caption);
     im_font_fallback_destroy(&a->fallback);
     im_win_font_fallback_store_destroy(&a->regional_fonts);
     sci_free(&a->sci);

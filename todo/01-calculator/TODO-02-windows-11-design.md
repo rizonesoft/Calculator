@@ -410,7 +410,9 @@ The window that `src/standard.c` opens draws its own header. It gets the frame a
 The SDK's title bar, with the program's icon and name, and nothing drawn in its place.
 
 **Phase:** 2
-**Needs:** display-session, caption
+**Needs:** display-session, caption, restore
+
+**Parked 2026-12-21:** Impossible SDK owns native frame sizing. SDK 99e09c4 grows the restored rectangle by 11 px in height after maximise at minimum size and 155 px in width after minimise at user size on the 144 DPI private desktop. Request 1797845163806663-0f8da3 covers both cases in SDK `src/window.c` WM_GETMINMAXINFO. Request 1797844639959060-78dd2c asks for a green build containing the §27 stamp. Resume with a green pin containing both fixes. Keep the review record and the one design check.
 **Surface:** yes
 **Fidelity:** `design/SPEC.md` "Window" and "Acceptance", `design/frames/`, `design/layout.json`.
 **Job:** know the window, move it and close it.
@@ -430,13 +432,15 @@ The SDK's title bar, with the program's icon and name, and nothing drawn in its 
 2. Host the title bar. Done when: the window behaves as any other.
 
 - [ ] Per `tools/sdk_needs.json`, build with an SDK that has the Windows 11 title bar, by moving `sdk.json` to a green commit in a commit of its own when the pinned one lacks it. Done when: `python3 tools/sdk_ready.py --pinned caption` exits 0 and the build passes. Cheaper substitute: an unpinned copy.
-- [ ] Per Window in `design/SPEC.md`, host the title bar with the icon from `identity/` and the title Calculator in `src/window.c`. Done when: icon, title and the first row of the page are where `design/layout.json` has them. Cheaper substitute: a painted strip.
+- [x] Per Window in `design/SPEC.md`, host the title bar with the icon from `identity/` and the title Calculator in `src/window.c`. Done when: icon, title and the first row of the page are where `design/layout.json` has them. Cheaper substitute: a painted strip.
 - [ ] In `src/window.c` per Window, leave minimise, maximise, restore, close, snap choices, system menu and drag to the host. Done when: the walk over each passes by pointer, touch and keyboard. Cheaper substitute: a button of our own.
-- [ ] In `src/paint.c` per Window, show the inactive window as the contract does. Done when: an inactive window has the plain surface and the paler title. Cheaper substitute: one look.
-- [ ] In `src/capture.c` per Window, add `inactive-window` with the Standard example. Done when: its own output names and inactive appearance pass in both themes and reactivation restores the title and icon. Cheaper substitute: a renamed active frame.
-- [ ] In `src/capture.c` per Acceptance, serialize the live surface and title before the first row. Done when: bounds, type, ink, full 160 degree gradient with middle stop or plain fill match and missing, displaced or restyled titles fail. Cheaper substitute: reference metadata.
-- [ ] In `tests/test_window.py` per Acceptance, compare the states that are built with the title bar in them. Done when: `python3 tools/check_native.py Standard inactive-window` passes without `--below-title`. Cheaper substitute: the rest of the window.
+- [x] In `src/paint.c` per Window, show the inactive window as the contract does. Done when: an inactive window has the plain surface and the paler title. Cheaper substitute: one look.
+- [x] In `src/capture.c` per Window, add `inactive-window` with the Standard example. Done when: its own output names and inactive appearance pass in both themes and reactivation restores the title and icon. Cheaper substitute: a renamed active frame.
+- [x] In `src/capture.c` per Acceptance, serialize the live surface and title before the first row. Done when: bounds, type, ink, full 160 degree gradient with middle stop or plain fill match and missing, displaced or restyled titles fail. Cheaper substitute: reference metadata.
+- [x] In `tests/test_window.py` per Acceptance, compare the states that are built with the title bar in them. Done when: `python3 tools/check_native.py Standard inactive-window` passes without `--below-title`. Cheaper substitute: the rest of the window.
 - [ ] Commit: `window: the Windows 11 title bar`
+
+**Restore checkpoint:** `python3 tools/check_caption_restore.py` must exit 0 for both placements before completion. This separate live Windows check runs the extended walk from `tests/capture_switch.py` and requires the exact original outer rectangle after each restore.
 
 **Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.
 

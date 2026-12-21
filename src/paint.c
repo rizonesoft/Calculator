@@ -2,7 +2,6 @@
 #include "button.h"
 #include "gradient.h"
 #include "icon.h"
-#include "identity.h"
 #include "standard.h"
 #include "ui/text.h"
 
@@ -344,7 +343,13 @@ void calculator_paint(im_window *window, im_canvas *canvas) {
     im_layer_ctx layer;
     calculator_surface(&p.surface, &layer, p.alloc, &c, window->backdrop_active,
                        appearance.transparency_enabled, window->active);
-    if (!window->painted) im_window_set_icon_rgba(window, identity_64, 64, 64);
+    a->frame_colors = c;
+    if (!calculator_caption(window, &p.surface)) {
+        if (!a->caption_retry && window->state) {
+            a->caption_retry = true;
+            if (!im_window_invalidate(window, 0, 0, a->width, a->height)) a->failed = true;
+        } else a->failed = true;
+    } else a->caption_retry = false;
     bool retry = !a->key_failed;
     a->key_failed = false;
     first_row(&p);

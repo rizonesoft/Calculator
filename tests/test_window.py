@@ -66,7 +66,7 @@ class Window(unittest.TestCase):
 
     def test_first_rows(self):
         with tempfile.TemporaryDirectory(prefix='calculator rows ', dir=native.capture_temp()) as temp:
-            for page in PAGES:
+            for page in (*PAGES, 'inactive-window'):
                 with self.subTest(page=page):
                     ref = REFERENCE[page]
                     items = [] if page == 'keep-on-top' else [
@@ -79,6 +79,20 @@ class Window(unittest.TestCase):
                         folder = Path(temp) / key
                         invoke(folder, page, theme)
                         pair.append(native.capture_files(folder, key, page, ref['size'], Path(temp)))
+                        with Image.open(DESIGN.FRAMES / f'{key}.png') as expected_frame, \
+                                Image.open(folder / f'{key}.png') as actual_frame:
+                            expected_pixels = np.array(expected_frame.convert('RGB'))
+                            actual_pixels = np.array(actual_frame.convert('RGB'))
+                            x = 53 if page in ('date-calculation', 'add-to-a-date') else 16
+                            icon_error = np.abs(expected_pixels[8:24, x:x+16].astype(int)
+                                                - actual_pixels[8:24, x:x+16])
+                            self.assertLess(icon_error.mean(), 6, key)
+                            if page != 'keep-on-top':
+                                # Acceptance measures ink on the label and frame error over the whole bar.
+                                bar = dict(size=[ref['size'][0], 32], items=[ref['items'][1]])
+                                self.assertIsNone(DESIGN.compare_frame(expected_pixels[:32], actual_pixels[:32], bar), key)
+                            if page in ('standard', 'inactive-window'):
+                                self.assertIsNone(DESIGN.compare_frame(expected_pixels, actual_pixels, ref), key)
                         if items:
                             def row(path):
                                 with Image.open(path) as frame:
@@ -102,13 +116,19 @@ class Window(unittest.TestCase):
                                 fault = DESIGN.compare_frame(crop, actual_crop, part, (0, 0))
                                 self.assertIsNone(fault, f'{key} {name}: {fault}')
                     actual = native.join(*pair)
-                    if page == 'standard':
-                        blank = np.zeros((ref['size'][1], ref['size'][0], 3), dtype=np.uint8)
-                        expected = DESIGN.part(blank, ref, True, None)[1]
-                        observed = DESIGN.part(blank, actual, True, None)[1]
-                        self.assertEqual([i['name'] for i in actual['items']], [i['name'] for i in expected['items']])
-                        self.assertIsNone(DESIGN.compare_layout(expected, observed))
-                        actual['items'] = actual['items'][:len(items)]
+                    full = page in ('standard', 'inactive-window')
+                    if full:
+                        self.assertEqual([i['name'] for i in actual['items']], [i['name'] for i in ref['items']])
+                        self.assertIsNone(DESIGN.compare_layout(ref, actual))
+                        title = actual['items'][1]
+                        for change in ([], [dict(title, box=[49, 8, 53, 16])], [dict(title, type=[13, 400])]):
+                            broken = dict(actual, items=actual['items'][:1] + change + actual['items'][2:])
+                            self.assertIsNotNone(DESIGN.compare_layout(ref, broken))
+                    count = 1 if page == 'keep-on-top' else 2
+                    header = ref['items'][:count]
+                    self.assertIsNone(DESIGN.compare_layout(dict(ref, items=header),
+                                                            dict(actual, items=actual['items'][:count])))
+                    actual['items'] = actual['items'][count:count + len(items)] if full else actual['items'][count:]
                     for item in actual['items']:
                         item['box'][1] -= 32
                     actual['size'][1] = 40

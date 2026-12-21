@@ -5,8 +5,8 @@ import sys
 from PIL import Image
 
 with Image.open(sys.argv[1]) as image, Path(sys.argv[2]).open("w", encoding="ascii") as output:
-    for size in (18, 23, 27, 36, 54, 64):
-        pixels = image.convert("RGBA").resize((size, size), Image.Resampling.LANCZOS)
+    for size in (16, 20, 24, 28, 32, 36, 40, 44, 48, 64):
+        pixels = image.convert("RGBA").resize((size, size), Image.Resampling.BOX)
         print(f"static const uint32_t identity_{size}[] = {{", file=output)
         for y in range(size):
             for x in range(size):

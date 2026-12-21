@@ -35,19 +35,35 @@ static void ink(im_text *out, uint32_t color) {
     im_add(out, ")");
 }
 
+static const char *state_name(const Calculator *a) {
+    return a->caption.options.inactive ? "inactive-window" : pages[a->page].state;
+}
+
 /* The labels in the row are fixed app strings, never user input. */
 static void layout(im_text *out, const Calculator *a) {
     im_add(out, "{\"");
-    im_add(out, pages[a->page].state);
+    im_add(out, state_name(a));
     im_add(out, "\":{\"size\":[");
     number(out, a->width);
     im_add(out, ",");
     number(out, a->height);
     im_add(out, "],\"items\":[");
+    const im_title_bar_options *o = &a->caption.options;
+    im_rect r = a->caption.layout.parts[IM_TITLE_TEXT];
+    RowItem win = {.name = "win", .width = a->width * IM_ONE, .height = a->height * IM_ONE,
+                   .ink = a->frame_colors.ink};
+    RowItem title = {.name = o->title, .text = o->title, .x = r.left, .y = r.top,
+                     .width = r.right - r.left, .height = r.bottom - r.top,
+                     .size = o->caption.font_size / IM_ONE, .weight = im_type_ramp(IM_TYPE_CAPTION)->font_weight,
+                     .ink = im_brush_over(&o->palette, o->inactive ? IM_BRUSH_TitleBarDeactivatedForegroundBrush
+                                                                 : IM_BRUSH_TitleBarForegroundBrush, 0, 0, IM_ONE)};
+    if (o->inactive) win.fill = im_brush_over(&o->palette, IM_BRUSH_SolidBackgroundFillColorBase, 0, 0, IM_ONE);
     int count = a->row.count + (a->page == STANDARD_PAGE ? a->body_count : 0);
-    for (int i = 0; i < count; i++) {
-        const RowItem *item = i < a->row.count ? &a->row.items[i] : &a->body[i - a->row.count];
-        if (i) im_add(out, ",");
+    int start = o->title ? -2 : -1;
+    for (int i = start; i < count; i++) {
+        const RowItem *item = i == start ? &win : i < 0 ? &title :
+                              i < a->row.count ? &a->row.items[i] : &a->body[i - a->row.count];
+        if (i != start) im_add(out, ",");
         im_add(out, "{\"name\":\"");
         im_add(out, item->name);
         im_add(out, "\",\"box\":[");
@@ -72,7 +88,18 @@ static void layout(im_text *out, const Calculator *a) {
         im_add(out, ",\"ink\":\"");
         ink(out, item->ink);
         im_add(out, "\",\"fill\":\"");
-        if (item->gradient_end) {
+        if (item == &win && !win.fill) {
+            const im_gradient_stop *stops = a->frame_colors.background;
+            im_add(out, "linear-gradient(160deg, ");
+            ink(out, stops[0].argb);
+            im_add(out, ", ");
+            ink(out, stops[1].argb);
+            im_add(out, " ");
+            number(out, (stops[1].offset * 100 + IM_ONE / 2) / IM_ONE);
+            im_add(out, "%, ");
+            ink(out, stops[2].argb);
+            im_add(out, ")");
+        } else if (item->gradient_end) {
             im_add(out, "linear-gradient(");
             ink(out, item->fill);
             im_add(out, ", ");
@@ -94,7 +121,7 @@ static im_host_result fixed_style(void *ctx, im_appearance *style) {
 
 static bool save(Calculator *a, im_canvas *canvas, const char *dir) {
     im_text png = {0}, data = {0};
-    im_add(&png, pages[a->page].state);
+    im_add(&png, state_name(a));
     im_add(&png, a->light ? "-light.png" : "-dark.png");
     layout(&data, a);
     im_image image = {.width = a->width,
@@ -139,7 +166,8 @@ static bool capture(int count, char **args) {
         !im_equal(args[5], "--out") || !*args[6] || im_is_link(args[6]))
         return false;
     Page page = STANDARD_PAGE;
-    while (page < PAGE_COUNT && !im_equal(args[2], pages[page].state))
+    bool inactive = im_equal(args[2], "inactive-window");
+    while (!inactive && page < PAGE_COUNT && !im_equal(args[2], pages[page].state))
         page++;
     bool light = im_equal(args[4], "light");
     if (page == PAGE_COUNT || (!light && !im_equal(args[4], "dark"))) return false;
@@ -152,7 +180,7 @@ static bool capture(int count, char **args) {
     a.host.appearance = fixed_style;
     a.host.number_format = NULL; /* Keep SDK defaults even on a settings notification. */
     a.theme = light ? FORCE_LIGHT : FORCE_DARK;
-    w.active = true;
+    w.active = !inactive;
     bool ok = false;
     if (calculator_switch(&w, page) && (page != STANDARD_PAGE || example(&w))) {
         im_canvas canvas = {.width = a.width,

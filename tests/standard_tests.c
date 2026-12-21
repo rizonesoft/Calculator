@@ -86,6 +86,23 @@ static void test_paint(im_window *w) {
         }
         w->paint(w, &canvas);
         TEST(!a->failed && a->dpi == dpi);
+        TEST(a->caption.layout.height == 32 * IM_ONE && a->caption.options.right_inset == 138 * IM_ONE);
+        TEST(a->caption.layout.parts[IM_TITLE_TEXT].left == 48 * IM_ONE);
+        TEST(calculator_caption_hit(w, 24 * dpi / 96, 16 * dpi / 96, dpi) == IM_CAPTION_ICON);
+        TEST(calculator_caption_hit(w, 32 * dpi / 96, 16 * dpi / 96, dpi) == IM_CAPTION_DRAG);
+        TEST(calculator_caption_hit(w, 110 * dpi / 96, 32 * dpi / 96, dpi) == IM_CAPTION_CLIENT);
+        TEST(calculator_caption_hit(w, 205 * dpi / 96, 16 * dpi / 96, dpi) == IM_CAPTION_CLIENT);
+        for (int pen = 0; pen <= 1; pen++) {
+            im_event down = {.kind = pen ? IM_POINTER_DOWN : IM_TOUCH_DOWN, .pointer_id = 21,
+                             .pointer_kind = pen ? IM_POINTER_KIND_PEN : IM_POINTER_KIND_TOUCH,
+                             .x = 110 * dpi / 96, .y = 16 * dpi / 96};
+            char before[NUM_TEXT_MAX];
+            txt_set(before, sizeof before, a->calc.display);
+            w->event(w, &down);
+            down.kind = pen ? IM_POINTER_CANCEL : IM_TOUCH_CANCEL;
+            w->event(w, &down);
+            TEST(a->down == NO_CONTROL && txt_eq(before, a->calc.display));
+        }
         uint32_t base = canvas.pixels[width / 2];
         if (i == 5) TEST((base & 0xffffff) == 0x111111);
         int side = 20 * dpi / 96;
@@ -401,6 +418,8 @@ static void test_appearance(im_window *w) {
             TEST(w->event(w, &(im_event){.kind = IM_WINDOW_ACTIVE_CHANGED, .active = false}));
             TEST(a->down == NO_CONTROL);
             w->paint(w, &canvas);
+            TEST(a->caption.options.inactive);
+            uint32_t faded = canvas.pixels[12 * 320 + 23];
             uint32_t mask = mica ? UINT32_MAX : 0xffffff;
             for (int j = 0; j < 20; j++)
                 TEST((canvas.pixels[320 * 24 * j] & mask) == ((light ? 0xfff3f3f3 : 0xff202020) & mask));
@@ -411,6 +430,7 @@ static void test_appearance(im_window *w) {
             TEST(w->event(w, &(im_event){.kind = IM_WINDOW_ACTIVE_CHANGED, .active = true}));
             point(w, 8, IM_POINTER_UP);
             w->paint(w, &canvas);
+            TEST(!a->caption.options.inactive && canvas.pixels[12 * 320 + 23] != faded);
             check_background(&canvas, light, mica, mica);
             retained(w, &count);
         }
@@ -721,9 +741,21 @@ static void erase_tick(im_window *w) {
     TEST(im_window_close(w));
 }
 
-static int recovery;
+static int recovery, attempts;
+static bool refuse_caption_once(im_window *w, int height, im_caption_test hit) {
+    if (!attempts++) return false;
+    return im_window_set_caption(w, height, hit);
+}
+
 static void recovery_paint(im_window *w, im_canvas *canvas) {
     Calculator *a = w->user;
+    /* Installation requests a full frame. Test key damage on the settled client. */
+    if (!a->caption_ready) {
+        calculator_paint(w, canvas);
+        TEST(!a->failed);
+        if (!a->caption_ready) TEST(a->caption_retry && w->pending_count > 0);
+        return;
+    }
     im_allocator saved = a->key_alloc;
     if (!recovery) a->key_alloc = (im_allocator){0};
     calculator_paint(w, canvas);
@@ -740,6 +772,7 @@ static void live_erase(void) {
         TEST(false);
         return;
     }
+    a.set_caption = refuse_caption_once;
     w.paint = recovery_paint;
     w.tick = erase_tick;
     TEST(im_window_open(&w, false));
@@ -753,6 +786,7 @@ static void live_erase(void) {
         point(&w, 8, IM_POINTER_DOWN);
         TEST(a.down == 8 && w.frame_timer_active);
         if (w.frame_timer_active) TEST(im_window_run_loop());
+        TEST(attempts == 2 && a.caption_ready && !a.caption_retry && !a.failed);
         TEST(recovery >= 2 && !a.key_failed);
         if (w.state) im_window_close(&w);
         TEST(txt_eq(a.shown, "777"));
