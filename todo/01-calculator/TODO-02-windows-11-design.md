@@ -405,6 +405,10 @@ The window that `src/standard.c` opens draws its own header. It gets the frame a
 
 > **Started:** 2026-12-21T09:17Z
 
+**Requested-by:** impossible/apps 1797846268498862-19014c
+
+**SDK stamp requested 2026-12-21:** Adopt the D05 T01 §27 stamp 2e4c619ab171565f9299515275d6f1778904d456 for the caption gate. This records-only commit passed Site 50760977354 and pre-commit 50760977260. The implementation 99e09c4 passed Build 50745508268. Use a green build.yml descendant containing the stamp because the stamp itself has no build.yml run.
+
 **Corrected 2026-12-21:** Calculator 7461c60 adopted SDK 99e09c4 (request 1797842831588055-5562b4). The API is present there. The pinned caption probe additionally requires the §27 stamp from 2e4c619 on a green SDK commit.
 
 The SDK's title bar, with the program's icon and name, and nothing drawn in its place.
