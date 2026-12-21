@@ -27,6 +27,17 @@ class SdkReady(unittest.TestCase):
                     sdk_ready.newest()
                 self.assertEqual(mark.is_file(), marked)
 
+    def test_restore_needs_every_landed_commit(self):
+        commits = ['a' * 40, 'b' * 40]
+        receipt = dict(landed=commits, state='done', taker='impossible/apps')
+        with mock.patch.object(sdk_ready, 'git', side_effect=['', None]) as git:
+            self.assertFalse(sdk_ready.restore_ready(receipt, 'c' * 40))
+            self.assertEqual(git.call_count, 2)
+        with mock.patch.object(sdk_ready, 'git', return_value=''):
+            self.assertTrue(sdk_ready.restore_ready(receipt, 'c' * 40))
+            for bad in ([], ['--help'], [commits[0], 'bad']):
+                self.assertFalse(sdk_ready.restore_ready(dict(receipt, landed=bad), 'c' * 40))
+
     def test_every_need_has_its_probe(self):
         plan = json.loads((ROOT / "todo/plan.json").read_text(encoding="utf-8"))
         for name in json.loads((ROOT / "tools/sdk_needs.json").read_text(encoding="utf-8")):

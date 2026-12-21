@@ -124,6 +124,13 @@ class Native(unittest.TestCase):
         self.program.unlink()
         self.assertIn("missing", self.check())
 
+    def test_restore_reports_both_launcher_failures(self):
+        import check_caption_restore as restore
+        with mock.patch.object(restore, 'windows_path', side_effect=[subprocess.CalledProcessError(1, 'wslpath'),
+                                                                  FileNotFoundError('launcher')]):
+            errors = restore.walk()
+        self.assertEqual([e.split(':')[0] for e in errors], ['--minimum', '--resized'])
+
     def test_launch_failure(self):
         # A real file passes preflight, then the OS refuses to execute it.
         producer = self.program

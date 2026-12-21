@@ -344,7 +344,7 @@ void calculator_paint(im_window *window, im_canvas *canvas) {
     calculator_surface(&p.surface, &layer, p.alloc, &c, window->backdrop_active,
                        appearance.transparency_enabled, window->active);
     a->frame_colors = c;
-    if (!calculator_caption(window, &p.surface)) {
+    if (!calculator_caption(window, &p.surface, appearance.accent_title_bars)) {
         if (!a->caption_retry && window->state) {
             a->caption_retry = true;
             if (!im_window_invalidate(window, 0, 0, a->width, a->height)) a->failed = true;

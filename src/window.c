@@ -44,6 +44,13 @@ static void button(FirstRow *row, int id, const char *name, im_fixed x, im_icon_
                                          .icon = icon};
 }
 
+static int caption_height(const im_palette *palette, Page page, unsigned scale) {
+    im_fixed height = im_value(palette, IM_VALUE_TitleBarCompactHeight)[0];
+    im_fixed line = im_scale_text_size(16 * IM_ONE, scale);
+    if (page != SMALL_PAGE && line > height) height = line;
+    return (height + IM_ONE - 1) / IM_ONE;
+}
+
 bool calculator_row(Calculator *a, Page page, int width, uint32_t scale, FirstRow *row) {
     if ((unsigned)page >= PAGE_COUNT) return false;
     *row = (FirstRow){
@@ -104,6 +111,9 @@ bool calculator_row(Calculator *a, Page page, int width, uint32_t scale, FirstRo
         if (item->icon) item->y += row->extra * IM_ONE / 2;
         if (item->control != NO_CONTROL) item->height += row->extra * IM_ONE;
     }
+    int offset = caption_height(&a->caption.options.palette, page, scale) - 32;
+    for (int i = 0; i < row->count; i++) row->items[i].y += offset * IM_ONE;
+    row->extra += offset;
     return true;
 }
 
@@ -248,7 +258,9 @@ im_caption_hit calculator_caption_hit(const im_window *window, int x, int y, uns
     if (!dpi || x < 0 || y < 0) return IM_CAPTION_CLIENT;
     im_fixed dx = dips(x, dpi), dy = dips(y, dpi);
     im_rect r = a->logo;
-    if (dx >= r.left && dx < r.right && dy >= r.top && dy < r.bottom) return IM_CAPTION_ICON;
+    int left = physical(r.left, dpi), top = physical(r.top, dpi);
+    if (x >= left && x < left + physical(r.right - r.left, dpi) &&
+        y >= top && y < top + physical(r.bottom - r.top, dpi)) return IM_CAPTION_ICON;
     im_title_part part = im_title_bar_hit(&a->caption, dx, dy, IM_DEVICE_MOUSE);
     if (part == IM_TITLE_NATIVE && dx < a->caption.options.left_inset) return IM_CAPTION_DRAG;
     return part == IM_TITLE_DRAG ? IM_CAPTION_DRAG : IM_CAPTION_CLIENT;
@@ -256,18 +268,18 @@ im_caption_hit calculator_caption_hit(const im_window *window, int x, int y, uns
 
 /* The application identity is RGBA artwork, separate from the SDK symbol catalogue.
  * Reserve it in the leading inset so the SDK can lay out a compact caption. */
-static void logo(im_surface *s, im_rect r, bool inactive) {
+static void logo(im_surface *s, im_rect r, int dpi, bool inactive) {
     static const uint32_t *const icons[] = {identity_16, identity_20, identity_24, identity_28, identity_32,
                                             identity_36, identity_40, identity_44, identity_48};
-    int size = (16 * s->scale + IM_ONE / 2) / IM_ONE;
+    int size = physical(r.right - r.left, dpi);
+    im_fixed opacity = im_value(&s->palette, IM_VALUE_TitleBarDeactivatedOpacity)[0];
     int slot = size < 16 ? 0 : size > 48 ? 8 : (size - 16 + 2) / 4;
     int side = 16 + 4 * slot;
-    int left = (int)(((int64_t)r.left * s->scale / IM_ONE + IM_ONE / 2) / IM_ONE);
-    int top = (int)(((int64_t)r.top * s->scale / IM_ONE + IM_ONE / 2) / IM_ONE);
+    int left = physical(r.left, dpi), top = physical(r.top, dpi);
     for (int y = 0; y < size; y++) {
         for (int x = 0; x < size; x++) {
             uint32_t pixel = icons[slot][y * side / size * side + x * side / size];
-            if (inactive) pixel = (pixel & (UINT32_MAX >> 8)) | (((pixel >> 24) + 1) / 2 << 24);
+            if (inactive) pixel = (pixel & (UINT32_MAX >> 8)) | ((((pixel >> 24) * opacity + IM_ONE / 2) / IM_ONE) << 24);
             if (!(pixel >> 24)) continue;
             im_fixed l = (left + x) * IM_ONE, t = (top + y) * IM_ONE;
             im_fill_argb(s, (im_rect){l, t, l + IM_ONE, t + IM_ONE}, (im_radii){0}, pixel);
@@ -275,12 +287,16 @@ static void logo(im_surface *s, im_rect r, bool inactive) {
     }
 }
 
-bool calculator_caption(im_window *w, im_surface *s) {
+bool calculator_caption(im_window *w, im_surface *s, bool accent) {
     Calculator *a = w->user;
+    int height = caption_height(&s->palette, a->page, a->row.text_scale);
     im_fixed left = 0, right = 138 * IM_ONE;
     if (w->state) {
+        if (a->caption_height != height) {
+            if (!a->set_caption(w, height, calculator_caption_hit)) return false;
+            a->caption_height = height;
+        }
         if (!a->caption_ready) {
-            if (!a->set_caption(w, 32, calculator_caption_hit)) return false;
             if (im_window_get_state(w) == IM_WINDOW_NORMAL && !a->set_client(w, w->width, w->height))
                 return false;
             if (!im_window_set_icon_rgba(w, identity_64, 64, 64)) return false;
@@ -292,13 +308,15 @@ bool calculator_caption(im_window *w, im_surface *s) {
         right = dips(metrics.right_inset, metrics.dpi);
     }
     im_fixed width = dips(s->width, a->dpi);
-    im_fixed x = left + 16 * IM_ONE;
-    a->logo = (im_rect){x, 8 * IM_ONE, x + 16 * IM_ONE, 24 * IM_ONE};
+    im_fixed margin = im_value(&s->palette, IM_VALUE_TitleBarIconMargin)[2];
+    im_fixed side = im_value(&s->palette, IM_VALUE_TitleBarIconMaxWidth)[0];
+    im_fixed x = left + margin, y = (height * IM_ONE - side) / 2;
+    a->logo = (im_rect){x, y, x + side, y + side};
     im_fixed padding = im_value(&s->palette, IM_VALUE_TitleBarLeftHeaderPaddingWidth)[0];
-    im_title_bar_options o = {.width = width, .left_inset = a->logo.right + 16 * IM_ONE - padding,
+    im_title_bar_options o = {.width = width, .left_inset = a->logo.right + margin - padding,
                               .right_inset = right, .title = a->page == SMALL_PAGE ? NULL : "Calculator",
                               .name = "Calculator", .inactive = !w->active, .text_scale = a->row.text_scale,
-                              .palette = s->palette, .caption = calculator_style(a, 400, false),
+                              .accent_title_bars = accent, .palette = s->palette, .caption = calculator_style(a, 400, false),
                               .alloc = im_host_allocator(&a->host)};
     o.caption.font_size = im_type_ramp(IM_TYPE_CAPTION)->font_size;
     o.caption.line_height = 16 * IM_ONE;
@@ -315,6 +333,6 @@ bool calculator_caption(im_window *w, im_surface *s) {
         }
     }
     if (!im_title_bar_update(&a->caption, &o, im_host_now_ms(&a->host))) return false;
-    logo(s, a->logo, !w->active);
+    logo(s, a->logo, a->dpi, !w->active);
     return im_title_bar_draw(&a->caption, s);
 }

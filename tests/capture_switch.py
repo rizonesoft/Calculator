@@ -44,10 +44,13 @@ def check(program, mode):
 
             paint()
             dpi = user.GetDpiForWindow(window)
-            def hit(x, y):
+            def position(x, y):
                 pt = w.POINT((x * dpi + 48) // 96, (y * dpi + 48) // 96)
                 assert user.ClientToScreen(window, ct.byref(pt))
-                pos = (pt.y & 65535) << 16 | (pt.x & 65535)
+                return (pt.y & 65535) << 16 | (pt.x & 65535)
+
+            def hit(x, y):
+                pos = position(x, y)
                 return user.SendMessageW(window, 0x84, 0, pos)  # WM_NCHITTEST
 
             def wait_for(condition, label):
@@ -80,12 +83,11 @@ def check(program, mode):
             buttons = [hit(x, 16) for x in (205, 251, 297)]
             assert buttons == [8, 9, 20], buttons  # Includes HTMAXBUTTON for native Snap Layouts.
             initial = placement()
-            user.PostMessageW(window, 0x112, 0xf100, 32)  # SC_KEYMENU, VK_SPACE
+            user.PostMessageW(window, 0x104, 32, 0x20390001)  # WM_SYSKEYDOWN, Alt+Space
             wait_for(system_menu, 'system menu did not open')
             user.PostMessageW(window, 0x1f, 0, 0)  # WM_CANCELMODE
             wait_for(lambda: not system_menu(), 'system menu did not dismiss')
             assert initial == placement()
-            # The section's restore checkpoint runs both placements on a private desktop.
             # Invoke the native Move command and exercise its cancellation without global input.
             user.PostMessageW(window, 0x112, 0xf010, 0)
             def moving():
@@ -97,6 +99,19 @@ def check(program, mode):
             user.PostMessageW(window, 0x100, 27, 0)
             wait_for(lambda: not moving(), 'move did not cancel')
             assert placement() == initial
+            # Invoke Move through the keyboard system menu.
+            drag = hit(112, 16)
+            assert drag == 2
+            user.PostMessageW(window, 0x104, 32, 0x20390001)
+            wait_for(system_menu, 'system menu did not reopen')
+            user.PostMessageW(window, 0x100, ord('M'), 0)
+            wait_for(moving, 'drag did not enter move mode')
+            user.PostMessageW(window, 0x100, 0x27, 0)  # VK_RIGHT
+            user.PostMessageW(window, 0x100, 13, 0)
+            wait_for(lambda: not moving(), 'drag did not finish')
+            moved = placement()
+            assert moved[0] != initial[0] and moved[2] - moved[0] == initial[2] - initial[0], (initial, moved)
+            initial = moved
             if mode:
                 if mode == '--resized':
                     x, y, right, bottom = initial
@@ -104,7 +119,7 @@ def check(program, mode):
                     paint()
                     initial = placement()
                     assert initial == (x + 16, y + 12, right + 76, bottom + 52), initial
-                user.SendMessageW(window, 0xa3, 2, 0)  # WM_NCLBUTTONDBLCLK, HTCAPTION
+                user.SendMessageW(window, 0xa3, hit(112, 16), position(112, 16))  # WM_NCLBUTTONDBLCLK
                 wait_for(lambda: user.IsZoomed(window), 'double click did not maximise')
                 assert placement() != initial
                 command(0xf120)  # SC_RESTORE

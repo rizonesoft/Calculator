@@ -2,6 +2,7 @@
 #include "../src/standard.h"
 #include "../src/surface.h"
 #include <impossible/file.h>
+#include <impossible/pointer.h>
 #include <impossible/text.h>
 #include "ui/text.h"
 
@@ -72,6 +73,11 @@ static im_host_result contrast(void *ctx, im_appearance *appearance) {
     return IM_HOST_OK;
 }
 
+static bool contact(void *ctx, uint32_t id, im_win_pointer_sample *sample) {
+    *sample = *(im_win_pointer_sample *)ctx;
+    return id == sample->pointer_id;
+}
+
 static void test_paint(im_window *w) {
     Calculator *a = w->user;
     for (int i = 0; i < 6; i++) {
@@ -93,14 +99,34 @@ static void test_paint(im_window *w) {
         TEST(calculator_caption_hit(w, 110 * dpi / 96, 32 * dpi / 96, dpi) == IM_CAPTION_CLIENT);
         TEST(calculator_caption_hit(w, 205 * dpi / 96, 16 * dpi / 96, dpi) == IM_CAPTION_CLIENT);
         for (int pen = 0; pen <= 1; pen++) {
-            im_event down = {.kind = pen ? IM_POINTER_DOWN : IM_TOUCH_DOWN, .pointer_id = 21,
-                             .pointer_kind = pen ? IM_POINTER_KIND_PEN : IM_POINTER_KIND_TOUCH,
-                             .x = 110 * dpi / 96, .y = 16 * dpi / 96};
+            im_win_pointer_sample sample = {.pointer_id = 21, .in_contact = true,
+                                            .kind = pen ? IM_POINTER_KIND_PEN : IM_POINTER_KIND_TOUCH,
+                                            .screen_x = 110 * dpi / 96, .screen_y = 16 * dpi / 96};
+            im_win_pointer_ops ops = {.query_pointer = contact, .user = &sample};
+            im_win_set_pointer_ops(&ops);
+            im_event event;
             char before[NUM_TEXT_MAX];
             txt_set(before, sizeof before, a->calc.display);
-            w->event(w, &down);
-            down.kind = pen ? IM_POINTER_CANCEL : IM_TOUCH_CANCEL;
-            w->event(w, &down);
+            TEST(im_win_pointer_decode_message(NULL, 0x246, 21, 0, 0, &event)); /* WM_POINTERDOWN */
+            TEST(event.kind == IM_TOUCH_DOWN && event.pointer_kind == sample.kind);
+            TEST(calculator_caption_hit(w, event.x, event.y, dpi) == IM_CAPTION_DRAG);
+            w->event(w, &event);
+            TEST(a->down == NO_CONTROL);
+            TEST(im_win_pointer_decode_message(NULL, 0x24c, 21, 0, 0, &event)); /* WM_POINTERCAPTURECHANGED */
+            TEST(event.kind == IM_TOUCH_CANCEL && event.pointer_kind == sample.kind);
+            w->event(w, &event);
+            sample.screen_x = 24 * dpi / 96;
+            TEST(im_win_pointer_decode_message(NULL, 0x246, 21, 0, 0, &event));
+            TEST(calculator_caption_hit(w, event.x, event.y, dpi) == IM_CAPTION_ICON);
+            sample.screen_y = 52 * dpi / 96;
+            TEST(im_win_pointer_decode_message(NULL, 0x246, 21, 0, 0, &event));
+            TEST(calculator_caption_hit(w, event.x, event.y, dpi) == IM_CAPTION_CLIENT);
+            w->event(w, &event);
+            TEST(a->down == MODE);
+            sample.canceled = true;
+            TEST(im_win_pointer_decode_message(NULL, 0x247, 21, 0, 0, &event)); /* WM_POINTERUP */
+            w->event(w, &event);
+            im_win_set_pointer_ops(NULL);
             TEST(a->down == NO_CONTROL && txt_eq(before, a->calc.display));
         }
         uint32_t base = canvas.pixels[width / 2];
@@ -1505,6 +1531,16 @@ static void routing(void) {
     im_canvas canvas = {.width = 474, .height = 590, .scale = 1, .pixels = im_alloc(474 * 590 * 4)};
     if (canvas.pixels) {
         w.paint(&w, &canvas);
+        TEST(a.caption.layout.height == 36 * IM_ONE);
+        TEST(a.row.items[0].y >= a.caption.layout.height);
+        system_style.accent_title_bars = true;
+        w.active = true;
+        w.paint(&w, &canvas);
+        TEST(a.caption.options.accent_title_bars);
+        uint32_t accent = canvas.pixels[12 * 474 + 2];
+        system_style.accent_title_bars = false;
+        w.paint(&w, &canvas);
+        TEST(accent != canvas.pixels[12 * 474 + 2]);
         TEST(a.row.items[2].size > 36 && a.row.items[2].height > 48 * IM_ONE);
         TEST(a.row.items[3].size > 28 && a.row.items[3].height > 36 * IM_ONE);
         TEST(a.row.items[3].x + a.row.items[3].width <= a.row.items[4].x && !a.failed);
@@ -1519,6 +1555,19 @@ static void routing(void) {
         system_style.text_scale_percent = 100;
         w.paint(&w, &canvas);
         TEST(a.row.items[2].size == 18 && a.row.items[3].size == 14);
+        TEST(calculator_switch(&w, DATE_PAGE));
+        canvas.width = 360;
+        w.paint(&w, &canvas);
+        TEST(calculator_caption_hit(&w, 105, 32, 192) == IM_CAPTION_ICON);
+        TEST(calculator_caption_hit(&w, 137, 32, 192) == IM_CAPTION_DRAG);
+        TEST(calculator_switch(&w, SMALL_PAGE));
+        canvas.width = 248;
+        w.paint(&w, &canvas);
+        TEST(!a.caption.options.title && a.caption.layout.height == 32 * IM_ONE);
+        TEST(calculator_caption_hit(&w, 24, 16, 96) == IM_CAPTION_ICON);
+        TEST(calculator_caption_hit(&w, 80, 16, 96) == IM_CAPTION_DRAG);
+        TEST(calculator_caption_hit(&w, 110, 16, 96) == IM_CAPTION_CLIENT);
+        TEST(calculator_caption_hit(&w, 80, 32, 96) == IM_CAPTION_CLIENT);
         im_free(canvas.pixels);
     } else
         TEST(false);

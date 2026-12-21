@@ -458,6 +458,7 @@ static bool dispatch(im_window *window, const im_event *e) {
         }
         break;
     case IM_TEXT_INPUT:
+        if (e->codepoint == 32 && e->mods == IM_MOD_ALT) return false; /* Native system menu. */
         if (e->codepoint == 8 || (e->mods & IM_MOD_ALT)) return true;
         if (blocked_text(a, e->codepoint)) {
             a->skip_text = false;

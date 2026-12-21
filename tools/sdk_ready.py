@@ -54,10 +54,41 @@ def missing(need, read):
     return [section for section in need["sections"] if not re.search(rf"^\| \[x\] +\| {section} +\|", plan, re.M)]
 
 
+def restore_ready(receipt, green):
+    commits = receipt.get('landed')
+    return (receipt.get('state') == 'done' and receipt.get('taker') == 'impossible/apps'
+            and isinstance(commits, list) and bool(commits) and bool(re.fullmatch('[0-9a-f]{40}', green))
+            and all(isinstance(c, str) and re.fullmatch('[0-9a-f]{7,40}', c)
+                    and git('merge-base', '--is-ancestor', c, green) is not None for c in commits))
+
+
+def restore(pinned):
+    try:
+        receipt = json.loads(subprocess.check_output(
+            ['helio', '--as', 'impossible/calculator', 'show', '1797845163806663-0f8da3', '--keep', '--json'],
+            cwd=ROOT, timeout=4))
+        if receipt.get('state') != 'done':
+            return False
+        if pinned:
+            commit = json.loads((ROOT / 'sdk.json').read_text(encoding='utf-8'))['commit']
+        else:
+            newest()
+            commit = subprocess.check_output(
+                ['gh', 'run', 'list', '--workflow', 'build.yml', '--branch', 'main', '--status', 'success',
+                 '--limit', '1', '--json', 'headSha', '--jq', '.[0].headSha'], cwd=SDK, text=True, timeout=5).strip()
+        return restore_ready(receipt, commit) and not missing({'sections': ['D05 T01 §27']}, at(commit))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
+
+
 def main(arguments):
     needs = json.loads((ROOT / "tools/sdk_needs.json").read_text(encoding="utf-8"))
     pinned = arguments[:1] == ["--pinned"]
     arguments = arguments[pinned:]
+    if arguments == ['restore']:
+        ready = restore(pinned)
+        print('ready' if ready else 'missing: SDK caption restore fixes and stamp')
+        return not ready
     if len(arguments) != 1 or arguments[0] not in needs:
         raise SystemExit(f"usage: sdk_ready.py [--pinned] {'|'.join(needs)}")
     lacks = missing(needs[arguments[0]], at(json.loads((ROOT / "sdk.json").read_text(encoding="utf-8"))["commit"]) if pinned else newest())

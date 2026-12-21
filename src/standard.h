@@ -22,6 +22,7 @@ typedef struct {
     im_rect logo;
     Colors frame_colors;
     bool caption_ready, caption_retry;
+    int caption_height;
     bool (*set_caption)(im_window *, int, im_caption_test);
     RowItem body[RESULT + 3]; /* expression, result, keys and Backspace symbol */
     int body_count;
@@ -67,5 +68,5 @@ void calculator_cancel(Calculator *app);
 void calculator_present_value(Calculator *app);
 bool page_input(Calculator *app, const im_event *event);
 PadRect row_bounds(const RowItem *item, int dpi);
-bool calculator_caption(im_window *window, im_surface *surface);
+bool calculator_caption(im_window *window, im_surface *surface, bool accent);
 im_caption_hit calculator_caption_hit(const im_window *window, int x, int y, unsigned dpi);
