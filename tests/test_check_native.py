@@ -161,6 +161,17 @@ esac
                         native.launch(["program"], True, limit)
                     self.assertEqual(len(runs.read_text().splitlines()), count)
 
+    @unittest.skipIf(os.name == "nt", "WSL starts Windows programs")
+    def test_the_windows_temp_folder_is_asked_for_again(self):
+        lost = subprocess.CalledProcessError(1, "python.exe")
+        ask = native.capture_temp.__wrapped__
+        with mock.patch.object(subprocess, "check_output", side_effect=[lost, "C:\\Temp\n", "/mnt/c/Temp\n"]):
+            self.assertEqual(ask(), "/mnt/c/Temp")
+        with mock.patch.object(subprocess, "check_output", side_effect=[lost, lost]) as run:
+            with self.assertRaises(subprocess.CalledProcessError):
+                ask()
+            self.assertEqual(run.call_count, 2)
+
     def test_launch_failure(self):
         # A real file passes preflight, then the OS refuses to execute it.
         producer = self.program

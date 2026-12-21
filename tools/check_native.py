@@ -189,8 +189,11 @@ def capture_temp():
     if os.name == "nt":
         return None
     python = os.environ.get("WINDOWS_PYTHON", "python.exe")
-    path = subprocess.check_output([python, "-I", "-c", "import tempfile; print(tempfile.gettempdir())"],
-                                   text=True, timeout=STARTUP).strip()
+    ask = [python, "-I", "-c", "import tempfile; print(tempfile.gettempdir())"]
+    try:
+        path = subprocess.check_output(ask, text=True, timeout=STARTUP).strip()
+    except subprocess.CalledProcessError:  # WSL's link to Windows timed out. The question changes nothing: ask again once.
+        path = subprocess.check_output(ask, text=True, timeout=STARTUP).strip()
     return subprocess.check_output(["wslpath", "-u", path], text=True, timeout=STARTUP).strip()
 
 
