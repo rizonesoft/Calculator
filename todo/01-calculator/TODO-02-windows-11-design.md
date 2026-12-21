@@ -539,6 +539,8 @@ Calculator 03c929f adopted SDK 553ec37, a green descendant of 696ea41 with share
 
 ## 13. Copy and paste
 
+> **Started:** 2026-12-21T18:40Z
+
 Numbers go in and out in the system's own form. `engine/display.c` reads and writes it.
 
 **Phase:** 2
@@ -548,18 +550,21 @@ Numbers go in and out in the system's own form. `engine/display.c` reads and wri
 **Job:** carry a number over.
 **Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
 **Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
-**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files, arbitrary untrusted clipboard text.
+
+**Corrected 2026-12-21:** Since §11, `src/standard.c` copies the grouped readout and parses a limited selection of separators. The grouped copy expectation in `tests/standard_tests.c` conflicts with `design/SPEC.md` under Pages. Write an ungrouped decimal for terminating values and a reduced numerator/denominator for recurring values so that even 1/3 survives unchanged. Use regional digits, decimal mark and minus. On paste prefer a valid regional number to a plain ASCII number when ambiguous. Scientific and Programmer gain their additional input grammars in §§16 and 17.
 
 **Build order:**
 
 1. Write `src/clipboard.c`. Done when: every shown value pastes back equal.
 2. Lock the clipboard. Done when: nothing is lost.
 
-- [ ] Build with an SDK that has flyouts and menus, by moving `sdk.json` to a green commit in a commit of its own when the pinned one lacks it. Done when: `python3 tools/sdk_ready.py --pinned menus` exits 0 and the build passes. Cheaper substitute: an unpinned copy.
-- [ ] Copy the result with Ctrl+C, a click on it and its menu in `src/clipboard.c`. Done when: the exact value in the system's form is there and the row says Copied. Cheaper substitute: the shown, rounded text.
-- [ ] Paste with Ctrl+V into the page that is shown, each page saying what it takes. Done when: Standard takes a number and a page that takes nothing leaves its value alone. Cheaper substitute: Standard only.
-- [ ] Refuse other text. Done when: the value is unchanged and the reason is told. Cheaper substitute: reading the digits in it.
-- [ ] Try again when another program holds the clipboard, and say when it fails. Done when: a test that holds it for a second passes. Cheaper substitute: silence.
+- [x] Build with an SDK that has flyouts and menus, by moving `sdk.json` to a green commit in a commit of its own when the pinned one lacks it. Done when: `python3 tools/sdk_ready.py --pinned menus` exits 0 and the build passes. Cheaper substitute: an unpinned copy. Verified on `287f33a` with all 30 tests passing.
+- [ ] Round trip the complete operand in `engine/display.c` per `design/SPEC.md` Pages. Done when: regional and plain numbers including long decimals and recurring ratios paste back equal. Cheaper substitute: rounding to the display limit.
+- [ ] Copy the result with Ctrl+C, a click on it and its SDK context menu in `src/clipboard.c` per §13 and `design/SPEC.md` Pages. Done when: all three paths write the same ungrouped exact value and the row says Copied, including keyboard and touch menu use. Cheaper substitute: the shown, rounded text.
+- [ ] Route Ctrl+V by page in `src/clipboard.c` per §13. Done when: Standard takes a number and every page that takes nothing leaves its value alone. Cheaper substitute: always changing Standard.
+- [ ] Refuse other text in `src/clipboard.c` per §13. Done when: malformed, oversized and incomplete text leaves the value unchanged and the reason is told. Cheaper substitute: reading the digits in it.
+- [ ] Retry clipboard contention in `src/clipboard.c` per §13. Done when: copy and paste survive a one second hold in `tests/standard_tests.c`, persistent contention ends with a visible failure, the value stays intact and the next attempt works. Cheaper substitute: silence.
 - [ ] Commit: `calculator: copy and paste`
 
 **Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.

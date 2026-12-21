@@ -31,7 +31,7 @@ Sections: 8 | Checklist items: 41
 
 ### Phase 2: Window
 
-Sections: 26 | Checklist items: 159
+Sections: 26 | Checklist items: 160
 
 | Status | Reference   | Deliverable                                 | Needs                             | Items |
 | ------ | ----------- | ------------------------------------------- | --------------------------------- | ----- |
@@ -48,7 +48,7 @@ Sections: 26 | Checklist items: 159
 | [ ]    | D01 T02 §10 | Windows 11 title bar                        | display-session, caption, restore | 8     |
 | [x]    | D01 T02 §12 | Backspace symbol                            | display-session, sdk-backspace    | 6     |
 | [x]    | D01 T02 §11 | Standard                                    | display-session, text, region     | 9     |
-| [ ]    | D01 T02 §13 | Copy and paste                              | display-session, menus            | 6     |
+| [ ]    | D01 T02 §13 | Copy and paste                              | display-session, menus            | 7     |
 | [ ]    | D01 T02 §14 | Navigation pane                             | display-session, nav              | 6     |
 | [ ]    | D01 T02 §15 | History and memory pane                     | display-session, scroll           | 7     |
 | [ ]    | D01 T02 §16 | Scientific                                  | display-session, text             | 7     |
@@ -81,4 +81,4 @@ Sections: 1 | Checklist items: 3
 
 Progress: 13/38 verified sections, 8 withdrawn, 4 ready to run now.
 
-Checklist: 85/220 items completed (includes Commit items).
+Checklist: 86/221 items completed (includes Commit items).
