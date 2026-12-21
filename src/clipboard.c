@@ -12,6 +12,14 @@ static bool take(const char **p, const char *end, const char *token) {
     return true;
 }
 
+/* Pick a ratio delimiter distinct from the user's decimal and grouping marks. */
+static const char *ratio_mark(const im_number_format *f) {
+    const char *marks[] = {"/", "⁄", "∕"};
+    for (size_t i = 0; i < 2; i++)
+        if (!txt_eq(f->decimal_sep, marks[i]) && !txt_eq(f->grouping_sep, marks[i])) return marks[i];
+    return marks[2];
+}
+
 /* Validate grouping from the left, then require the last group to have the primary width. */
 static int regional(const im_number_format *f, const char *p, size_t len, Num *out) {
     char raw[RAW_CAP];
@@ -27,19 +35,21 @@ static int regional(const im_number_format *f, const char *p, size_t len, Num *o
             run++;
             continue;
         }
-        if (whole && take(&p, end, f->grouping_sep)) {
+        if ((!used || raw[used-1] == 'e' || raw[used-1] == 'E') &&
+            (take(&p, end, f->negative_sign) || take(&p, end, "−"))) {
+            raw[used++] = '-';
+            continue;
+        }
+        if (whole && !txt_eq(f->decimal_sep, f->grouping_sep) && take(&p, end, f->grouping_sep)) {
             if (!run || !f->primary_group || (grouped ? run != f->secondary_group :
                 f->secondary_group && run > f->secondary_group)) return CALC_SYNTAX;
             run = 0;
             grouped = true;
             continue;
         }
-        if (take(&p, end, "−") || take(&p, end, f->negative_sign)) {
-            raw[used++] = '-';
-            continue;
-        }
         if (whole && grouped && run != f->primary_group) return CALC_SYNTAX;
         if (take(&p, end, f->decimal_sep)) raw[used++] = '.';
+        else if (take(&p, end, ratio_mark(f))) raw[used++] = '/';
         else if (*p == '+' || *p == '-') {
             raw[used++] = *p++;
             continue;
@@ -51,7 +61,7 @@ static int regional(const im_number_format *f, const char *p, size_t len, Num *o
     return display_read_exchange(raw, used, out);
 }
 
-static int copy_text(Calculator *a, char *text) {
+static int copy_text(Calculator *a, char **text) {
     char raw[RAW_CAP];
     Standard *s = &a->calc;
     if (s->entering) txt_set(raw, sizeof raw, s->entry);
@@ -59,17 +69,27 @@ static int copy_text(Calculator *a, char *text) {
         int err = display_exchange(&s->cur, raw, sizeof raw);
         if (err) return err;
     }
-    im_number_format f = a->format;
-    f.primary_group = 0;
-    calculator_readout(&f, raw, text, TEXT_CAP);
+    const im_number_format *f = &a->format;
+    size_t cap = txt_len(raw) * sizeof f->decimal_sep + 1;
+    *text = calc_alloc(cap);
+    if (!*text) return CALC_MEMORY;
+    size_t used = 0;
+    for (const char *p = raw; *p; p++) {
+        const char *part = *p == '-' ? f->negative_sign : *p == '.' ? f->decimal_sep :
+                           *p == '/' ? ratio_mark(f) : f->digits[*p - '0'];
+        size_t len = txt_len(part);
+        memcpy(*text + used, part, len);
+        used += len;
+    }
+    (*text)[used] = 0;
     return CALC_OK;
 }
 
 void calculator_clipboard(im_window *window, bool paste) {
     Calculator *a = window->user;
     if (a->page != STANDARD_PAGE || (!paste && !calculator_enabled(a, RESULT))) return;
-    char *text = calc_alloc(TEXT_CAP);
-    int err = !text ? CALC_MEMORY : paste ? CALC_OK : copy_text(a, text);
+    char *text = paste ? calc_alloc(TEXT_CAP) : NULL;
+    int err = paste ? (text ? CALC_OK : CALC_MEMORY) : copy_text(a, &text);
     if (err) {
         calc_free(text);
         calculator_notify(window, calc_error_text(err));
@@ -81,11 +101,13 @@ void calculator_clipboard(im_window *window, bool paste) {
     for (int i = 0; i < 3; i++) {
         result = paste ? im_host_clipboard_get_utf8(&a->host, text, TEXT_CAP, &len)
                        : im_host_clipboard_set_utf8(&a->host, text, len);
-        if (result != IM_HOST_FAILED || im_clipboard_last_error() != IM_CLIPBOARD_ERR_BUSY) break;
+        if (result != IM_HOST_FAILED || a->clipboard_error() != IM_CLIPBOARD_ERR_BUSY) break;
     }
     if (result != IM_HOST_OK || !paste) {
         calc_free(text);
-        calculator_notify(window, paste ? "Paste unavailable" : result == IM_HOST_OK ? "Copied" : "Copy failed. Try again.");
+        if (paste) calculator_notify(window, "Paste unavailable");
+        else if (result == IM_HOST_OK) calculator_message(window, COPIED, "Copied");
+        else calculator_message(window, COPY_FAILED, "Copy failed. Try again.");
         return;
     }
     Num value = {0};
@@ -150,7 +172,7 @@ static bool prepare(im_window *w) {
         .max_width=m->menu.work.right, .max_height=m->menu.work.bottom, .text_scale=a->row.text_scale,
         .reduced_motion=true};
     m->context.keyboard_anchor = (im_rect){logical(box.x, dpi), logical(box.y, dpi),
-        logical(box.x + box.w, dpi), logical(box.y + box.h + 4, dpi)};
+        logical(box.x + box.w, dpi), logical(box.y + box.h, dpi) + 4 * IM_ONE};
     return true;
 }
 
@@ -176,6 +198,11 @@ bool result_menu_input(im_window *w, const im_event *e, bool over_result) {
             im_menu_context_input(&m->context, &input, scale);
         else im_menu_flyout_input(&m->menu, &input, scale);
         return true;
+    }
+    if (m && (e->kind == IM_KEY_DOWN || e->kind == IM_TEXT_INPUT || e->kind == IM_TOUCH_CANCEL ||
+              e->kind == IM_POINTER_CANCEL || e->kind == IM_POINTER_LEAVE)) {
+        result_menu_cancel(a);
+        if (a->down == RESULT && !(e->kind == IM_KEY_DOWN && e->key == 27)) a->down = NO_CONTROL;
     }
     bool key = im_menu_context_key(&input);
     if (key && a->focus != RESULT) return false;

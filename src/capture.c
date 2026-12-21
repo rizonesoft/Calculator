@@ -37,7 +37,8 @@ static void ink(im_text *out, uint32_t color) {
 
 static const char *state_name(const Calculator *a) {
     if (a->result_menu && a->result_menu->menu.depth) return "result-menu";
-    if (a->notice) return im_equal(a->notice, "Copied") ? "copied" : "copy-failed";
+    if (a->notice && a->notice_kind == COPIED) return "copied";
+    if (a->notice && a->notice_kind == COPY_FAILED) return "copy-failed";
     return a->caption.options.inactive ? "inactive-window" : pages[a->page].state;
 }
 
@@ -111,7 +112,19 @@ static void layout(im_text *out, const Calculator *a) {
             ink(out, item->fill);
         im_add(out, "\"}");
     }
-    im_add(out, "]}}");
+    im_add(out, "]");
+    if (a->result_menu && a->result_menu->menu.depth) {
+        const im_menu_level *level = a->result_menu->menu.levels[0];
+        im_add(out, ",\"menu\":{\"label\":\"");
+        im_add(out, level->menu.items[0].label);
+        im_add(out, "\",\"hint\":\"");
+        im_add(out, level->menu.items[0].hint);
+        im_add(out, "\",\"top\":");
+        coordinate(out, level->bounds.top);
+        im_add(out, ",\"focused\":");
+        im_add(out, level->menu.keyboard && !level->menu.focus && level->painted ? "true}" : "false}");
+    }
+    im_add(out, "}}");
 }
 
 static im_host_result fixed_style(void *ctx, im_appearance *style) {

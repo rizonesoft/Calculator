@@ -129,12 +129,12 @@ static void label(Paint *p, PadRect box, const char *text, int weight, int size,
         }
         y = (box.y + centre / 2) * IM_ONE - baseline;
     }
-    if (end && text == p->app->notice && (txt_eq(text, "Copied") || txt_eq(text, "Copy failed. Try again."))) {
+    if (end && text == p->app->notice && p->app->notice_kind != INFO) {
         int side = px(p, 16);
         PadRect icon = {x / IM_ONE - px(p, 5) - side, box.y + (box.h - side) / 2, side, side};
         im_surface pixels = viewport;
         pixels.scale = IM_ONE;
-        im_icon_id id = txt_eq(text, "Copied") ? IM_ICON_CHECKMARK : IM_ICON_WARNING;
+        im_icon_id id = p->app->notice_kind == COPIED ? IM_ICON_CHECKMARK : IM_ICON_WARNING;
         if (icon.x >= box.x && !im_icon_draw_grid(&pixels, p->alloc, id, IM_ICON_REGULAR, IM_ICON_GRID_16,
                                                    bounds(icon), color, color, false))
             p->app->failed = true;
@@ -291,13 +291,13 @@ static void control(Paint *p, int i) {
         p->surface.transform = NULL;
     }
     if (i == a->focus && !(a->result_menu && a->result_menu->menu.depth)) {
-        if (k && i >= 5) {
+        if (i == RESULT || (k && i >= 5)) {
             im_fixed offset = px(p, 3) * IM_ONE;
             rect = (im_rect){rect.left - offset, rect.top - offset, rect.right + offset, rect.bottom + offset};
-            radius = corners(px(p, 9));
+            radius = corners(px(p, i == RESULT ? 7 : 9));
         }
         uint32_t ring = k && k->action == STD_KEY_BACKSPACE && !contrast ? c.ink : c.focus;
-        if (i == RESULT) ring = c.accent;
+        if (i == RESULT && !contrast) ring = c.ink;
         im_stroke_argb(&p->surface, rect, radius, px(p, 2) * IM_ONE, ring);
     }
 }
@@ -370,7 +370,7 @@ void calculator_paint(im_window *window, im_canvas *canvas) {
         a->expression_overflow = 0;
         int top = px(&p, 72 + a->row.extra);
         uint32_t message = c.dim;
-        if (a->notice && txt_eq(a->notice, "Copy failed. Try again."))
+        if (a->notice && a->notice_kind == COPY_FAILED)
             message = im_brush_over(&palette, IM_BRUSH_SystemFillColorCritical, 0, 0, IM_ONE);
         label(&p, (PadRect){px(&p, 9), top, a->width - 2 * px(&p, 9), px(&p, 96 + a->row.extra) - top},
               a->notice ? a->notice : a->expression, 400, 15, message, READOUT, false);

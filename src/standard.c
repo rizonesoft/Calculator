@@ -63,7 +63,7 @@ static bool boundary(const im_number_format *f, size_t remaining) {
 }
 
 /* Only group integer runs. Fraction and exponent digits still use the same host snapshot. */
-void calculator_readout(const im_number_format *f, const char *p, char *out, size_t cap) {
+static void calculator_readout(const im_number_format *f, const char *p, char *out, size_t cap) {
     const char *integer_end = p;
     bool fraction = false;
     size_t used = 0;
@@ -142,9 +142,14 @@ static uint32_t number_input(const im_number_format *f, uint32_t cp) {
 }
 
 void calculator_notify(im_window *window, const char *text) {
+    calculator_message(window, INFO, text);
+}
+
+void calculator_message(im_window *window, NoticeKind kind, const char *text) {
     Calculator *app = window->user;
+    app->notice_kind = kind;
     app->notice = text;
-    uint32_t delay = txt_eq(text, "Copied") ? 900 : 1200;
+    uint32_t delay = kind == COPIED ? 900 : 1200;
     app->notice_until = im_host_now_ms(&app->host) + delay;
 }
 
@@ -498,6 +503,7 @@ bool calculator_init(Calculator *a, im_window *window) {
     a->set_minimum = im_window_set_min_size;
     a->set_client = im_window_set_client_size;
     a->schedule = request_repeat;
+    a->clipboard_error = im_clipboard_last_error;
     im_win_host_init(&a->host, window);
     a->key_alloc = im_host_allocator(&a->host);
     history_init(&a->history);

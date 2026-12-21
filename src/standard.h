@@ -7,6 +7,7 @@
 #include "controls/title_bar.h"
 #include "host.h"
 #include <impossible/window.h>
+#include <impossible/clipboard.h>
 #include <impossible/fonts.h>
 
 #include "window.h"
@@ -17,6 +18,8 @@ typedef struct {
     im_menu_flyout menu;
     im_popup_manager manager;
 } ResultMenu;
+
+typedef enum { INFO, COPIED, COPY_FAILED } NoticeKind;
 
 enum { NO_CONTROL = -1, RESULT = 29, MODE, PAGE_ACTION, HISTORY };
 typedef struct {
@@ -57,6 +60,8 @@ typedef struct {
     bool light, repeated, failed;
     int places;
     const char *notice;
+    NoticeKind notice_kind;
+    im_clipboard_error (*clipboard_error)(void);
     /* At most one UTF-8 group separator (15 bytes) per digit (7 bytes). */
     char shown[22 * (NUM_TEXT_MAX + STD_ENTRY_DIGITS + 1)], expression[22 * (HISTORY_EXPR_MAX + 2)];
 } Calculator;
@@ -81,7 +86,7 @@ PadRect row_bounds(const RowItem *item, int dpi);
 bool calculator_caption(im_window *window, im_surface *surface, bool accent);
 im_caption_hit calculator_caption_hit(const im_window *window, int x, int y, unsigned dpi);
 void calculator_notify(im_window *window, const char *text);
-void calculator_readout(const im_number_format *f, const char *p, char *out, size_t cap);
+void calculator_message(im_window *window, NoticeKind kind, const char *text);
 void calculator_clipboard(im_window *window, bool paste);
 bool result_menu_input(im_window *w, const im_event *e, bool over_result);
 void result_menu_cancel(Calculator *a);

@@ -7,8 +7,12 @@
 #include "ui/text.h"
 
 static int failures, reads, writes;
-static char clipboard[256];
+static char clipboard[230000];
 static bool busy;
+static int busy_attempts;
+static im_clipboard_error test_clipboard_error(void) {
+    return IM_CLIPBOARD_ERR_BUSY;
+}
 #define TEST(x)                                                                                              \
     do {                                                                                                     \
         if (!(x)) {                                                                                          \
@@ -20,6 +24,10 @@ static bool busy;
 static im_host_result read_text(void *ctx, char *buf, size_t cap, size_t *len) {
     (void)ctx;
     reads++;
+    if (busy_attempts > 0) {
+        busy_attempts--;
+        return IM_HOST_FAILED;
+    }
     if (busy) return IM_HOST_FAILED;
     *len = txt_len(clipboard);
     txt_set(buf, cap, clipboard);
@@ -28,6 +36,10 @@ static im_host_result read_text(void *ctx, char *buf, size_t cap, size_t *len) {
 static im_host_result write_text(void *ctx, const char *buf, size_t n) {
     (void)ctx;
     writes++;
+    if (busy_attempts > 0) {
+        busy_attempts--;
+        return IM_HOST_FAILED;
+    }
     if (busy || n >= sizeof clipboard) return IM_HOST_FAILED;
     txt_set(clipboard, sizeof clipboard, buf);
     return IM_HOST_OK;
@@ -1780,7 +1792,7 @@ static void clipboard_tests(void) {
     txt_set(clipboard, sizeof clipboard, "-١.234,5");
     key(&w, 'V', IM_MOD_CTRL);
     key(&w, 'C', IM_MOD_CTRL);
-    TEST(!a.calc.error && txt_eq(clipboard, "−١234,5"));
+    TEST(!a.calc.error && txt_eq(clipboard, "-١234,5"));
     txt_set(clipboard, sizeof clipboard, "1.234");
     key(&w, 'V', IM_MOD_CTRL);
     TEST(txt_eq(a.calc.display, "1234"));
@@ -1790,6 +1802,66 @@ static void clipboard_tests(void) {
     key(&w, 46, 0);
     type(&w, "7");
     TEST(txt_eq(a.shown, "7"));
+    im_number_format_default(&a.format);
+    txt_set(a.format.negative_sign, sizeof a.format.negative_sign, "neg");
+    key(&w, 27, 0);
+    type(&w, "1/3=");
+    txt_set(a.format.decimal_sep, sizeof a.format.decimal_sep, "/");
+    key(&w, 'C', IM_MOD_CTRL);
+    TEST(txt_eq(clipboard, "1⁄3"));
+    key(&w, 27, 0);
+    type(&w, "3*");
+    key(&w, 'V', IM_MOD_CTRL);
+    key(&w, 13, 0);
+    TEST(txt_eq(a.calc.display, "1"));
+    txt_set(clipboard, sizeof clipboard, "neg1/5");
+    key(&w, 'V', IM_MOD_CTRL);
+    key(&w, 'C', IM_MOD_CTRL);
+    TEST(txt_eq(clipboard, "neg1/5") && txt_eq(a.calc.display, "-1.5"));
+    im_number_format_default(&a.format);
+    key(&w, 27, 0);
+    type(&w, "4+");
+    txt_set(clipboard, sizeof clipboard, "23");
+    key(&w, 'V', IM_MOD_CTRL);
+    key(&w, 46, 0);
+    TEST(txt_eq(a.shown, "0") && a.calc.pending == STD_OP_ADD);
+    type(&w, "2=");
+    TEST(txt_eq(a.shown, "6"));
+    key(&w, 13, 0);
+    TEST(txt_eq(a.shown, "8"));
+    Num one = num_from_i64(1);
+    Num min = num_make(int_from_i64(1), big_shl(&one.d, NUM_MAX_BITS - 1));
+    TEST(!std_paste(&a.calc, &min));
+    key(&w, 'C', IM_MOD_CTRL);
+    TEST(txt_len(clipboard) == NUM_MAX_BITS + 1);
+    key(&w, 27, 0);
+    key(&w, 'V', IM_MOD_CTRL);
+    int cmp = 1;
+    TEST(!num_cmp(&a.calc.cur, &min, &cmp) && cmp == 0);
+    memset(clipboard, '1', sizeof clipboard - 1);
+    clipboard[sizeof clipboard - 1] = 0;
+    key(&w, 'V', IM_MOD_CTRL);
+    TEST(a.notice && !num_cmp(&a.calc.cur, &min, &cmp) && cmp == 0);
+    num_free(&one);
+    num_free(&min);
+    key(&w, 27, 0);
+    type(&w, "7");
+    point(&w, RESULT, IM_TOUCH_DOWN);
+    key(&w, 27, 0);
+    clock_ms += 501;
+    w.tick(&w);
+    TEST(!a.result_menu->menu.depth);
+    point(&w, RESULT, IM_TOUCH_UP);
+    key(&w, 27, 0);
+    type(&w, "7");
+    point(&w, RESULT, IM_TOUCH_DOWN);
+    type(&w, "/0=");
+    clock_ms += 501;
+    w.tick(&w);
+    TEST(a.calc.error && !a.result_menu->menu.depth);
+    point(&w, RESULT, IM_TOUCH_UP);
+    key(&w, 27, 0);
+    type(&w, "7");
     saved = writes;
     int old_reads = reads;
     for (int i = 1; i < PAGE_COUNT; i++) {
@@ -1823,6 +1895,11 @@ static void clipboard_tests(void) {
                     .pointer_valid_mask=IM_POINTER_HAS_PEN_FLAGS, .pen_flags=IM_PEN_FLAG_BARREL,
                     .x=result.x+6, .y=result.y+6};
     w.event(&w, &pen);
+    pen.kind = IM_TOUCH_CANCEL;
+    w.event(&w, &pen);
+    TEST(!a.result_menu->context.secondary);
+    pen.kind = IM_TOUCH_DOWN;
+    w.event(&w, &pen);
     pen.kind = IM_TOUCH_UP;
     w.event(&w, &pen);
     TEST(a.result_menu && a.result_menu->menu.depth && writes == saved);
@@ -1832,6 +1909,10 @@ static void clipboard_tests(void) {
         a.width = pages[STANDARD_PAGE].width * scale;
         a.height = pages[STANDARD_PAGE].height * scale;
         a.dpi = 96 * scale;
+        a.focus = RESULT;
+        key(&w, 0x5d, 0);
+        TEST(a.result_menu->menu.depth && a.result_menu->menu.levels[0]->bounds.top == 158 * IM_ONE);
+        key(&w, 27, 0);
         PadRect r;
         TEST(calculator_bounds(&a, RESULT, &r));
         im_event right = {.kind=IM_POINTER_DOWN, .mouse_button=IM_MOUSE_BUTTON_SECONDARY,
@@ -1847,6 +1928,18 @@ static void clipboard_tests(void) {
         }
         click(&w, 8);
         TEST(a.result_menu && !a.result_menu->menu.depth && writes == saved && txt_eq(a.shown, "7"));
+    }
+    a.clipboard_error = test_clipboard_error;
+    for (int paste = 0; paste < 2; paste++) {
+        int *attempts = paste ? &reads : &writes;
+        int start = *attempts;
+        txt_set(clipboard, sizeof clipboard, "42");
+        busy_attempts = 4;
+        key(&w, paste ? 'V' : 'C', IM_MOD_CTRL);
+        TEST(*attempts == start + 3 && a.notice && txt_eq(a.shown, "7") && txt_eq(clipboard, "42"));
+        busy_attempts = 2;
+        key(&w, paste ? 'V' : 'C', IM_MOD_CTRL);
+        TEST(*attempts == start + 6 && (paste ? txt_eq(a.shown, "42") : txt_eq(clipboard, "7")));
     }
     calculator_free(&a);
     reads = writes = 0;

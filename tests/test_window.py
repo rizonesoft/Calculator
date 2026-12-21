@@ -35,6 +35,14 @@ class Window(unittest.TestCase):
                 for state in ('standard', 'result-menu', 'copied', 'copy-failed'):
                     out = Path(temp) / f'{state}-{theme}'
                     invoke(out, state, theme)
+                    layout = json.loads((out / 'layout.json').read_text(encoding='utf-8'))[state]
+                    if state == 'result-menu':
+                        self.assertEqual(layout['menu'], dict(label='Copy', hint='Ctrl+C', top=158, focused=True))
+                    elif state != 'standard':
+                        expected = 'Copied' if state == 'copied' else 'Copy failed. Try again.'
+                        line = next(item for item in layout['items'] if item.get('text') == expected)
+                        self.assertEqual(line['box'], [9, 72, 302, 24])
+                        self.assertEqual(line['type'], [15, 400])
                     with Image.open(out / f'{state}-{theme}.png') as frame:
                         frames[state] = np.array(frame.convert('RGB'))
                 # The menu must cover the memory row with visible command text.
