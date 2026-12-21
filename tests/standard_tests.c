@@ -1719,6 +1719,140 @@ static void live_pages(void) {
     TEST(calc_live_bytes() == 0 && im_window_open_count() == 0);
 }
 
+static void clipboard_tests(void) {
+    Calculator a;
+    im_window w;
+    if (!calculator_init(&a, &w)) {
+        TEST(false);
+        return;
+    }
+    a.host.clipboard_set_utf8 = write_text;
+    a.host.clipboard_get_utf8 = read_text;
+    a.host.now_ms = test_time;
+    a.schedule = schedule;
+    clock_ms = 5000;
+    type(&w, "10+23");
+    key(&w, 'C', IM_MOD_CTRL);
+    TEST(txt_eq(clipboard, "23") && a.notice && requested == 900);
+    clock_ms += 800;
+    click(&w, RESULT);
+    TEST(a.notice_until == clock_ms + 900);
+    key(&w, 13, 0);
+    TEST(!a.notice && txt_eq(a.shown, "33"));
+    key(&w, 'C', IM_MOD_CTRL);
+    TEST(txt_eq(clipboard, "33"));
+    txt_set(clipboard, sizeof clipboard, "1/0");
+    key(&w, 'V', IM_MOD_CTRL);
+    TEST(a.notice && txt_eq(a.shown, "33"));
+    key(&w, 13, 0);
+    TEST(txt_eq(a.shown, "56"));
+    key(&w, 27, 0);
+    type(&w, "3*99");
+    Standard before = a.calc;
+    uint32_t count = history_count(&a.history);
+    const char *bad[] = {"", "12,34", "00x42", "1//3", "2e-", "1/0", "1 2", "\xff"};
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
+        txt_set(clipboard, sizeof clipboard, bad[i]);
+        key(&w, 'V', IM_MOD_CTRL);
+        TEST(a.notice && !memcmp(&before, &a.calc, sizeof before) && history_count(&a.history) == count);
+    }
+    txt_set(clipboard, sizeof clipboard, "1/3");
+    key(&w, 'V', IM_MOD_CTRL);
+    key(&w, 'C', IM_MOD_CTRL);
+    TEST(txt_eq(clipboard, "1/3"));
+    key(&w, 13, 0);
+    TEST(txt_eq(a.shown, "1") && big_is_one(&a.calc.cur.d));
+    key(&w, 27, 0);
+    type(&w, "1/0=");
+    TEST(a.calc.error);
+    int saved = writes;
+    a.focus = RESULT;
+    key(&w, 0x5d, 0);
+    TEST(a.result_menu && a.result_menu->menu.depth && a.result_menu->copy.disabled);
+    key(&w, 13, 0);
+    key(&w, 27, 0);
+    TEST(a.calc.error && writes == saved);
+    key(&w, 'C', IM_MOD_CTRL);
+    TEST(writes == saved);
+    txt_set(a.format.decimal_sep, sizeof a.format.decimal_sep, ",");
+    txt_set(a.format.grouping_sep, sizeof a.format.grouping_sep, ".");
+    txt_set(a.format.digits[1], sizeof a.format.digits[1], "١");
+    txt_set(clipboard, sizeof clipboard, "-١.234,5");
+    key(&w, 'V', IM_MOD_CTRL);
+    key(&w, 'C', IM_MOD_CTRL);
+    TEST(!a.calc.error && txt_eq(clipboard, "−١234,5"));
+    txt_set(clipboard, sizeof clipboard, "1.234");
+    key(&w, 'V', IM_MOD_CTRL);
+    TEST(txt_eq(a.calc.display, "1234"));
+    txt_set(clipboard, sizeof clipboard, "1.5");
+    key(&w, 'V', IM_MOD_CTRL);
+    TEST(txt_eq(a.calc.display, "1.5"));
+    key(&w, 46, 0);
+    type(&w, "7");
+    TEST(txt_eq(a.shown, "7"));
+    saved = writes;
+    int old_reads = reads;
+    for (int i = 1; i < PAGE_COUNT; i++) {
+        a.page = (Page)i;
+        key(&w, 'V', IM_MOD_CTRL);
+        key(&w, 'C', IM_MOD_CTRL);
+        TEST(reads == old_reads && writes == saved && txt_eq(a.shown, "7"));
+    }
+    a.page = STANDARD_PAGE;
+    a.focus = RESULT;
+    key(&w, 0x79, IM_MOD_SHIFT);
+    TEST(a.result_menu && a.result_menu->menu.depth == 1 && a.result_menu->menu.levels[0]->menu.keyboard);
+    if (a.result_menu && a.result_menu->menu.depth)
+        TEST(a.result_menu->menu.levels[0]->bounds.top == 158 * IM_ONE);
+    key(&w, 27, 0);
+    TEST(a.focus == RESULT && writes == saved && txt_eq(a.shown, "7"));
+    key(&w, 0x5d, 0);
+    key(&w, 40, 0);
+    key(&w, 13, 0);
+    TEST(writes == saved + 1 && txt_eq(clipboard, "7"));
+    saved = writes;
+    point(&w, RESULT, IM_TOUCH_DOWN);
+    clock_ms += 500;
+    w.tick(&w);
+    point(&w, RESULT, IM_TOUCH_UP);
+    TEST(a.result_menu && a.result_menu->menu.depth && writes == saved);
+    key(&w, 27, 0);
+    PadRect result;
+    TEST(calculator_bounds(&a, RESULT, &result));
+    im_event pen = {.kind=IM_TOUCH_DOWN, .pointer_kind=IM_POINTER_KIND_PEN, .pointer_id=23,
+                    .pointer_valid_mask=IM_POINTER_HAS_PEN_FLAGS, .pen_flags=IM_PEN_FLAG_BARREL,
+                    .x=result.x+6, .y=result.y+6};
+    w.event(&w, &pen);
+    pen.kind = IM_TOUCH_UP;
+    w.event(&w, &pen);
+    TEST(a.result_menu && a.result_menu->menu.depth && writes == saved);
+    w.event(&w, &(im_event){.kind=IM_THEME_CHANGED});
+    TEST(a.result_menu && !a.result_menu->menu.depth);
+    for (int scale = 1; scale <= 3; scale += 2) {
+        a.width = pages[STANDARD_PAGE].width * scale;
+        a.height = pages[STANDARD_PAGE].height * scale;
+        a.dpi = 96 * scale;
+        PadRect r;
+        TEST(calculator_bounds(&a, RESULT, &r));
+        im_event right = {.kind=IM_POINTER_DOWN, .mouse_button=IM_MOUSE_BUTTON_SECONDARY,
+                          .x=r.x+r.w-1, .y=r.y+2};
+        w.event(&w, &right);
+        right.kind = IM_POINTER_UP;
+        w.event(&w, &right);
+        TEST(a.result_menu && a.result_menu->menu.depth);
+        if (a.result_menu && a.result_menu->menu.depth) {
+            im_rect box = a.result_menu->menu.levels[0]->bounds;
+            TEST(box.left >= 0 && box.top >= 0 && box.right <= a.result_menu->menu.work.right &&
+                 box.bottom <= a.result_menu->menu.work.bottom);
+        }
+        click(&w, 8);
+        TEST(a.result_menu && !a.result_menu->menu.depth && writes == saved && txt_eq(a.shown, "7"));
+    }
+    calculator_free(&a);
+    reads = writes = 0;
+    clock_ms = 0;
+}
+
 int im_main(void) {
     int count = 0;
     char **args = im_args(&count);
@@ -1736,6 +1870,7 @@ int im_main(void) {
     live_pages();
     if (live_only) return failures ? 1 : 0;
     live_erase();
+    clipboard_tests();
     erase_tests();
     interactions();
     if (!controls) {
@@ -1784,10 +1919,10 @@ int im_main(void) {
     key(&w, 13, 0);
     TEST(txt_eq(a.shown, "1,244.5"));
     key(&w, 'C', IM_MOD_CTRL);
-    TEST(writes == 1 && txt_eq(clipboard, "1,244.5") && txt_eq(a.notice, "Copied"));
+    TEST(writes == 1 && txt_eq(clipboard, "1244.5") && txt_eq(a.notice, "Copied"));
     busy = true;
     click(&w, RESULT);
-    TEST(writes == 2 && txt_eq(a.notice, "Copy failed"));
+    TEST(writes == 2 && txt_eq(a.notice, "Copy failed. Try again."));
     key(&w, 'V', IM_MOD_CTRL);
     TEST(reads == 2 && txt_eq(a.shown, "1,244.5"));
     busy = false;

@@ -28,6 +28,25 @@ def invoke(folder, page='standard', theme='dark', exe=CAPTURE, extra=()):
 
 
 class Window(unittest.TestCase):
+    def test_clipboard_frames(self):
+        with tempfile.TemporaryDirectory(prefix='copy ', dir=native.capture_temp()) as temp:
+            for theme in DESIGN.THEMES:
+                frames = {}
+                for state in ('standard', 'result-menu', 'copied', 'copy-failed'):
+                    out = Path(temp) / f'{state}-{theme}'
+                    invoke(out, state, theme)
+                    with Image.open(out / f'{state}-{theme}.png') as frame:
+                        frames[state] = np.array(frame.convert('RGB'))
+                # The menu must cover the memory row with visible command text.
+                base = frames['standard']
+                menu = frames['result-menu']
+                self.assertGreater(np.count_nonzero(menu[158:185, 15:125] != base[158:185, 15:125]), 1000)
+                self.assertGreater(int(np.ptp(menu[162:183, 22:60])), 80)
+                for state in ('copied', 'copy-failed'):
+                    self.assertTrue(np.array_equal(frames[state][96:], base[96:]))
+                    self.assertFalse(np.array_equal(frames[state][72:96], base[72:96]))
+                self.assertFalse(np.array_equal(frames['copied'], frames['copy-failed']))
+
     def test_backspace(self):
         ref = REFERENCE['standard']
         index = next(i for i, item in enumerate(ref['items']) if item['name'] == 'Backspace')

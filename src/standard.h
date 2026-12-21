@@ -2,6 +2,8 @@
 #include "colours.h"
 #include "engine.h"
 #include "ui/text.h"
+#include "ui/menu_flyout.h"
+
 #include "controls/title_bar.h"
 #include "host.h"
 #include <impossible/window.h>
@@ -9,9 +11,17 @@
 
 #include "window.h"
 
+typedef struct {
+    im_menu_item copy;
+    im_menu_context context;
+    im_menu_flyout menu;
+    im_popup_manager manager;
+} ResultMenu;
+
 enum { NO_CONTROL = -1, RESULT = 29, MODE, PAGE_ACTION, HISTORY };
 typedef struct {
     Standard calc;
+    ResultMenu *result_menu;
     im_number_format format;
     im_win_font_fallback_store regional_fonts;
     Scientific sci;
@@ -70,3 +80,8 @@ bool page_input(Calculator *app, const im_event *event);
 PadRect row_bounds(const RowItem *item, int dpi);
 bool calculator_caption(im_window *window, im_surface *surface, bool accent);
 im_caption_hit calculator_caption_hit(const im_window *window, int x, int y, unsigned dpi);
+void calculator_notify(im_window *window, const char *text);
+void calculator_readout(const im_number_format *f, const char *p, char *out, size_t cap);
+void calculator_clipboard(im_window *window, bool paste);
+bool result_menu_input(im_window *w, const im_event *e, bool over_result);
+void result_menu_cancel(Calculator *a);

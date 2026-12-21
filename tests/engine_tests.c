@@ -2984,6 +2984,32 @@ static void test_strict_decimal(void) {
 
 static const DisplayLocale us = {GROUP_COMMA, '.'};
 
+static void test_exchange(void) {
+    char text[DISPLAY_DIGITS + 5];
+    const char *samples[] = {"0", "-0.125", "1/3", "-22/7", "1234567890123456789012345678901234567890.125"};
+    Num value = num_zero(), again = num_zero();
+    for (size_t i = 0; i < sizeof samples / sizeof *samples; i++) {
+        CHECK(!display_read_exchange(samples[i], txt_len(samples[i]), &value));
+        CHECK(!display_exchange(&value, text, sizeof text));
+        CHECK_TEXT(text, samples[i]);
+        CHECK(display_exchange(&value, text, txt_len(text)) == CALC_OVERFLOW);
+    }
+    Num limit = num_make(int_from_i64(1), big_shl(&value.d, NUM_MAX_BITS - 4));
+    CHECK(!display_exchange(&limit, text, sizeof text));
+    CHECK(txt_len(text) == NUM_MAX_BITS + 1 && !memcmp(text, "0.000", 5));
+    CHECK(!display_read_exchange(text, txt_len(text), &again));
+    int order = 1;
+    CHECK(!num_cmp(&limit, &again, &order) && !order);
+    const char *bad[] = {"1/0", "1/2/3", "1/-2", "/2", "1/", "1.5/2", "1+x", "1e", "1e5001"};
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
+        CHECK(display_read_exchange(bad[i], txt_len(bad[i]), &again));
+        CHECK(!num_cmp(&limit, &again, &order) && !order);
+    }
+    num_free(&limit);
+    num_free(&value);
+    num_free(&again);
+}
+
 static void test_grouping(void) {
     static const DisplayLocale locales[] = {
         {GROUP_COMMA, '.'}, {GROUP_POINT, ','}, {GROUP_SPACE, ','}, {GROUP_NARROW, ','}, {GROUP_NONE, '.'}};
@@ -3708,6 +3734,7 @@ int im_main(void) {
     test_standard_surface();
     test_display_failures();
     test_display_threads();
+    test_exchange();
     test_grouping();
     test_words_and_fit();
     test_strict_decimal();

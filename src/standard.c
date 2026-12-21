@@ -63,7 +63,7 @@ static bool boundary(const im_number_format *f, size_t remaining) {
 }
 
 /* Only group integer runs. Fraction and exponent digits still use the same host snapshot. */
-static void readout(const im_number_format *f, const char *p, char *out, size_t cap) {
+void calculator_readout(const im_number_format *f, const char *p, char *out, size_t cap) {
     const char *integer_end = p;
     bool fraction = false;
     size_t used = 0;
@@ -113,15 +113,15 @@ void calculator_present_value(Calculator *app) {
     if (s->error)
         txt_set(app->shown, sizeof app->shown, s->display);
     else
-        readout(&app->format, raw, app->shown, sizeof app->shown);
-    readout(&app->format, s->expression, app->expression, sizeof app->expression);
+        calculator_readout(&app->format, raw, app->shown, sizeof app->shown);
+    calculator_readout(&app->format, s->expression, app->expression, sizeof app->expression);
 }
 
 void calculator_system_numbers(Calculator *a) {
     im_host_number_format(&a->host, &a->format);
     calculator_number_fonts(a);
     if (a->unfinished)
-        readout(&a->format, a->calc.expression, a->expression, sizeof a->expression);
+        calculator_readout(&a->format, a->calc.expression, a->expression, sizeof a->expression);
     else
         calculator_present_value(a);
 }
@@ -141,38 +141,11 @@ static uint32_t number_input(const im_number_format *f, uint32_t cp) {
     return cp;
 }
 
-static void notify(im_window *window, const char *text) {
+void calculator_notify(im_window *window, const char *text) {
     Calculator *app = window->user;
     app->notice = text;
     uint32_t delay = txt_eq(text, "Copied") ? 900 : 1200;
     app->notice_until = im_host_now_ms(&app->host) + delay;
-}
-
-static void paste(im_window *window) {
-    Calculator *app = window->user;
-    char buf[DISPLAY_DIGITS * 2 + 33];
-    size_t len = 0;
-    if (im_host_clipboard_get_utf8(&app->host, buf, sizeof buf, &len) != IM_HOST_OK || !len ||
-        len >= sizeof buf) {
-        notify(window, "Paste unavailable");
-        return;
-    }
-    Num n = {0};
-    const im_number_format *f = &app->format;
-    DisplayLocale locale = {txt_eq(f->grouping_sep, ".") ? GROUP_POINT :
-                            txt_eq(f->grouping_sep, ",") ? GROUP_COMMA : GROUP_NONE,
-                            txt_eq(f->decimal_sep, ",") ? ',' : '.'};
-    int err = display_paste(locale, buf, len, &n);
-    if (!err) err = std_paste(&app->calc, &n);
-    num_free(&n);
-    if (err) {
-        notify(window, calc_error_text(err));
-        return;
-    }
-    app->places = 0;
-    app->notice = NULL;
-    app->scroll = 0;
-    calculator_present_value(app);
 }
 
 static void activate(im_window *window, int control) {
@@ -189,7 +162,7 @@ static void activate(im_window *window, int control) {
             }
             app->row = row;
         } else if (app->page == STANDARD_PAGE) {
-            notify(window, control == MODE      ? "Navigation unavailable"
+            calculator_notify(window, control == MODE      ? "Navigation unavailable"
                            : control == HISTORY ? "History unavailable"
                                                 : "Keep on top unavailable");
         }
@@ -197,8 +170,7 @@ static void activate(im_window *window, int control) {
         return;
     }
     if (control == RESULT) {
-        bool ok = im_host_clipboard_set_utf8(&app->host, app->shown, txt_len(app->shown)) == IM_HOST_OK;
-        notify(window, ok ? "Copied" : "Copy failed");
+        calculator_clipboard(window, false);
         return;
     }
     StdKey key = (StdKey)pad_key(PAD_STD, control)->action;
@@ -220,7 +192,7 @@ static void activate(im_window *window, int control) {
         return;
     }
     if (err && (err == CALC_MEMORY || !s->error)) {
-        notify(window, calc_error_text(err));
+        calculator_notify(window, calc_error_text(err));
         return;
     }
     app->notice = NULL;
@@ -237,6 +209,7 @@ static void cancel(Calculator *app) {
 }
 
 void calculator_cancel(Calculator *a) {
+    result_menu_cancel(a);
     cancel(a);
     a->hover = NO_CONTROL;
     memset(a->held, 0, sizeof a->held);
@@ -297,12 +270,14 @@ static bool repeats(int control) {
 /* The SDK owns one frame timer. A hold and a notice can both be pending. */
 static void schedule_next(im_window *w) {
     Calculator *a = w->user;
-    if (!a->notice && !repeats(a->down)) {
+    uint32_t now = im_host_now_ms(&a->host), delay_ms;
+    bool menu = a->result_menu && im_gesture_next_deadline_ms(&a->result_menu->context.gestures, now, &delay_ms);
+    if (!menu && !a->notice && !repeats(a->down)) {
         if (w->state && w->frame_timer_active) im_window_cancel_frame(w);
         return;
     }
-    uint32_t now = im_host_now_ms(&a->host);
     int32_t wait = a->notice ? (int32_t)(a->notice_until - now) : INT32_MAX;
+    if (menu && (int32_t)delay_ms < wait) wait = (int32_t)delay_ms;
     int32_t hold = (int32_t)(a->repeat_at - now);
     if (repeats(a->down) && hold < wait) wait = hold;
     uint32_t delay = wait > 0 ? (uint32_t)wait : 1;
@@ -322,6 +297,11 @@ void calculator_tick(im_window *window) {
     uint32_t now = im_host_now_ms(&app->host);
     bool changed = app->notice && (int32_t)(now - app->notice_until) >= 0;
     if (changed) app->notice = NULL;
+    if (app->result_menu && im_menu_context_frame(&app->result_menu->context, now) &&
+        app->result_menu->menu.depth) {
+        cancel(app);
+        changed = true;
+    }
     if (repeats(app->down) && (int32_t)(now - app->repeat_at) >= 0) {
         changed = true;
         activate(window, app->down);
@@ -425,11 +405,8 @@ static bool dispatch(im_window *window, const im_event *e) {
             activate(window, HISTORY);
             return true;
         }
-        if (a->page == STANDARD_PAGE && e->mods == IM_MOD_CTRL && (e->key == 'C' || e->key == 'V')) {
-            if (e->key == 'C')
-                activate(window, RESULT);
-            else
-                paste(window);
+        if (e->mods == IM_MOD_CTRL && (e->key == 'C' || e->key == 'V')) {
+            calculator_clipboard(window, e->key == 'V');
             return true;
         }
         if (e->key == 9 && !(e->mods & ~IM_MOD_SHIFT)) return traverse(a, e->mods != 0, false);
@@ -489,8 +466,9 @@ bool calculator_event(im_window *window, const im_event *e) {
     bool holding = repeats(a->down);
     const char *notice = a->notice;
     uint32_t deadline = a->notice_until;
-    bool handled = dispatch(window, e);
-    if (holding != repeats(a->down) || notice != a->notice || deadline != a->notice_until)
+    bool handled = result_menu_input(window, e, hit(a, e->x, e->y) == RESULT) || dispatch(window, e);
+    bool contact = e->kind == IM_TOUCH_DOWN || e->kind == IM_TOUCH_UP || e->kind == IM_TOUCH_CANCEL;
+    if ((contact && a->result_menu) || holding != repeats(a->down) || notice != a->notice || deadline != a->notice_until)
         schedule_next(window);
     /* A cancelled press needs the SDK's repaint even for a modifier with no action. */
     return handled || (pressing && a->down == NO_CONTROL && e->kind != IM_THEME_CHANGED);
@@ -536,6 +514,12 @@ bool calculator_init(Calculator *a, im_window *window) {
 }
 
 void calculator_free(Calculator *a) {
+    if (a->result_menu) {
+        im_menu_flyout_close(&a->result_menu->menu);
+        im_popup_manager_destroy(&a->result_menu->manager);
+        calc_free(a->result_menu);
+        a->result_menu = NULL;
+    }
     im_title_bar_destroy(&a->caption);
     im_font_fallback_destroy(&a->fallback);
     im_win_font_fallback_store_destroy(&a->regional_fonts);

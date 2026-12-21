@@ -36,3 +36,7 @@ int display_word(DisplayLocale locale, const char *text, size_t len, int base, i
                  uint64_t *out);
 /* Widths measure the full string. On overflow scroll the unchanged text and copy all bytes. */
 bool display_fit(const DisplayMeasure *sizes, size_t count, int available, DisplayFit *out);
+
+/* Exact ungrouped exchange. A recurring number uses its reduced integer ratio. */
+int display_exchange(const Num *value, char *out, size_t capacity);
+int display_read_exchange(const char *text, size_t length, Num *out);

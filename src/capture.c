@@ -36,6 +36,8 @@ static void ink(im_text *out, uint32_t color) {
 }
 
 static const char *state_name(const Calculator *a) {
+    if (a->result_menu && a->result_menu->menu.depth) return "result-menu";
+    if (a->notice) return im_equal(a->notice, "Copied") ? "copied" : "copy-failed";
     return a->caption.options.inactive ? "inactive-window" : pages[a->page].state;
 }
 
@@ -161,13 +163,21 @@ static bool example(im_window *w) {
     return true;
 }
 
+/* Capture never writes to the user's clipboard. */
+static im_host_result capture_copy(void *ctx, const char *text, size_t n) {
+    (void)ctx;
+    return n == 6 && im_equal(text, "1435.2") ? IM_HOST_OK : IM_HOST_FAILED;
+}
+
 static bool capture(int count, char **args) {
     if (count != 7 || !im_equal(args[1], "--design-state") || !im_equal(args[3], "--theme") ||
         !im_equal(args[5], "--out") || !*args[6] || im_is_link(args[6]))
         return false;
     Page page = STANDARD_PAGE;
     bool inactive = im_equal(args[2], "inactive-window");
-    while (!inactive && page < PAGE_COUNT && !im_equal(args[2], pages[page].state))
+    bool menu = im_equal(args[2], "result-menu");
+    bool copied = im_equal(args[2], "copied"), failed = im_equal(args[2], "copy-failed");
+    while (!inactive && !menu && !copied && !failed && page < PAGE_COUNT && !im_equal(args[2], pages[page].state))
         page++;
     bool light = im_equal(args[4], "light");
     if (page == PAGE_COUNT || (!light && !im_equal(args[4], "dark"))) return false;
@@ -183,6 +193,13 @@ static bool capture(int count, char **args) {
     w.active = !inactive;
     bool ok = false;
     if (calculator_switch(&w, page) && (page != STANDARD_PAGE || example(&w))) {
+        if (menu) {
+            a.focus = RESULT;
+            w.event(&w, &(im_event){.kind=IM_KEY_DOWN, .key=0x5d});
+        } else if (copied || failed) {
+            a.host.clipboard_set_utf8 = failed ? NULL : capture_copy;
+            w.event(&w, &(im_event){.kind=IM_KEY_DOWN, .key='C', .mods=IM_MOD_CTRL});
+        }
         im_canvas canvas = {.width = a.width,
                             .height = a.height,
                             .scale = 1,
@@ -192,7 +209,7 @@ static bool capture(int count, char **args) {
 #ifdef CALCULATOR_FILE_FAULTS
             icon_failed = a.key_failed;
 #endif
-            ok = !a.failed && !a.key_failed && save(&a, &canvas, args[6]);
+            ok = !a.failed && !a.key_failed && im_equal(state_name(&a), args[2]) && save(&a, &canvas, args[6]);
             im_free(canvas.pixels);
         }
     }

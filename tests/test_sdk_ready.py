@@ -31,12 +31,20 @@ class SdkReady(unittest.TestCase):
         commits = ['a' * 40, 'b' * 40]
         receipt = dict(landed=commits, state='done', taker='impossible/apps')
         with mock.patch.object(sdk_ready, 'git', side_effect=['', None]) as git:
-            self.assertFalse(sdk_ready.restore_ready(receipt, 'c' * 40))
+            self.assertFalse(sdk_ready.request_ready(receipt, 'c' * 40))
             self.assertEqual(git.call_count, 2)
         with mock.patch.object(sdk_ready, 'git', return_value=''):
-            self.assertTrue(sdk_ready.restore_ready(receipt, 'c' * 40))
+            self.assertTrue(sdk_ready.request_ready(receipt, 'c' * 40))
             for bad in ([], ['--help'], [commits[0], 'bad']):
-                self.assertFalse(sdk_ready.restore_ready(dict(receipt, landed=bad), 'c' * 40))
+                self.assertFalse(sdk_ready.request_ready(dict(receipt, landed=bad), 'c' * 40))
+
+    def test_clipboard_waits_for_both_deliveries(self):
+        done = json.dumps(dict(state='done', taker='impossible/apps', landed=['a' * 40]))
+        with mock.patch.object(sdk_ready.subprocess, 'check_output', side_effect=[done, '{"state":"open"}']):
+            self.assertFalse(sdk_ready.delivered('clipboard', True))
+        with mock.patch.object(sdk_ready.subprocess, 'check_output', side_effect=[done, done]), \
+                mock.patch.object(sdk_ready, 'git', side_effect=['', '', '| [x] | D05 T01 §12 | Menus |']):
+            self.assertTrue(sdk_ready.delivered('clipboard', True))
 
     def test_every_need_has_its_probe(self):
         plan = json.loads((ROOT / "todo/plan.json").read_text(encoding="utf-8"))

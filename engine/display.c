@@ -216,3 +216,102 @@ int display_word(DisplayLocale locale, const char *text, size_t len, int base, i
     *out = negative ? (0 - value) & mask : value;
     return CALC_OK;
 }
+
+/* In a reduced fraction a decimal terminates iff the denominator has only factors 2 and 5.
+ * At most NUM_MAX_BITS - 1 places are needed. The scaled coefficient fits BIG_MAX_BITS. */
+static int remove_factor(Big *d, uint32_t factor) {
+    int count = 0;
+    while (!d->err && !big_is_one(d)) {
+        uint32_t rem = 0;
+        Big next = big_divmod_small(d, factor, &rem);
+        if (!next.err && rem) {
+            big_free(&next);
+            break;
+        }
+        big_free(d);
+        *d = next;
+        count++;
+    }
+    return count;
+}
+
+int display_exchange(const Num *value, char *out, size_t capacity) {
+    if (!out || !value || big_is_zero(&value->d)) return CALC_INVALID;
+    if (num_err(value)) return num_err(value);
+    Big rest = big_copy(&value->d);
+    int twos = remove_factor(&rest, 2), fives = remove_factor(&rest, 5);
+    bool ratio = !big_is_one(&rest);
+    int err = rest.err;
+    big_free(&rest);
+    if (err) return err;
+    int places = ratio ? 0 : twos > fives ? twos : fives;
+    Big scaled = big_copy(&value->n.m);
+    if (places) {
+        Big ten = big_pow10((uint32_t)places), factor = big_div(&ten, &value->d);
+        big_free(&scaled);
+        scaled = big_mul(&value->n.m, &factor);
+        big_free(&ten);
+        big_free(&factor);
+    }
+    if (scaled.err) {
+        err = scaled.err;
+        big_free(&scaled);
+        return err;
+    }
+    size_t n = 0, d = 0;
+    char *digits = big_to_decimal(&scaled, &n);
+    big_free(&scaled);
+    char *den = ratio ? big_to_decimal(&value->d, &d) : NULL;
+    size_t point = n > (size_t)places ? n - (size_t)places : 0;
+    size_t need = value->n.neg + (point ? point : 1) + (places ? (size_t)places + 1 : 0) + (ratio ? d + 1 : 0);
+    if (!digits || (ratio && !den)) err = CALC_MEMORY;
+    else if (need >= capacity) err = CALC_OVERFLOW;
+    else {
+        if (value->n.neg) *out++ = '-';
+        if (!point) *out++ = '0';
+        for (size_t i = 0; i < point; i++) *out++ = digits[i];
+        if (places) {
+            *out++ = '.';
+            for (size_t i = n; i < (size_t)places; i++) *out++ = '0';
+            for (size_t i = point; i < n; i++) *out++ = digits[i];
+        }
+        if (ratio) {
+            *out++ = '/';
+            memcpy(out, den, d);
+            out += d;
+        }
+        *out = 0;
+    }
+    calc_free(digits);
+    calc_free(den);
+    return err;
+}
+
+int display_read_exchange(const char *text, size_t length, Num *out) {
+    if (!text || !out) return CALC_INVALID;
+    if (length > DISPLAY_DIGITS * 2 + 32) return CALC_OVERFLOW;
+    size_t start = length && sign(*text), slash = start;
+    while (slash < length && digit(text[slash])) slash++;
+    if (slash == length || text[slash] != '/')
+        return display_paste((DisplayLocale){GROUP_NONE, '.'}, text, length, out);
+    if (start == slash || slash + 1 == length) return CALC_SYNTAX;
+    for (size_t i = slash + 1; i < length; i++)
+        if (!digit(text[i])) return CALC_SYNTAX;
+    Big n = big_from_decimal(text + start, slash - start);
+    Big d = big_from_decimal(text + slash + 1, length - slash - 1);
+    int err = n.err ? n.err : d.err;
+    if (!err && (big_bits(&n) > NUM_MAX_BITS || big_bits(&d) > NUM_MAX_BITS)) err = CALC_OVERFLOW;
+    if (err) {
+        big_free(&n);
+        big_free(&d);
+        return err;
+    }
+    Num value = num_make(int_from_big(n, *text == '-'), d);
+    err = num_err(&value);
+    if (err) num_free(&value);
+    else {
+        num_free(out);
+        *out = value;
+    }
+    return err;
+}

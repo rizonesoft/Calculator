@@ -129,6 +129,16 @@ static void label(Paint *p, PadRect box, const char *text, int weight, int size,
         }
         y = (box.y + centre / 2) * IM_ONE - baseline;
     }
+    if (end && text == p->app->notice && (txt_eq(text, "Copied") || txt_eq(text, "Copy failed. Try again."))) {
+        int side = px(p, 16);
+        PadRect icon = {x / IM_ONE - px(p, 5) - side, box.y + (box.h - side) / 2, side, side};
+        im_surface pixels = viewport;
+        pixels.scale = IM_ONE;
+        im_icon_id id = txt_eq(text, "Copied") ? IM_ICON_CHECKMARK : IM_ICON_WARNING;
+        if (icon.x >= box.x && !im_icon_draw_grid(&pixels, p->alloc, id, IM_ICON_REGULAR, IM_ICON_GRID_16,
+                                                   bounds(icon), color, color, false))
+            p->app->failed = true;
+    }
     if (!im_text_layout_draw(&viewport, p->alloc, &layout, &style, x, y)) p->app->failed = true;
     if (clipped && viewport.layers) im_layer_pop_clip(viewport.layers);
     im_text_layout_destroy(&layout);
@@ -145,7 +155,7 @@ static void first_row(Paint *p) {
                                     : a->hover == item->control ? IM_HOVER
                                                                 : IM_REST;
             im_draw_button(&p->surface, bounds(r), IM_BUTTON_SUBTLE, state);
-            if (a->focus == item->control) {
+            if (a->focus == item->control && !(a->result_menu && a->result_menu->menu.depth)) {
                 int offset = px(p, 3);
                 PadRect ring = {r.x - offset, r.y - offset, r.w + 2 * offset, r.h + 2 * offset};
                 im_stroke_argb(&p->surface, bounds(ring), corners(px(p, item->radius + 3)), px(p, 2) * IM_ONE,
@@ -280,13 +290,14 @@ static void control(Paint *p, int i) {
         im_fill_argb(&p->surface, rect, radius, c.pressed);
         p->surface.transform = NULL;
     }
-    if (i == a->focus) {
+    if (i == a->focus && !(a->result_menu && a->result_menu->menu.depth)) {
         if (k && i >= 5) {
             im_fixed offset = px(p, 3) * IM_ONE;
             rect = (im_rect){rect.left - offset, rect.top - offset, rect.right + offset, rect.bottom + offset};
             radius = corners(px(p, 9));
         }
         uint32_t ring = k && k->action == STD_KEY_BACKSPACE && !contrast ? c.ink : c.focus;
+        if (i == RESULT) ring = c.accent;
         im_stroke_argb(&p->surface, rect, radius, px(p, 2) * IM_ONE, ring);
     }
 }
@@ -298,6 +309,7 @@ void calculator_paint(im_window *window, im_canvas *canvas) {
         a->failed = true;
         return;
     }
+    if (a->width != canvas->width || a->height != canvas->height || dpi != a->dpi) result_menu_cancel(a);
     im_appearance appearance;
     if (im_host_appearance(&a->host, &appearance) != IM_HOST_OK) im_appearance_defaults(&appearance);
     int width = (canvas->width * 96 + dpi / 2) / dpi;
@@ -357,8 +369,11 @@ void calculator_paint(im_window *window, im_canvas *canvas) {
         a->body_count = 0;
         a->expression_overflow = 0;
         int top = px(&p, 72 + a->row.extra);
+        uint32_t message = c.dim;
+        if (a->notice && txt_eq(a->notice, "Copy failed. Try again."))
+            message = im_brush_over(&palette, IM_BRUSH_SystemFillColorCritical, 0, 0, IM_ONE);
         label(&p, (PadRect){px(&p, 9), top, a->width - 2 * px(&p, 9), px(&p, 96 + a->row.extra) - top},
-              a->notice ? a->notice : a->expression, 400, 15, c.dim, READOUT, false);
+              a->notice ? a->notice : a->expression, 400, 15, message, READOUT, false);
         control(&p, RESULT);
         for (int i = 0; i < RESULT; i++)
             control(&p, i);
@@ -370,5 +385,8 @@ void calculator_paint(im_window *window, im_canvas *canvas) {
               600, 43, c.ink, READOUT, true);
     }
     if (a->key_failed && retry && window->state) im_window_invalidate(window, 0, 0, a->width, a->height);
+    if (a->result_menu && a->result_menu->menu.depth)
+        im_popup_manager_paint(&a->result_menu->manager, &p.surface, a->result_menu->menu.work,
+                               im_host_now_ms(&a->host));
     if (window->backdrop_active) calculator_present(&p.surface);
 }
