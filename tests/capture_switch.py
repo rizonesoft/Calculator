@@ -83,6 +83,11 @@ def check(program, mode):
             buttons = [hit(x, 16) for x in (205, 251, 297)]
             assert buttons == [8, 9, 20], buttons  # Includes HTMAXBUTTON for native Snap Layouts.
             initial = placement()
+            assert user.PostMessageW(window, 0xa1, hit(24, 16), position(24, 16))  # WM_NCLBUTTONDOWN
+            wait_for(system_menu, 'caption icon did not open the system menu')
+            user.PostMessageW(window, 0x1f, 0, 0)  # WM_CANCELMODE
+            wait_for(lambda: not system_menu(), 'icon menu did not dismiss')
+            assert placement() == initial
             user.PostMessageW(window, 0x104, 32, 0x20390001)  # WM_SYSKEYDOWN, Alt+Space
             wait_for(system_menu, 'system menu did not open')
             user.PostMessageW(window, 0x1f, 0, 0)  # WM_CANCELMODE

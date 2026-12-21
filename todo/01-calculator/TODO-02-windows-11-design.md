@@ -407,7 +407,7 @@ The window that `src/standard.c` opens draws its own header. It gets the frame a
 
 **Requested-by:** impossible/apps 1797846268498862-19014c
 
-**SDK stamp requested 2026-12-21:** Adopt the D05 T01 §27 stamp 2e4c619ab171565f9299515275d6f1778904d456 for the caption gate. This records-only commit passed Site 50760977354 and pre-commit 50760977260. The implementation 99e09c4 passed Build 50745508268. Use a green build.yml descendant containing the stamp because the stamp itself has no build.yml run.
+**Resolved 2026-12-21:** Calculator 17da07f adopted SDK 87808d7 (Build 50787369211), including the D05 T01 §27 stamp 2e4c619, for requests 1797844639959060-78dd2c and 1797859800324752-c28f00. Calculator f8a4925 then adopted SDK 0dc2be4 (Build 50790921161) for 1797860297792823-a98f23. The caption icon now opens the native system menu on the private desktop. The pinned caption probe and all 30 tests passed.
 
 **Corrected 2026-12-21:** Calculator 7461c60 adopted SDK 99e09c4 (request 1797842831588055-5562b4). The API is present there. The pinned caption probe additionally requires the §27 stamp from 2e4c619 on a green SDK commit.
 
@@ -416,7 +416,7 @@ The SDK's title bar, with the program's icon and name, and nothing drawn in its 
 **Phase:** 2
 **Needs:** display-session, caption, restore
 
-**Parked 2026-12-21:** Impossible SDK owns native frame sizing. SDK 99e09c4 grows the restored rectangle by 11 px in height after maximise at minimum size and 155 px in width after minimise at user size on the 144 DPI private desktop. Request 1797845163806663-0f8da3 covers both cases in SDK `src/window.c` WM_GETMINMAXINFO. Request 1797844639959060-78dd2c asks for a green build containing the §27 stamp. Resume with a green pin containing both fixes. Keep the review record and the one design check.
+**Parked 2026-12-21:** Impossible SDK owns native frame sizing. SDK 99e09c4 grows the restored rectangle by 11 px in height after maximise at minimum size and 155 px in width after minimise at user size on the 144 DPI private desktop. Request 1797845163806663-0f8da3 covers both cases in SDK `src/window.c` WM_GETMINMAXINFO. Resume with a green pin containing the restore repair and verify both placements with `python3 tools/check_caption_restore.py`. Keep the review record and the one design check.
 **Surface:** yes
 **Fidelity:** `design/SPEC.md` "Window" and "Acceptance", `design/frames/`, `design/layout.json`.
 **Job:** know the window, move it and close it.
@@ -435,7 +435,7 @@ The SDK's title bar, with the program's icon and name, and nothing drawn in its 
 1. Adopt the SDK commit that meets the Need. Done when: the build passes on it.
 2. Host the title bar. Done when: the window behaves as any other.
 
-- [ ] Per `tools/sdk_needs.json`, build with an SDK that has the Windows 11 title bar, by moving `sdk.json` to a green commit in a commit of its own when the pinned one lacks it. Done when: `python3 tools/sdk_ready.py --pinned caption` exits 0 and the build passes. Cheaper substitute: an unpinned copy.
+- [x] Per `tools/sdk_needs.json`, build with an SDK that has the Windows 11 title bar, by moving `sdk.json` to a green commit in a commit of its own when the pinned one lacks it. Done when: `python3 tools/sdk_ready.py --pinned caption` exits 0 and the build passes. Cheaper substitute: an unpinned copy.
 - [x] Per Window in `design/SPEC.md`, host the title bar with the icon from `identity/` and the title Calculator in `src/window.c`. Done when: icon, title and the first row of the page are where `design/layout.json` has them. Cheaper substitute: a painted strip.
 - [ ] In `src/window.c` per Window, leave minimise, maximise, restore, close, snap choices, system menu and drag to the host. Done when: the walk over each passes by pointer, touch and keyboard. Cheaper substitute: a button of our own.
 - [x] In `src/paint.c` per Window, show the inactive window as the contract does. Done when: an inactive window has the plain surface and the paler title. Cheaper substitute: one look.
