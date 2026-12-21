@@ -131,6 +131,36 @@ class Native(unittest.TestCase):
             errors = restore.walk()
         self.assertEqual([e.split(':')[0] for e in errors], ['--minimum', '--resized'])
 
+    @unittest.skipIf(os.name == "nt", "WSL starts Windows programs")
+    def test_a_program_that_never_started_is_started_again(self):
+        # Stands in for WSL's launcher: arguments are python flags, helper, timeout, started marker, SDK, command.
+        fake = self.home / "launcher"
+        fake.write_text("""#!/bin/sh
+echo run >> "$0.runs"
+case $(cat "$0.mode") in
+slow) sleep 1; touch "$5"; exit 0;;
+once) [ $(wc -l < "$0.runs") = 1 ] && exit 1; touch "$5"; exit 0;;
+never) exit 1;;
+failed) touch "$5"; exit 1;;
+esac
+""")
+        fake.chmod(0o755)
+        runs = Path(f"{fake}.runs")
+        with mock.patch.dict(os.environ, WINDOWS_PYTHON=str(fake)), mock.patch.object(native, "windows_path", str):
+            for mode, count, error in (("slow", 1, None), ("once", 2, None), ("never", 2, OSError),
+                                       ("failed", 1, ValueError)):
+                with self.subTest(mode=mode):
+                    Path(f"{fake}.mode").write_text(mode)
+                    runs.unlink(missing_ok=True)
+                    # Five seconds of start-up would leave "slow" half a second and stop it. Start-up has its own allowance.
+                    limit = -4.5 if mode == "slow" else 5
+                    if error:
+                        with self.assertRaises(error):
+                            native.launch(["program"], True, limit)
+                    else:
+                        native.launch(["program"], True, limit)
+                    self.assertEqual(len(runs.read_text().splitlines()), count)
+
     def test_launch_failure(self):
         # A real file passes preflight, then the OS refuses to execute it.
         producer = self.program
@@ -260,9 +290,9 @@ if sys.argv[2] != 'early':
                 wait = subprocess.Popen.wait
 
                 def interrupt(process, timeout=None, marker=marker, wait=wait):
-                    if timeout == 10:
+                    if timeout == 5 + native.STARTUP:
                         import time
-                        for _ in range(100):
+                        for _ in range(20 * native.STARTUP):
                             if marker.exists():
                                 raise KeyboardInterrupt
                             time.sleep(.05)
@@ -279,4 +309,4 @@ for pid in sys.argv[1:]:
     h = k.OpenProcess(0x100000, False, int(pid))
     if h and k.WaitForSingleObject(h, 2000) != 0:
         sys.exit('process still running: ' + pid)
-""", *pids], check=True, timeout=6)
+""", *pids], check=True, timeout=native.STARTUP)

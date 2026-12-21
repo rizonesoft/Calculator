@@ -18,12 +18,14 @@ sys.path.insert(0, str(ROOT / "design"))
 import check_design as design
 
 TIMEOUT = 30
+# WSL can take many seconds to start a Windows program on a busy machine. That is never the program's own time.
+STARTUP = 30
 
 
 def windows_path(path):
     if os.name == "nt":
         return str(path)
-    return subprocess.check_output(["wslpath", "-w", str(path)], text=True, timeout=5).strip()
+    return subprocess.check_output(["wslpath", "-w", str(path)], text=True, timeout=STARTUP).strip()
 
 
 @functools.cache
@@ -41,13 +43,31 @@ def sdk_tools():
 
 
 def launch(command, windows, timeout):
-    if windows:
+    if not windows:
+        status = launch_once(command, False, timeout)
+    else:
         python = sys.executable if os.name == "nt" else os.environ.get("WINDOWS_PYTHON", "python.exe")
-        command = [python, "-I", "-B", windows_path(ROOT / "tools/windows_capture.py"), str(timeout),
-                   windows_path(sdk_tools()), *command]
+        with tempfile.TemporaryDirectory() as temp:
+            started = Path(temp) / "started"
+            command = [python, "-I", "-B", windows_path(ROOT / "tools/windows_capture.py"), str(timeout),
+                       windows_path(started), windows_path(sdk_tools()), *command]
+            status = launch_once(command, True, timeout)
+            # WSL also exits 1 when its link to Windows times out. Nothing ran, so nothing failed: start it again once.
+            if status and os.name != "nt" and not started.exists():
+                print(f"Windows never started the program (exit {status}), starting it again", flush=True)
+                status = launch_once(command, True, timeout)
+                if status and not started.exists():
+                    raise OSError(f"Windows never started the program, exit {status}")
+    if status == 124:
+        raise TimeoutError(f"timed out after {timeout} seconds")
+    if status:
+        raise ValueError(f"capture exited {status}")
+
+
+def launch_once(command, windows, timeout):
     process = subprocess.Popen(command, stdin=subprocess.PIPE, start_new_session=os.name != "nt")
     try:
-        status = process.wait(timeout=timeout + (5 if windows else 0))
+        status = process.wait(timeout=timeout + (STARTUP if windows else 0))
     finally:
         process.stdin.close()  # Windows job owner also exits on pipe closure.
         if windows and process.poll() is None:
@@ -61,10 +81,7 @@ def launch(command, windows, timeout):
             except ProcessLookupError:
                 pass
         process.wait()
-    if status == 124:
-        raise TimeoutError(f"timed out after {timeout} seconds")
-    if status:
-        raise ValueError(f"capture exited {status}")
+    return status
 
 
 def read_output(path, maximum):
@@ -173,8 +190,8 @@ def capture_temp():
         return None
     python = os.environ.get("WINDOWS_PYTHON", "python.exe")
     path = subprocess.check_output([python, "-I", "-c", "import tempfile; print(tempfile.gettempdir())"],
-                                   text=True, timeout=5).strip()
-    return subprocess.check_output(["wslpath", "-u", path], text=True, timeout=5).strip()
+                                   text=True, timeout=STARTUP).strip()
+    return subprocess.check_output(["wslpath", "-u", path], text=True, timeout=STARTUP).strip()
 
 
 def run(program, requested, restrictions, scratch=None, timeout=TIMEOUT):
