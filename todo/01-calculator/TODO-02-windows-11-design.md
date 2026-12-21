@@ -403,6 +403,10 @@ The window that `src/standard.c` opens draws its own header. It gets the frame a
 
 ## 10. Windows 11 title bar
 
+> **Started:** 2026-12-21T09:17Z
+
+**Corrected 2026-12-21:** Calculator 7461c60 adopted SDK 99e09c4 (request 1797842831588055-5562b4). The API is present there. The pinned caption probe additionally requires the §27 stamp from 2e4c619 on a green SDK commit.
+
 The SDK's title bar, with the program's icon and name, and nothing drawn in its place.
 
 **Phase:** 2
@@ -412,18 +416,22 @@ The SDK's title bar, with the program's icon and name, and nothing drawn in its 
 **Job:** know the window, move it and close it.
 **Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
 **Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
-**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files. Use WSL Python 3 and Windows Python on the SDK private desktop. Preserve exclusive capture publication, refusal of links and occupied paths and cleanup on failure.
+
+**Input proof:** Exercise the native caption on the private desktop including minimum size, DPI transitions, hit boundaries, icon, drag, double-click, system menu, button and snap routing, activation and non-caption input. Verify setup failure and recovery without publishing a false successful frame. Retain the existing first-row and page tests.
+
+**Capture proof:** Standard and Inactive window are complete designs. Compare both in both themes, including the real title, icon and surface. Verify the title and first row independently on the partial pages. Their bodies and the small-window return button belong to §§16 through 21. Do not change the approved frames or thresholds.
 
 **Build order:**
 
 1. Adopt the SDK commit that meets the Need. Done when: the build passes on it.
 2. Host the title bar. Done when: the window behaves as any other.
 
-- [ ] Build with an SDK that has the Windows 11 title bar, by moving `sdk.json` to a green commit in a commit of its own when the pinned one lacks it. Done when: `python3 tools/sdk_ready.py --pinned caption` exits 0 and the build passes. Cheaper substitute: an unpinned copy.
-- [ ] Host the title bar with the icon from `identity/` and the title Calculator in `src/window.c`. Done when: icon, title and the first row of the page are where `design/layout.json` has them. Cheaper substitute: a painted strip.
-- [ ] Leave minimise, maximise, restore, close, snap choices, system menu and drag to the host. Done when: the walk over each passes by pointer, touch and keyboard. Cheaper substitute: a button of our own.
-- [ ] Show the inactive window as the contract does. Done when: an inactive window has the plain surface and the paler title. Cheaper substitute: one look.
-- [ ] Compare the states that are built with the title bar in them. Done when: `python3 tools/check_native.py` passes for each of them without `--below-title`. Cheaper substitute: the rest of the window.
+- [ ] Per `tools/sdk_needs.json`, build with an SDK that has the Windows 11 title bar, by moving `sdk.json` to a green commit in a commit of its own when the pinned one lacks it. Done when: `python3 tools/sdk_ready.py --pinned caption` exits 0 and the build passes. Cheaper substitute: an unpinned copy.
+- [ ] Per Window in `design/SPEC.md`, host the title bar with the icon from `identity/` and the title Calculator in `src/window.c`. Done when: icon, title and the first row of the page are where `design/layout.json` has them. Cheaper substitute: a painted strip.
+- [ ] In `src/window.c` per Window, leave minimise, maximise, restore, close, snap choices, system menu and drag to the host. Done when: the walk over each passes by pointer, touch and keyboard. Cheaper substitute: a button of our own.
+- [ ] In `src/paint.c` per Window, show the inactive window as the contract does. Done when: an inactive window has the plain surface and the paler title. Cheaper substitute: one look.
+- [ ] In `tests/test_window.py` per Acceptance, compare the states that are built with the title bar in them. Done when: `python3 tools/check_native.py` passes for each of them without `--below-title`. Cheaper substitute: the rest of the window.
 - [ ] Commit: `window: the Windows 11 title bar`
 
 **Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.
