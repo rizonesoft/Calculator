@@ -31,7 +31,7 @@ Sections: 8 | Checklist items: 41
 
 ### Phase 2: Window
 
-Sections: 26 | Checklist items: 157
+Sections: 26 | Checklist items: 159
 
 | Status | Reference   | Deliverable                                 | Needs                           | Items |
 | ------ | ----------- | ------------------------------------------- | ------------------------------- | ----- |
@@ -45,7 +45,7 @@ Sections: 26 | Checklist items: 157
 | [-]    | D01 T01 §6  | OS roadmap                                  | none                            | 3     |
 | [x]    | D01 T02 §8  | Selenium UI and the colours of the contract | display-session, sdk-activation | 6     |
 | [x]    | D01 T02 §9  | Window, first row and pages                 | display-session, page-window    | 8     |
-| [ ]    | D01 T02 §10 | Windows 11 title bar                        | display-session, caption        | 6     |
+| [ ]    | D01 T02 §10 | Windows 11 title bar                        | display-session, caption        | 8     |
 | [x]    | D01 T02 §12 | Backspace symbol                            | display-session, sdk-backspace  | 6     |
 | [x]    | D01 T02 §11 | Standard                                    | display-session, text, region   | 9     |
 | [ ]    | D01 T02 §13 | Copy and paste                              | display-session, menus          | 6     |
@@ -81,4 +81,4 @@ Sections: 1 | Checklist items: 3
 
 Progress: 13/38 verified sections, 8 withdrawn, 4 ready to run now.
 
-Checklist: 79/218 items completed (includes Commit items).
+Checklist: 79/220 items completed (includes Commit items).

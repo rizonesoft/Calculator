@@ -420,7 +420,9 @@ The SDK's title bar, with the program's icon and name, and nothing drawn in its 
 
 **Input proof:** Exercise the native caption on the private desktop including minimum size, DPI transitions, hit boundaries, icon, drag, double-click, system menu, button and snap routing, activation and non-caption input. Verify setup failure and recovery without publishing a false successful frame. Retain the existing first-row and page tests.
 
-**Capture proof:** Standard and Inactive window are complete designs. Compare both in both themes, including the real title, icon and surface. Verify the title and first row independently on the partial pages. Their bodies and the small-window return button belong to §§16 through 21. Do not change the approved frames or thresholds.
+**Corrected 2026-12-21 after plan review:** In `tests/capture_switch.py` verify hit tests and resulting placement, minimise, maximise, restore, system menu by keyboard and dismissal, drag and double-click, close and clean process exit. Exercise mouse, touch and pen input including cancellation without changing the calculation. Windows owns the native buttons and snap chooser.
+
+**Capture proof:** Standard and Inactive window are complete designs. Compare both in both themes, including the real title, icon and surface. Verify the title and first row independently on ordinary partial pages. Keep on top has neither. Verify its 32 px compact caption, icon, drag and native reservations without the title or first row. Their bodies and the small-window return button belong to §§16 through 21. Do not change the approved frames or thresholds.
 
 **Build order:**
 
@@ -431,7 +433,9 @@ The SDK's title bar, with the program's icon and name, and nothing drawn in its 
 - [ ] Per Window in `design/SPEC.md`, host the title bar with the icon from `identity/` and the title Calculator in `src/window.c`. Done when: icon, title and the first row of the page are where `design/layout.json` has them. Cheaper substitute: a painted strip.
 - [ ] In `src/window.c` per Window, leave minimise, maximise, restore, close, snap choices, system menu and drag to the host. Done when: the walk over each passes by pointer, touch and keyboard. Cheaper substitute: a button of our own.
 - [ ] In `src/paint.c` per Window, show the inactive window as the contract does. Done when: an inactive window has the plain surface and the paler title. Cheaper substitute: one look.
-- [ ] In `tests/test_window.py` per Acceptance, compare the states that are built with the title bar in them. Done when: `python3 tools/check_native.py` passes for each of them without `--below-title`. Cheaper substitute: the rest of the window.
+- [ ] In `src/capture.c` per Window, add `inactive-window` with the Standard example. Done when: its own output names and inactive appearance pass in both themes and reactivation restores the title and icon. Cheaper substitute: a renamed active frame.
+- [ ] In `src/capture.c` per Acceptance, serialize the live surface and title before the first row. Done when: bounds, type, ink, full 160 degree gradient with middle stop or plain fill match and missing, displaced or restyled titles fail. Cheaper substitute: reference metadata.
+- [ ] In `tests/test_window.py` per Acceptance, compare the states that are built with the title bar in them. Done when: `python3 tools/check_native.py Standard inactive-window` passes without `--below-title`. Cheaper substitute: the rest of the window.
 - [ ] Commit: `window: the Windows 11 title bar`
 
 **Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.
