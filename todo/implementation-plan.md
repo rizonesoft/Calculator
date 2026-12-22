@@ -31,7 +31,7 @@ Sections: 8 | Checklist items: 41
 
 ### Phase 2: Window
 
-Sections: 33 | Checklist items: 203
+Sections: 33 | Checklist items: 204
 
 | Status | Reference   | Deliverable                                 | Needs                             | Items |
 | ------ | ----------- | ------------------------------------------- | --------------------------------- | ----- |
@@ -57,7 +57,7 @@ Sections: 33 | Checklist items: 203
 | [ ]    | D01 T02 §19 | Date calculation                            | display-session, dates, menus     | 6     |
 | [ ]    | D01 T02 §20 | Settings                                    | display-session, settings         | 6     |
 | [ ]    | D01 T02 §23 | Screen reader                               | display-session, uia              | 8     |
-| [ ]    | D01 T02 §29 | Speed and resource limits                   | display-session                   | 12    |
+| [ ]    | D01 T02 §29 | Speed and resource limits                   | display-session                   | 13    |
 | [ ]    | D01 T02 §21 | Keep on top                                 | display-session                   | 5     |
 | [ ]    | D01 T02 §22 | What waits for the next start               | display-session                   | 5     |
 | [ ]    | D01 T02 §24 | Resize and maximise                         | display-session                   | 4     |
@@ -88,4 +88,4 @@ Sections: 1 | Checklist items: 3
 
 Progress: 14/45 verified sections, 8 withdrawn, 5 ready to run now.
 
-Checklist: 91/265 items completed (includes Commit items).
+Checklist: 91/266 items completed (includes Commit items).
