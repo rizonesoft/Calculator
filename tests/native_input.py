@@ -376,7 +376,9 @@ def probe(desk):
     subprocess.run(['reg', 'query', r'HKCU\Control Panel\Desktop', '/v', 'WindowArrangementActive'], stdout=sys.stdout)
 
     def watch(label, act, seconds=6):
-        before = windows(user)
+        before, screen = windows(user), w.HDC(user.GetDC(None))
+        points = [(x, y) for x in range(0, user.GetSystemMetrics(0), 16) for y in range(0, user.GetSystemMetrics(1), 16)]
+        old = [ct.windll.gdi32.GetPixel(screen, *point) for point in points]
         act()
         end, seen = time.monotonic() + seconds, {}
         while time.monotonic() < end:
@@ -384,6 +386,11 @@ def probe(desk):
                 if before.get(other) != what:
                     seen[other] = what
             time.sleep(.05)
+        new = [ct.windll.gdi32.GetPixel(screen, *point) for point in points]
+        user.ReleaseDC(None, screen)
+        differ = [point for point, a, b in zip(points, old, new) if a != b]
+        area = differ and [min(x for x, _ in differ), min(y for _, y in differ), max(x for x, _ in differ), max(y for _, y in differ)]
+        print('  probe pixels', label, len(differ), 'in', area, 'Calculator', desk.place(), flush=True)
         print('  probe', label, list(seen.values()), 'cursor', cursor(), 'metrics',
               [user.GetSystemMetrics(n) for n in (19, 43, 94, 95, 0, 1)], flush=True)
 
@@ -398,11 +405,13 @@ def probe(desk):
             desk.mouse(x + step, y)
             time.sleep(.03)
 
+    subprocess.run(['tasklist'], stdout=sys.stdout)
     for size in ('small', 'large'):
         if size == 'large':
             print('  probe display', Display(user).largest())
             desk.front()
         watch(size + ' rest', rest)
+        desk.front()
         desk.mouse(*desk.screen(112, 100))
         watch(size + ' win+z', lambda: desk.key(0x5B, ord('Z')))
         desk.key(27)
