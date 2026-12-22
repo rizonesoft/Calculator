@@ -5,6 +5,7 @@ runs where nobody works, and refuses everywhere else before it opens a window.
 """
 import ctypes as ct
 from ctypes import wintypes as w
+import faulthandler
 import os
 import subprocess
 import sys
@@ -101,11 +102,22 @@ class Desk:
 
         try:
             wait_for(opened, 'Calculator did not open', 20)
-            wait_for(lambda: user.GetForegroundWindow() == self.window.value, 'Calculator did not come to the front')
             wait_for(self.drawn, 'Calculator did not draw its title bar')
+            self.front()
         except BaseException:
             self.end()
             raise
+
+    def front(self):
+        """A program that starts on its own can stay behind what the image has open. Then a click brings it forward."""
+        in_front = lambda: self.user.GetForegroundWindow() == self.window.value
+        try:
+            wait_for(in_front, '', 3)
+        except AssertionError:
+            print('  in front:', windows(self.user).get(self.user.GetForegroundWindow()), 'of',
+                  list(windows(self.user).values()), flush=True)
+            self.click(*self.screen(112, 16))
+            wait_for(in_front, 'Calculator did not come to the front')
 
     def drawn(self):
         """The first frame sets the title bar and the size. Input can arrive before it."""
@@ -365,12 +377,12 @@ class Display:
         assert self.user.DisplayConfigSetDeviceInfo(info) == 0, percent
 
     def largest(self):
-        """The most pixels the display has."""
+        """The most pixels the display has, up to 3840 by 2160, which is enough for every scale to 300 percent."""
         mode, best, index = (ct.c_uint16 * 110)(), None, 0
         mode[34] = 220
         while self.user.EnumDisplaySettingsW(None, index, mode):
             size = mode[86] | mode[87] << 16, mode[88] | mode[89] << 16
-            if best is None or size[0] * size[1] > best[0][0] * best[0][1]:
+            if size[0] <= 3840 and size[1] <= 2160 and (best is None or size[0] * size[1] > best[0][0] * best[0][1]):
                 best = size, bytes(mode)
             index += 1
         chosen = (ct.c_char * 220).from_buffer_copy(best[1])
@@ -383,10 +395,12 @@ def scale_changes(desk):
     """Every scale the display offers reaches the open window: its size, the caption and the first row follow."""
     user, window = desk.user, desk.window
     display = Display(user)
-    print('  display', display.largest(), 'offers', display.scales(), flush=True)
+    print('  the display offers', display.scales(), flush=True)
+    print('  and at', display.largest(), display.scales(), flush=True)
     offered = display.scales()
     desk.sure(user.SetWindowPos(window, None, 8, 8, 0, 0, 0x15))  # Room for the largest scale. Keep size and order.
     for percent in (*offered[1:], *offered[-2::-1]):
+        print(f'  to {percent}%', flush=True)
         display.scale(percent)
         dpi = 96 * percent // 100
         wait_for(lambda: user.GetDpiForWindow(window) == dpi, f'no change to {percent}%', 10)
@@ -425,7 +439,7 @@ def scale_changes(desk):
         print(f'  {percent}% ok', flush=True)
 
 
-def walk(desk, name, kind):
+def walk(desk, name, kind, scales):
     """Every step runs, so that one failure does not hide another. Returns the names of those that failed."""
     def press(x, y):
         if kind is None:
@@ -449,9 +463,8 @@ def walk(desk, name, kind):
     steps = [('drag and cancel', lambda: drag(desk, kind)), ('buttons', lambda: buttons(desk, press)),
              ('system menu', lambda: system_menu(desk, press)), ('snap choices', lambda: snap(desk, kind)),
              ('calculation', keep)]
-    if kind is None:
-        steps += [('scale changes', lambda: scale_changes(desk)),
-                  ('calculation after them', lambda: desk.value() == '1234' or fail('it changed'))]
+    if scales:
+        steps = [('scale changes', lambda: scale_changes(desk)), ('calculation', keep)]
     failed = []
     for step, act in (*steps, ('close', close)):
         try:
@@ -464,17 +477,14 @@ def walk(desk, name, kind):
     return failed
 
 
-def fail(why):
-    raise AssertionError(why)
-
-
-def check(program):
-    """One walk for each device."""
+def check(program, scales):
+    """One walk for each device, or one through the scales of the display."""
     failed = []
-    for name, kind in (('touch', TOUCH), ('pen', PEN), ('mouse', None)):
+    faulthandler.dump_traceback_later(300, exit=True)
+    for name, kind in (('mouse', None),) if scales else (('touch', TOUCH), ('pen', PEN), ('mouse', None)):
         desk = Desk(program)
         try:
-            failed += walk(desk, name, kind)
+            failed += walk(desk, name, kind, scales)
         except Exception:
             failed.append(name)
             traceback.print_exc()
@@ -489,4 +499,4 @@ if __name__ == '__main__':
     if not hosted(os.environ, os.name):
         print('REFUSED: this needs a hosted GitHub Windows runner')
         raise SystemExit(REFUSED)
-    check(sys.argv[1])
+    check(sys.argv[1], 'scales' in sys.argv[2:])

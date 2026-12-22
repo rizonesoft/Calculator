@@ -73,6 +73,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, windows-11-arm]
+        part: [devices, scales]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
@@ -87,4 +88,4 @@ jobs:
           name: program
           path: Calculator/build/windows
       - name: Operate the title bar
-        run: python Calculator/tests/native_input.py Calculator\build\windows\Calculator.exe
+        run: python Calculator/tests/native_input.py Calculator\build\windows\Calculator.exe ${{ matrix.part }}
