@@ -29,6 +29,7 @@ When `git status` at your start shows changes under `docs/phase-runs/` only, a r
 ## The SDK and the OS
 
 - **The SDK is the one you talk to.** A control, behaviour or fix that a second program could use belongs in Impossible SDK, never here. One you can make yourself you contribute, as `docs/unattended-prompt.md` says (`../SDK/tools/contribute.py`). A larger one, or a question, you ask for with `helio --as impossible/calculator ask impossible/apps '<subject>'`, naming the file and line or the missing function, and what it must do. Go on with another row while you wait; the answer names the commit to pin.
+- Start every full build, full suite, proof, site build and browser run as `bosun run -- <command>`, in the background, with at most two parallel workers (operator, 2026-12-23). A chain goes in a script: `bosun run -- bash <script>`. A targeted test needs no queue.
 - `sdk.json` pins the SDK. Move it only to a commit whose `build.yml` run is green, in a commit of its own, with `python3 ../SDK/tools/app_build.py .` passing on it.
 - **Nothing is asked of the OS by message.** What this program needs from Impossible OS is declared in `app.json` under `needs` and never waited for: committed on main, it becomes a section of the OS roadmap by itself. The OS imports the finished program later, in a section it already has.
 
@@ -78,7 +79,7 @@ Follow `.codex/skills/process-todo-section/SKILL.md` step by step: plan, build, 
 
 ## Keep going
 
-Keep every commit on main building with `python3 ../SDK/tools/app_build.py .` and importable by Impossible OS: the engine calls no system function and uses no floating point.
+Keep every commit on main building with `bosun run -- python3 ../SDK/tools/app_build.py .` and importable by Impossible OS: the engine calls no system function and uses no floating point.
 
 Build your rows to done (stamped, pushed, and CI green where the repository has CI) one after another without stopping to report. A blocked row is parked and never ends the run. You stop only when no row is ready, for the halt class in the mandate, or when a broken gate, hook, CI service or reviewer you may not repair would stop every row.
 
