@@ -103,9 +103,6 @@ class Desk:
         try:
             wait_for(opened, 'Calculator did not open', 20)
             wait_for(self.drawn, 'Calculator did not draw its title bar')
-            for other, (name, _) in windows(user).items():  # The job's own consoles and the image's messages.
-                if name in ('ConsoleWindowClass', 'CASCADIA_HOSTING_WINDOW_CLASS', '#32770'):
-                    user.ShowWindowAsync(w.HWND(other), 6)  # SW_MINIMIZE
             self.front()
         except BaseException:
             self.end()
@@ -113,6 +110,9 @@ class Desk:
 
     def front(self):
         """A program that starts on its own can stay behind what the image has open. Then a click brings it forward."""
+        for other, (name, _) in windows(self.user).items():  # The job's own consoles and the image's messages.
+            if name in ('ConsoleWindowClass', 'CASCADIA_HOSTING_WINDOW_CLASS', '#32770'):
+                self.user.ShowWindowAsync(w.HWND(other), 6)  # SW_MINIMIZE
         in_front = lambda: self.user.GetForegroundWindow() == self.window.value
         try:
             wait_for(in_front, '', 3)
@@ -129,7 +129,9 @@ class Desk:
         client = w.RECT()
         self.sure(self.user.GetClientRect(self.window, ct.byref(client)))
         dpi = self.user.GetDpiForWindow(self.window)
-        return (client.right, client.bottom) == tuple((v * dpi + 48) // 96 for v in (320, 481))
+        left, top, right, bottom = self.place()
+        return (client.right, client.bottom) == tuple((v * dpi + 48) // 96 for v in (320, 481)) and \
+            bottom - top - client.bottom < 20 * dpi // 96  # A title bar of Windows' own is taller.
 
     def end(self):
         if self.app.poll() is None:
@@ -322,8 +324,9 @@ def choices(desk, kind, x, y):
     """What Windows opens over a maximise button that the pointer rests on, or that a finger or a pen holds."""
     before = set(windows(desk.user))
     if kind is None:
-        desk.mouse(x - 1, y)
-        desk.mouse(x, y)
+        for step in range(-8, 1):  # The pointer comes over the button and rests there.
+            desk.mouse(x + step, y)
+            time.sleep(.03)
     else:
         desk.contact(kind, x, y, DOWN)
     seen, end = {}, time.monotonic() + 3
@@ -491,6 +494,7 @@ def walk(desk, name, kind, scales):
     failed = []
     for step, act in (*steps, ('close', close)):
         try:
+            desk.front()
             act()
             print(name, step, 'ok', flush=True)
         except Exception:

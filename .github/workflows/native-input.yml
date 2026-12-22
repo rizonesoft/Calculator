@@ -93,7 +93,7 @@ jobs:
         run: |
           Stop-Process -Name WWAHost, CloudExperienceHostBroker, UserOOBEBroker -Force -ErrorAction SilentlyContinue
           Start-Sleep 5  # The Start menu opens in its place.
-          Stop-Process -Name StartMenuExperienceHost, SearchHost -Force -ErrorAction SilentlyContinue
+          Stop-Process -Name StartMenuExperienceHost, SearchHost, wsl -Force -ErrorAction SilentlyContinue
           Start-Sleep 5
           exit 0
       - name: Operate the title bar
