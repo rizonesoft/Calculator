@@ -148,7 +148,8 @@ class Desk:
         dpi = self.user.GetDpiForWindow(self.window)
         point = w.POINT((x * dpi + 48) // 96, (y * dpi + 48) // 96)
         self.sure(self.user.ClientToScreen(self.window, ct.byref(point)))
-        assert self.user.GetAncestor(w.HWND(self.user.WindowFromPoint(point)), 2) == self.window.value, (x, y)
+        top = self.user.GetAncestor(w.HWND(self.user.WindowFromPoint(point)), 2)
+        assert top == self.window.value, (x, y, windows(self.user).get(top, top))
         return point.x, point.y
 
     def state(self, bit):
@@ -403,24 +404,22 @@ def scale_changes(desk):
     display = Display(user)
     print('  the display offers', display.scales(), flush=True)
     print('  and at', display.largest(), display.scales(), flush=True)
-    for percent in (200, 300):
-        try:
-            display.scale(percent)
-        except AssertionError:
-            print(f'  {percent}% is refused', flush=True)
-        else:
-            time.sleep(1)
-            print(f'  asked for {percent}%: DPI', user.GetDpiForWindow(window), flush=True)
     offered = display.scales()
     desk.sure(user.SetWindowPos(window, None, 8, 8, 0, 0, 0x15))  # Room for the largest scale. Keep size and order.
-    for percent in (*offered[1:], *offered[-2::-1]):
+    for percent in (*offered[1:], *offered[-2::-1], offered[-1], 125, 100):
         print(f'  to {percent}%', flush=True)
         display.scale(percent)
         dpi = 96 * percent // 100
         wait_for(lambda: user.GetDpiForWindow(window) == dpi, f'no change to {percent}%', 10)
-        time.sleep(.5)
-        client = w.RECT()
-        desk.sure(user.GetClientRect(window, ct.byref(client)))
+        seen, end = [], time.monotonic() + 3
+        while time.monotonic() < end:
+            client = w.RECT()
+            desk.sure(user.GetClientRect(window, ct.byref(client)))
+            now = client.right, client.bottom, desk.place()
+            if now not in seen:
+                seen.append(now)
+            time.sleep(.01)
+        print('  sizes:', seen, flush=True)
         assert (client.right, client.bottom) == tuple((v * dpi + 48) // 96 for v in (320, 481)), \
             (percent, client.right, client.bottom)
 
@@ -466,7 +465,8 @@ def walk(desk, name, kind, scales):
     press = desk.click if kind is None else tap
 
     def keep():
-        assert desk.value() == '123', 'the title bar changed the calculation'
+        value = desk.value()
+        assert value == '123', f'the title bar changed the calculation to {value}'
         desk.key(ord('4'))
         assert desk.value() == '1234', 'typing did not go on'
 
