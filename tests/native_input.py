@@ -348,15 +348,16 @@ def choices(desk, window, kind, x, y):
     while time.monotonic() < end:
         if kind is not None:
             desk.contact(kind, x, y, MOVE)
-        for window, what in windows(desk.user).items():
+        for other, what in windows(desk.user).items():
             left, top, right, _ = what[1]
-            if window not in before and left <= x <= right and y - 16 <= top <= y + 160:  # Under the button.
-                seen[window] = what
+            if other not in before and left <= x <= right and y - 16 <= top <= y + 160:  # Under the button.
+                seen[other] = what
         time.sleep(.05)
     if kind is not None:
         desk.contact(kind, x, y, CANCEL)
     time.sleep(.5)
     now = place()
+    print('  held at', (x, y), 'from', was, 'to', now, flush=True)
     if now != was:
         desk.user.ShowWindow(window, 9)  # SW_RESTORE
         time.sleep(.5)
