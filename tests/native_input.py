@@ -3,6 +3,7 @@
 A private desktop receives no real input, and injected input on a person's own desktop could land in their work. So this
 runs where nobody works, and refuses everywhere else before it opens a window.
 """
+import contextlib
 import ctypes as ct
 from ctypes import wintypes as w
 import faulthandler
@@ -175,9 +176,9 @@ class Desk:
                                  f'{tasks.stdout.strip()}')
         return point.x, point.y
 
-    def state(self, bit):
+    def state(self, bit, thread=None):
         info = GuiThreadInfo(cbSize=ct.sizeof(GuiThreadInfo))
-        self.sure(self.user.GetGUIThreadInfo(self.thread, ct.byref(info)))
+        self.sure(self.user.GetGUIThreadInfo(thread or self.thread, ct.byref(info)))
         return bool(info.flags & bit)
 
     def moving(self):
@@ -196,9 +197,9 @@ class Desk:
         self.mouse(x, y, 2)
         self.mouse(x, y, 4)
 
-    def key(self, *keys):
+    def key(self, *keys, window=None):
         # Ctrl+C in the console that runs this job would end the job.
-        assert self.user.GetForegroundWindow() == self.window.value, 'the keys would go to another window'
+        assert self.user.GetForegroundWindow() == (window or self.window).value, 'the keys would go to another window'
         for up, order in ((0, keys), (2, keys[::-1])):
             for key in order:
                 event = Input(1, Either(key=Key(key, 0, up, 0, 0)))
@@ -293,16 +294,34 @@ def buttons(desk, press):
     wait_for(lambda: user.GetForegroundWindow() == window.value, 'it did not come back to the front')
 
 
-def system_menu(desk, press):
-    """The icon opens the system menu and Escape puts it away."""
-    before = desk.place()
-    press(*desk.screen(24, 16))
-    wait_for(lambda: desk.state(8), 'the icon did not open the system menu')  # GUI_SYSTEMMENUMODE
+def escapes(desk, window, press, x, y):
+    """Open the system menu with the icon at this point, and count the Escapes that end it."""
+    thread = desk.user.GetWindowThreadProcessId(window, None)
+    press(x, y)
+    wait_for(lambda: desk.state(8, thread), 'the icon did not open the system menu')  # GUI_SYSTEMMENUMODE
     time.sleep(.5)
-    assert desk.state(8), 'the system menu closed on its own'
-    desk.key(27)
-    wait_for(lambda: not desk.state(4), 'Escape did not close the system menu')  # GUI_INMENUMODE
+    assert desk.state(8, thread), 'the system menu closed on its own'
+    for count in range(1, 4):
+        desk.key(27, window=window)
+        time.sleep(.5)
+        if not desk.state(4, thread):  # GUI_INMENUMODE
+            return count
+    raise AssertionError('Escape did not close the system menu')
+
+
+def system_menu(desk, press):
+    """The icon opens the system menu, and Escape puts it away as it does for a standard window."""
+    before = desk.place()
+    ours = escapes(desk, desk.window, press, *desk.screen(24, 16))
     assert desk.place() == before
+    with standard_window(desk) as (window, rect):
+        desk.sure(desk.user.SetForegroundWindow(window))
+        y = rect.top + 16
+        icon = [x for x in range(rect.left, rect.right) if desk.user.SendMessageW(window, 0x84, 0, y << 16 | x & 0xffff) == 3]
+        standard = escapes(desk, window, press, sum(icon) // len(icon), y)
+    print('  Escapes that end the system menu:', ours, 'and of a standard window:', standard, flush=True)
+    desk.front()
+    assert ours == standard
 
 
 def windows(user):
@@ -330,6 +349,22 @@ window.title('Standard window')
 window.geometry('500x300+%d+20' % (window.winfo_screenwidth() - 600))
 window.mainloop()
 """
+
+
+@contextlib.contextmanager
+def standard_window(desk):
+    """A window whose title bar is all Windows' own, with its rectangle."""
+    user = desk.user
+    other = subprocess.Popen([sys.executable, '-c', STANDARD_WINDOW])
+    try:
+        wait_for(lambda: user.IsWindowVisible(w.HWND(user.FindWindowW(None, 'Standard window'))), 'no standard window', 20)
+        time.sleep(.5)
+        window, rect = w.HWND(user.FindWindowW(None, 'Standard window')), w.RECT()
+        desk.sure(user.GetWindowRect(window, ct.byref(rect)))
+        yield window, rect
+    finally:
+        other.kill()
+        other.wait()
 
 
 def choices(desk, window, kind, x, y):
@@ -374,18 +409,10 @@ def snap(desk, kind):
     user, place = desk.user, desk.place()
     ours = choices(desk, desk.window, kind, *desk.screen(251, 16))
     assert desk.place() == place
-    other = subprocess.Popen([sys.executable, '-c', STANDARD_WINDOW])
-    try:
-        wait_for(lambda: user.IsWindowVisible(w.HWND(user.FindWindowW(None, 'Standard window'))), 'no standard window', 20)
-        time.sleep(.5)
-        window, rect = w.HWND(user.FindWindowW(None, 'Standard window')), w.RECT()
-        desk.sure(user.GetWindowRect(window, ct.byref(rect)))
+    with standard_window(desk) as (window, rect):
         y = rect.top + 16
         button = [x for x in range(rect.left, rect.right) if user.SendMessageW(window, 0x84, 0, y << 16 | x & 0xffff) == 9]
         standard = choices(desk, window, kind, sum(button) // len(button), y)
-    finally:
-        other.kill()
-        other.wait()
     print('  over the maximise button:', ours, 'and of a standard window:', standard, flush=True)
     user.SetForegroundWindow(desk.window)
     wait_for(lambda: user.GetForegroundWindow() == desk.window.value, 'Calculator did not come back to the front')
