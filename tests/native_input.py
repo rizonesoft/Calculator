@@ -306,21 +306,20 @@ def system_menu(desk, press):
 
 
 def windows(user):
-    """Every visible top-level window that covers something: handle to (class, rectangle)."""
-    found = {}
-
-    @ct.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
-    def one(window, _):
+    """Every top-level window that shows. EnumWindows leaves out those of Windows itself, such as the snap choices."""
+    user.FindWindowExW.restype = w.HWND
+    user.FindWindowExW.argtypes = [w.HWND, w.HWND, w.LPCWSTR, w.LPCWSTR]
+    found, window = {}, None
+    while window := user.FindWindowExW(None, window, None, None):
+        if window in found:
+            break
         rect, name, cloaked = w.RECT(), ct.create_unicode_buffer(128), w.DWORD()
         user.GetWindowRect(w.HWND(window), ct.byref(rect))
         user.GetClassNameW(w.HWND(window), name, 128)
         ct.windll.dwmapi.DwmGetWindowAttribute(w.HWND(window), 14, ct.byref(cloaked), 4)
-        if user.IsWindowVisible(w.HWND(window)) and not cloaked.value and rect.right > rect.left and rect.bottom > rect.top:
-            found[window] = name.value, (rect.left, rect.top, rect.right, rect.bottom)
-        return True
-
-    user.EnumWindows(one, 0)
-    return found
+        shows = user.IsWindowVisible(w.HWND(window)) and not cloaked.value and rect.right > rect.left and rect.bottom > rect.top
+        found[window] = shows and (name.value, (rect.left, rect.top, rect.right, rect.bottom))
+    return {window: what for window, what in found.items() if what}
 
 
 STANDARD_WINDOW = """
@@ -355,6 +354,8 @@ def choices(desk, window, kind, x, y):
             desk.contact(kind, x, y, MOVE)
         for other, what in windows(desk.user).items():
             name, (left, top, right, _) = what
+            if other not in before and other not in seen:
+                print('  opened', what, 'over', (x, y), flush=True)
             if other not in before and name not in CONSOLES and left <= x <= right and y - 16 <= top <= y + 160:  # Under the button.
                 seen[other] = what
         time.sleep(.05)
@@ -372,8 +373,6 @@ def choices(desk, window, kind, x, y):
 
 def probe(desk):
     user = desk.user
-    subprocess.run(['reg', 'query', r'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'], stdout=sys.stdout)
-    subprocess.run(['reg', 'query', r'HKCU\Control Panel\Desktop', '/v', 'WindowArrangementActive'], stdout=sys.stdout)
 
     def watch(label, act, seconds=6):
         before, screen = windows(user), w.HDC(user.GetDC(None))
@@ -405,7 +404,6 @@ def probe(desk):
             desk.mouse(x + step, y)
             time.sleep(.03)
 
-    subprocess.run(['tasklist'], stdout=sys.stdout)
     for size in ('small', 'large'):
         if size == 'large':
             print('  probe display', Display(user).largest())
