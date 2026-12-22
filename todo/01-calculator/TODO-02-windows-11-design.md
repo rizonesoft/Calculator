@@ -53,7 +53,7 @@ title: "TODO-02 -- Calculator on Windows 11"
 | 18 | §18 | Converter | §14, §5 | [ ] |
 | 19 | §19 | Date calculation | §14, §4 | [ ] |
 | 20 | §20 | Settings | §14, §6 | [ ] |
-| 21 | §21 | Keep on top | §11, §10 | [ ] |
+| 21 | §21 | Keep on top | §11, §10, §29 | [ ] |
 | 22 | §22 | What waits for the next start | §6, §20, §21, §19, §17, §16 | [ ] |
 | 23 | §23 | Screen reader | §14, §15, §16, §17, §18, §19, §20 | [ ] |
 | 24 | §24 | Resize and maximise | §22 | [ ] |
@@ -61,6 +61,7 @@ title: "TODO-02 -- Calculator on Windows 11"
 | 26 | §26 | Answers to the OS roadmap | §25 | [ ] |
 | 27 | §27 | Endurance, notices and the archive | §23, §26 | [ ] |
 | 28 | §28 | The operator's look | §27 | [ ] |
+| 29 | §29 | Hover and clicks answer at once | §10, §11 | [ ] |
 
 ## 1. Keypads of the approved design
 
@@ -976,6 +977,34 @@ The design was approved by eye, so the program is looked at too. No other sectio
 - [ ] Commit: `docs: the operator's look`
 
 **Test checkpoint:** `python3 scripts/todo-graph.py validate` exits 0 with each remark of `docs/operator-look.md` owned by a section.
+
+## 29. Hover and clicks answer at once
+
+The operator found the build of 2026-12-22 16:06 sluggish at 150 percent on a busy computer: hover about 500 ms late, a clicked digit about 1 s late. One redraw took 57 to 79 ms, because every change draws the whole window again: `src/standard.c` and `src/window.c` invalidate all of it, and `src/paint.c` draws the background gradient, the caption and every key. The SDK's `inset` in `ui/draw.c` also works out a corner's curve more often than a row needs it. It comes straight after §10, before every other open section.
+
+**Phase:** 2
+**Needs:** display-session
+**Surface:** yes
+**Fidelity:** `design/SPEC.md` "Keypads" and "Acceptance", `design/frames/`, `design/layout.json`.
+**Job:** see the key react under the pointer and the digit appear on the click.
+**Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it. The look does not change.
+**Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale, activation and focus change at any moment; a resize or a menu while only a part is redrawn; other programs that keep the processor busy.
+
+**Build order:**
+
+1. Measure input to picture on the real window. Done when: the test fails on the build before this section.
+2. Redraw only what changed over a kept background. Done when: the test passes and no frame differs.
+
+- [ ] Measure input to picture at 150 percent in `tests/capture_switch.py`, from a pointer move or click to the finished paint that shows it. Done when: a test on the real window fails if hover, press, digit or operator takes over 50 ms, and it fails on the build before this section. Cheaper substitute: timing the drawing without a window.
+- [ ] Keep the drawn background in `src/surface.c`. Done when: it is drawn again only after a change of size, scale, theme, contrast, transparency, backdrop or activation, and a failed allocation draws it directly. Cheaper substitute: drawing the gradient in each paint.
+- [ ] Ask for only the changed parts in `src/standard.c`. Done when: a move inside one key asks for nothing, hover and press ask for the keys they leave and enter with their focus rings, and a digit asks for the readouts and what it enabled or disabled. Cheaper substitute: the whole window for each event.
+- [ ] Draw only the parts asked for in `src/paint.c`. Done when: after any sequence of input each partly drawn window equals a whole redraw pixel for pixel, in both themes, contrast, with and without the backdrop and with an open menu. Cheaper substitute: comparing one state.
+- [ ] Work out each corner once for a row in the SDK's `ui/draw.c`, sent there with `contribute.py`. Done when: the SDK's pictures are unchanged and a whole redraw at 150 percent costs less than before, with both numbers in the run file. Cheaper substitute: leaving it to partial redraws.
+- [ ] Record the times of hover, press, digit and whole redraw before and after in `docs/performance.md`. Done when: each has its commit, SDK commit, scale and machine. Cheaper substitute: a sentence that it is faster.
+- [ ] Commit: `calculator: hover and clicks answer at once`
+
+**Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit, and the input-to-picture test fails when partial redraw is reverted.
 
 ## Verification
 
