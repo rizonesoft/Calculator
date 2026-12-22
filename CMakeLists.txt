@@ -25,6 +25,9 @@ impossible_add_program(engine-tests CONSOLE TIER 0 SOURCES tests/engine_tests.c 
 impossible_add_program(standard-tests WINDOW TIER 2 SOURCES tests/standard_tests.c ${STANDARD} ${ENGINE})
 impossible_add_program(store-tests CONSOLE TIER 0 SOURCES tests/store_tests.c src/store_file.c ${ENGINE})
 
+# Planted faults of tests/test_limits.py. Only the test runs it.
+impossible_add_program(limit-faults WINDOW TIER 2 SOURCES tests/limit_faults.c ${STANDARD} ${ENGINE})
+
 # Built only in the transaction test's temporary tree. Never part of app_build outputs.
 if(CALCULATOR_FILE_FAULTS)
     add_executable(store-faults tests/store_tests.c src/store_file.c ${ENGINE})

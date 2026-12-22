@@ -12,6 +12,10 @@ python ../SDK/tools/app_build.py .
 
 `engine/` has no window and calls no Windows function. `src/` is the program around it.
 
+## Speed
+
+A hover shows in about 2 ms and a digit in about 3 ms at 150 percent. [docs/performance.md](docs/performance.md) has the measurements and the limits every build is held to.
+
 ## Design
 
 [design/SPEC.md](design/SPEC.md) is the contract and `design/calculator.html` the working design. `python3 design/check_design.py` compares the page with its frames; it needs Playwright with Chromium, Pillow and NumPy.

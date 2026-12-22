@@ -32,6 +32,19 @@ bool calculator_bounds(const Calculator *app, int control, PadRect *r) {
     return true;
 }
 
+/* All that a control can draw: its box, its shadow and the focus ring around it. */
+Area calculator_extent(const Calculator *a, int control) {
+    PadRect r;
+    if (control == RESULT) {
+        /* The expression above scrolls with the result. Tall scripts pass their line, so leave room. */
+        int spare = scale(a, 8);
+        return (Area){0, scale(a, 72 + a->row.extra) - spare, a->width, scale(a, 154 + a->row.extra) + spare};
+    }
+    if (!calculator_bounds(a, control, &r)) return (Area){0};
+    int ring = scale(a, 3) + 1;
+    return (Area){r.x - ring, r.y - ring, r.x + r.w + ring, r.y + r.h + ring};
+}
+
 bool calculator_enabled(const Calculator *app, int control) {
     PadRect box;
     if (control >= MODE) return calculator_bounds(app, control, &box);
@@ -95,6 +108,7 @@ static void calculator_readout(const im_number_format *f, const char *p, char *o
 
 void calculator_present_value(Calculator *app) {
     Standard *s = &app->calc;
+    app->revision++;
     app->unfinished = false;
     app->scroll = app->overflow = app->expression_overflow = 0;
     app->show_leading = !s->entering && !s->error;
@@ -120,6 +134,7 @@ void calculator_present_value(Calculator *app) {
 void calculator_system_numbers(Calculator *a) {
     im_host_number_format(&a->host, &a->format);
     calculator_number_fonts(a);
+    a->revision++;
     if (a->unfinished)
         calculator_readout(&a->format, a->calc.expression, a->expression, sizeof a->expression);
     else
@@ -192,6 +207,7 @@ static void activate(im_window *window, int control) {
     int err = std_key(s, key);
     if (err == CALC_UNFINISHED) {
         app->unfinished = true;
+        app->revision++;
         app->notice = NULL;
         txt_set(app->shown, sizeof app->shown, calc_error_text(err));
         return;
@@ -297,8 +313,54 @@ static void stop_repeat(Calculator *a) {
     if (a->held[8]) a->blocked[8] = true;
 }
 
+/* What a person can see of the window. An input draws only the controls whose look it changed. */
+typedef struct {
+    uint8_t control[HISTORY + 1];
+    Page page;
+    Angle angle;
+    unsigned revision;
+    im_fixed scroll;
+    const char *notice;
+    NoticeKind kind;
+    bool menu, leading;
+} Look;
+
+static Look look(const Calculator *a) {
+    Look seen = {.page = a->page, .angle = a->sci.angle, .revision = a->revision, .scroll = a->scroll, .notice = a->notice,
+                 .kind = a->notice_kind, .leading = a->show_leading,
+                 .menu = a->result_menu && a->result_menu->menu.depth};
+    for (int i = 0; i <= HISTORY; i++) {
+        const PadKey *k = pad_key(PAD_STD, i);
+        bool chosen = k && a->calc.after_op && (int)a->calc.pending == k->action - STD_KEY_ADD + STD_OP_ADD;
+        seen.control[i] = (uint8_t)(calculator_enabled(a, i) | (a->hover == i) << 1 | (a->down == i) << 2 |
+                                    (a->focus == i) << 3 | chosen << 4);
+    }
+    return seen;
+}
+
+typedef enum { SAME, PARTS, ALL } Change;
+
+/* Ask for the changed parts. An open menu lies over them and another page draws its own body. */
+static Change ask(im_window *w, const Look *old) {
+    Calculator *a = w->user;
+    Look now = look(a);
+    bool readout = now.revision != old->revision || now.scroll != old->scroll || now.notice != old->notice ||
+                   now.kind != old->kind || now.leading != old->leading;
+    if (now.page != old->page || now.angle != old->angle || now.menu || old->menu || (readout && a->page != STANDARD_PAGE)) return ALL;
+    Change change = SAME;
+    for (int i = 0; i <= HISTORY; i++) {
+        if (now.control[i] == old->control[i] && !(i == RESULT && readout)) continue;
+        Area part = calculator_extent(a, i);
+        if (part.left >= part.right) continue;
+        if (!a->invalidate(w, part.left, part.top, part.right, part.bottom)) return ALL;
+        change = PARTS;
+    }
+    return change;
+}
+
 void calculator_tick(im_window *window) {
     Calculator *app = window->user;
+    Look old = look(app);
     uint32_t now = im_host_now_ms(&app->host);
     bool changed = app->notice && (int32_t)(now - app->notice_until) >= 0;
     if (changed) app->notice = NULL;
@@ -316,7 +378,8 @@ void calculator_tick(im_window *window) {
     int down = app->down;
     const char *notice = app->notice;
     schedule_next(window);
-    if (changed || down != app->down || notice != app->notice)
+    changed = changed || down != app->down || notice != app->notice;
+    if (changed && ask(window, &old) == ALL)
         im_window_invalidate(window, 0, 0, app->width, app->height);
 }
 
@@ -468,6 +531,7 @@ static bool dispatch(im_window *window, const im_event *e) {
 bool calculator_event(im_window *window, const im_event *e) {
     Calculator *a = window->user;
     bool pressing = a->down != NO_CONTROL;
+    Look old = look(a);
     bool holding = repeats(a->down);
     const char *notice = a->notice;
     uint32_t deadline = a->notice_until;
@@ -476,7 +540,15 @@ bool calculator_event(im_window *window, const im_event *e) {
     if ((contact && a->result_menu) || holding != repeats(a->down) || notice != a->notice || deadline != a->notice_until)
         schedule_next(window);
     /* A cancelled press needs the SDK's repaint even for a modifier with no action. */
-    return handled || (pressing && a->down == NO_CONTROL && e->kind != IM_THEME_CHANGED);
+    handled = handled || (pressing && a->down == NO_CONTROL && e->kind != IM_THEME_CHANGED);
+    bool pointer = e->kind == IM_POINTER_MOVE || e->kind == IM_POINTER_LEAVE || e->kind == IM_POINTER_CANCEL;
+    bool input = pointer || e->kind == IM_POINTER_DOWN || e->kind == IM_POINTER_UP || e->kind == IM_TOUCH_DOWN ||
+                 e->kind == IM_TOUCH_MOVE || e->kind == IM_TOUCH_UP || e->kind == IM_TOUCH_CANCEL ||
+                 (a->page == STANDARD_PAGE && (e->kind == IM_KEY_DOWN || e->kind == IM_TEXT_INPUT));
+    /* A mouse that moves inside one control, or lets go of a finished click, leaves the picture as it is. */
+    if (handled && input && ask(window, &old) == SAME && pointer && e->pointer_kind == IM_POINTER_KIND_MOUSE)
+        return false;
+    return handled;
 }
 
 bool calculator_init(Calculator *a, im_window *window) {
@@ -503,6 +575,7 @@ bool calculator_init(Calculator *a, im_window *window) {
     a->set_minimum = im_window_set_min_size;
     a->set_client = im_window_set_client_size;
     a->schedule = request_repeat;
+    a->invalidate = im_window_invalidate;
     a->clipboard_error = im_clipboard_last_error;
     im_win_host_init(&a->host, window);
     a->key_alloc = im_host_allocator(&a->host);
@@ -526,6 +599,7 @@ void calculator_free(Calculator *a) {
         calc_free(a->result_menu);
         a->result_menu = NULL;
     }
+    calculator_background_free(&a->background, im_host_allocator(&a->host));
     im_title_bar_destroy(&a->caption);
     im_font_fallback_destroy(&a->fallback);
     im_win_font_fallback_store_destroy(&a->regional_fonts);

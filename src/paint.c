@@ -5,13 +5,13 @@
 #include "standard.h"
 #include "ui/text.h"
 
-#include "surface.h"
 #include "transform.h"
 
 typedef struct {
     im_surface surface;
     im_allocator alloc;
     Calculator *app;
+    Area area; /* the part that is drawn now */
     Colors colors;
     int dpi;
 } Paint;
@@ -144,12 +144,18 @@ static void label(Paint *p, PadRect box, const char *text, int weight, int size,
     im_text_layout_destroy(&layout);
 }
 
+static bool asked(const Paint *p, Area b) {
+    return b.left < p->area.right && b.right > p->area.left && b.top < p->area.bottom && b.bottom > p->area.top;
+}
+
 static void first_row(Paint *p) {
     Calculator *a = p->app;
     for (int i = 0; i < a->row.count; ++i) {
         RowItem *item = &a->row.items[i];
         item->ink = item->text && item->control == PAGE_ACTION ? p->colors.accent : p->colors.ink;
         PadRect r = row_bounds(item, p->dpi);
+        int ring = px(p, 3) + 1;
+        if (!asked(p, (Area){r.x - ring, r.y - ring, r.x + r.w + ring, r.y + r.h + ring})) continue;
         if (item->control != NO_CONTROL) {
             im_button_state state = a->down == item->control    ? IM_PRESSED
                                     : a->hover == item->control ? IM_HOVER
@@ -194,7 +200,7 @@ static RowItem *key_item(Paint *p, int index, const PadKey *k, int size, int wei
     return key;
 }
 
-static void backspace(Paint *p, const RowItem *key) {
+static void backspace(Paint *p, const RowItem *key, bool drawn) {
     Calculator *a = p->app;
     uint32_t color = key->ink;
     RowItem *glyph = &a->body[a->body_count++];
@@ -202,11 +208,13 @@ static void backspace(Paint *p, const RowItem *key) {
     *glyph = (RowItem){.name = "symbol", .control = NO_CONTROL, .icon = IM_ICON_CALCULATOR_BACKSPACE,
                        .x = key->x + (key->width - side) / 2, .y = key->y + (key->height - side) / 2,
                        .width = side, .height = side, .ink = color};
+    if (!drawn) return;
     PadRect icon = row_bounds(glyph, 96);
     im_surface pixels = p->surface;
     pixels.scale = IM_ONE;
-    a->key_failed = !im_icon_draw_grid(&pixels, a->key_alloc, glyph->icon, IM_ICON_REGULAR,
-                                       IM_ICON_GRID_20, bounds(icon), color, p->colors.accent, false);
+    if (!im_icon_draw_grid(&pixels, a->key_alloc, glyph->icon, IM_ICON_REGULAR, IM_ICON_GRID_20, bounds(icon), color,
+                           p->colors.accent, false))
+        a->key_failed = true;
 }
 
 static void control(Paint *p, int i) {
@@ -219,7 +227,36 @@ static void control(Paint *p, int i) {
     Colors c = p->colors;
     const PadKey *k = pad_key(PAD_STD, i);
     bool shrink = pressed && k && i >= 5 && !contrast;
+    bool equals = enabled && k && k->action == STD_KEY_EQUALS;
+    bool number = k && k->action <= STD_KEY_NEGATE;
+    bool op = k && k->action >= STD_KEY_ADD && k->action <= STD_KEY_DIVIDE;
+    uint32_t fill = a->hover == i && enabled ? c.grid_hot : number ? c.num : c.sub;
     im_rect rect = bounds(r);
+    bool drawn = asked(p, calculator_extent(a, i));
+    RowItem *item = NULL;
+    int size = i < 5 ? 12 : number ? 21 : equals ? 25 : op ? 23 : 16;
+    if (k) {
+        bool selected = contrast ? enabled && (a->hover == i || pressed) : equals;
+        uint32_t color = !enabled          ? c.disabled
+                         : selected        ? c.action_text
+                         : op && !contrast ? c.accent
+                                           : c.button_text;
+        item = key_item(p, i, k, size, number || equals || i < 5 ? 600 : 400, color);
+        if (!item) {
+            a->failed = true;
+            return;
+        }
+        if (equals) {
+            item->fill = c.action[0].argb;
+            item->gradient_end = c.action[1].argb;
+        } else if (i >= 5)
+            item->fill = fill;
+        /* The keys are described whole, also where only a part is drawn. */
+        if (!drawn) {
+            if (k->action == STD_KEY_BACKSPACE) backspace(p, item, false);
+            return;
+        }
+    }
     im_transform transform;
     if (shrink) {
         im_fixed factor = 97 * IM_ONE / 100;
@@ -228,10 +265,6 @@ static void control(Paint *p, int i) {
         p->surface.transform = &transform;
     }
     im_radii radius = corners(px(p, k && i >= 5 ? 6 : 4));
-    bool equals = enabled && k && k->action == STD_KEY_EQUALS;
-    bool number = k && k->action <= STD_KEY_NEGATE;
-    bool op = k && k->action >= STD_KEY_ADD && k->action <= STD_KEY_DIVIDE;
-    uint32_t fill = a->hover == i && enabled ? c.grid_hot : number ? c.num : c.sub;
     if (contrast && i != RESULT) {
         im_draw_button(&p->surface, rect, IM_BUTTON,
                        !enabled        ? IM_DISABLED
@@ -265,26 +298,10 @@ static void control(Paint *p, int i) {
                            : c.ink;
         label(p, r, a->shown, 600, enabled ? 43 : 26, ink, READOUT, true);
     } else if (k) {
-        int size = i < 5 ? 12 : number ? 21 : equals ? 25 : op ? 23 : 16;
-        bool selected = contrast ? enabled && (a->hover == i || pressed) : equals;
-        uint32_t color = !enabled          ? c.disabled
-                         : selected        ? c.action_text
-                         : op && !contrast ? c.accent
-                                           : c.button_text;
-        RowItem *item = key_item(p, i, k, size, number || equals || i < 5 ? 600 : 400, color);
-        if (!item) {
-            a->failed = true;
-            return;
-        }
-        if (equals) {
-            item->fill = c.action[0].argb;
-            item->gradient_end = c.action[1].argb;
-        } else if (i >= 5)
-            item->fill = fill;
         if (k->action == STD_KEY_BACKSPACE)
-            backspace(p, item);
+            backspace(p, item, true);
         else
-            label(p, r, item->text, item->weight, size, color, KEY_LABEL, false);
+            label(p, r, item->text, item->weight, size, item->ink, KEY_LABEL, false);
     }
     if (shrink) {
         im_fill_argb(&p->surface, rect, radius, c.pressed);
@@ -300,6 +317,55 @@ static void control(Paint *p, int i) {
         if (i == RESULT && !contrast) ring = c.ink;
         im_stroke_argb(&p->surface, rect, radius, px(p, 2) * IM_ONE, ring);
     }
+}
+
+/* Draw one part of the window over the kept background. */
+static void part(im_window *window, Paint *p, const im_appearance *appearance, Area area) {
+    Calculator *a = p->app;
+    const Colors *c = &p->colors;
+    im_layer_ctx layer;
+    p->area = area;
+    if (!calculator_surface(&p->surface, &layer, p->alloc, c, &a->background, area, window->backdrop_active,
+                            appearance->transparency_enabled, window->active)) {
+        a->failed = true;
+        return;
+    }
+    if (area.top < px(p, 34 + a->row.extra) || !a->caption_ready) {
+        if (!calculator_caption(window, &p->surface, appearance->accent_title_bars)) {
+            if (!a->caption_retry && window->state) {
+                a->caption_retry = true;
+                if (!im_window_invalidate(window, 0, 0, a->width, a->height)) a->failed = true;
+            } else a->failed = true;
+        } else a->caption_retry = false;
+    }
+    first_row(p);
+    if (a->page == STANDARD_PAGE) {
+        bool readouts = asked(p, calculator_extent(a, RESULT));
+        a->body_count = readouts ? 0 : a->readouts;
+        if (readouts) {
+            a->expression_overflow = 0;
+            int top = px(p, 72 + a->row.extra);
+            uint32_t message = c->dim;
+            if (a->notice && a->notice_kind == COPY_FAILED)
+                message = im_brush_over(&p->surface.palette, IM_BRUSH_SystemFillColorCritical, 0, 0, IM_ONE);
+            label(p, (PadRect){px(p, 9), top, a->width - 2 * px(p, 9), px(p, 96 + a->row.extra) - top},
+                  a->notice ? a->notice : a->expression, 400, 15, message, READOUT, false);
+            control(p, RESULT);
+            a->readouts = a->body_count;
+        }
+        for (int i = 0; i < RESULT; i++)
+            control(p, i);
+    } else if (a->page == SCIENTIFIC_PAGE || a->page == PROGRAMMER_PAGE) {
+        const char *text = a->page == PROGRAMMER_PAGE                          ? a->prog.display
+                           : a->sci.finished || a->sci.error || !a->sci.length ? a->sci.display
+                                                                               : a->sci.text;
+        label(p, (PadRect){px(p, 9), px(p, 96 + a->row.extra), a->width - 2 * px(p, 9), px(p, 58)}, text,
+              600, 43, c->ink, READOUT, true);
+    }
+    if (a->result_menu && a->result_menu->menu.depth)
+        im_popup_manager_paint(&a->result_menu->manager, &p->surface, a->result_menu->menu.work,
+                               im_host_now_ms(&a->host));
+    calculator_present(&p->surface, area, window->backdrop_active);
 }
 
 void calculator_paint(im_window *window, im_canvas *canvas) {
@@ -352,41 +418,22 @@ void calculator_paint(im_window *window, im_canvas *canvas) {
                            .stride = a->width,
                            .palette = palette,
                            .scale = (im_fixed)((int64_t)dpi * IM_ONE / 96)}};
-    im_layer_ctx layer;
-    calculator_surface(&p.surface, &layer, p.alloc, &c, window->backdrop_active,
-                       appearance.transparency_enabled, window->active);
-    a->frame_colors = c;
-    if (!calculator_caption(window, &p.surface, appearance.accent_title_bars)) {
-        if (!a->caption_retry && window->state) {
-            a->caption_retry = true;
-            if (!im_window_invalidate(window, 0, 0, a->width, a->height)) a->failed = true;
-        } else a->failed = true;
-    } else a->caption_retry = false;
     bool retry = !a->key_failed;
     a->key_failed = false;
-    first_row(&p);
-    if (a->page == STANDARD_PAGE) {
-        a->body_count = 0;
-        a->expression_overflow = 0;
-        int top = px(&p, 72 + a->row.extra);
-        uint32_t message = c.dim;
-        if (a->notice && a->notice_kind == COPY_FAILED)
-            message = im_brush_over(&palette, IM_BRUSH_SystemFillColorCritical, 0, 0, IM_ONE);
-        label(&p, (PadRect){px(&p, 9), top, a->width - 2 * px(&p, 9), px(&p, 96 + a->row.extra) - top},
-              a->notice ? a->notice : a->expression, 400, 15, message, READOUT, false);
-        control(&p, RESULT);
-        for (int i = 0; i < RESULT; i++)
-            control(&p, i);
-    } else if (a->page == SCIENTIFIC_PAGE || a->page == PROGRAMMER_PAGE) {
-        const char *text = a->page == PROGRAMMER_PAGE                          ? a->prog.display
-                           : a->sci.finished || a->sci.error || !a->sci.length ? a->sci.display
-                                                                               : a->sci.text;
-        label(&p, (PadRect){px(&p, 9), px(&p, 96 + a->row.extra), a->width - 2 * px(&p, 9), px(&p, 58)}, text,
-              600, 43, c.ink, READOUT, true);
+    a->frame_colors = c;
+    Area all = {0, 0, a->width, a->height};
+    if (canvas->full_redraw || !canvas->dirty_rects) {
+        part(window, &p, &appearance, all);
+    } else {
+        for (int i = 0; i < canvas->dirty_count; i++) {
+            const im_dirty_rect *d = &canvas->dirty_rects[i];
+            Area area = {d->left > 0 ? d->left : 0, d->top > 0 ? d->top : 0,
+                         d->right < all.right ? d->right : all.right, d->bottom < all.bottom ? d->bottom : all.bottom};
+            if (area.left >= area.right || area.top >= area.bottom) continue;
+            part(window, &p, &appearance, area);
+            /* A translucent part may not lie in an opaque window, nor the other way round. */
+            if (a->background.mixed && window->state) im_window_invalidate(window, 0, 0, a->width, a->height);
+        }
     }
     if (a->key_failed && retry && window->state) im_window_invalidate(window, 0, 0, a->width, a->height);
-    if (a->result_menu && a->result_menu->menu.depth)
-        im_popup_manager_paint(&a->result_menu->manager, &p.surface, a->result_menu->menu.work,
-                               im_host_now_ms(&a->host));
-    if (window->backdrop_active) calculator_present(&p.surface);
 }

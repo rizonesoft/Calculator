@@ -758,6 +758,290 @@ static bool schedule(im_window *w, uint32_t delay) {
     return !refuse_frame;
 }
 
+static im_dirty_rect parts[IM_WINDOW_MAX_DIRTY_RECTS];
+static int part_count;
+static bool collect(im_window *w, int left, int top, int right, int bottom) {
+    (void)w;
+    if (part_count == IM_WINDOW_MAX_DIRTY_RECTS) return false;
+    parts[part_count++] = (im_dirty_rect){left, top, right, bottom};
+    return true;
+}
+
+static void print_part(const im_canvas *kept, const im_canvas *fresh) {
+    int box[4] = {kept->width, kept->height, 0, 0};
+    for (int y = 0; y < kept->height; y++)
+        for (int x = 0; x < kept->width; x++)
+            if (kept->pixels[y * kept->width + x] != fresh->pixels[y * kept->width + x]) {
+                if (x < box[0]) box[0] = x;
+                if (y < box[1]) box[1] = y;
+                if (x > box[2]) box[2] = x;
+                if (y > box[3]) box[3] = y;
+            }
+    im_text out = {0};
+    im_add(&out, "wrong pixels in");
+    for (int i = 0; i < 4; i++) {
+        im_add(&out, " ");
+        im_add_number(&out, (unsigned)box[i], 1);
+    }
+    im_add(&out, "\n");
+    im_print(out.data);
+    im_text_free(&out);
+}
+
+/* Draw what one input asked for over the last frame and the whole window beside it. Every pixel and every
+ * described item must agree. Return the share of the window that was drawn, in thousandths. */
+static int redraw(im_window *w, im_canvas *kept, im_canvas *fresh, bool handled) {
+    Calculator *a = w->user;
+    int64_t pixels = 0, window = (int64_t)kept->width * kept->height;
+    kept->full_redraw = handled && !part_count;
+    kept->dirty_rects = parts;
+    kept->dirty_count = part_count;
+    for (int i = 0; i < part_count; i++)
+        pixels += (int64_t)(parts[i].right - parts[i].left) * (parts[i].bottom - parts[i].top);
+    if (kept->full_redraw) pixels = window;
+    if (pixels) w->paint(w, kept);
+    int count = a->body_count;
+    RowItem body[sizeof a->body / sizeof *a->body];
+    memcpy(body, a->body, sizeof body);
+    im_fixed scroll = a->scroll, overflow = a->overflow;
+    w->paint(w, fresh);
+    TEST(!a->failed && count == a->body_count && scroll == a->scroll && overflow == a->overflow);
+    for (int i = 0; i < count; i++)
+        TEST(body[i].name == a->body[i].name && body[i].ink == a->body[i].ink && body[i].fill == a->body[i].fill &&
+             body[i].size == a->body[i].size && body[i].x == a->body[i].x && body[i].y == a->body[i].y);
+    int wrong = 0;
+    for (int64_t i = 0; i < window; i++) wrong += kept->pixels[i] != fresh->pixels[i];
+    TEST(!wrong);
+    if (wrong) print_part(kept, fresh);
+    return (int)(pixels * 1000 / window);
+}
+
+static int fed(im_window *w, im_canvas *kept, im_canvas *fresh, im_event e) {
+    part_count = 0;
+    bool handled = w->event(w, &e);
+    return redraw(w, kept, fresh, handled);
+}
+
+static int aimed(im_window *w, im_canvas *kept, im_canvas *fresh, int index, im_event_kind kind) {
+    PadRect r;
+    TEST(calculator_bounds(w->user, index, &r));
+    return fed(w, kept, fresh, (im_event){.kind = kind, .pointer_kind = IM_POINTER_KIND_MOUSE,
+               .mouse_button = kind == IM_POINTER_MOVE ? IM_MOUSE_BUTTON_NONE : IM_MOUSE_BUTTON_PRIMARY,
+               .x = r.x + r.w / 2, .y = r.y + r.h / 2});
+}
+
+/* The same window at every scale, from one to the next with a part still waiting. */
+static void scaled_redraw(im_window *w) {
+    Calculator *a = w->user;
+    const int scales[] = {100, 125, 150, 200, 300, 200, 150, 125, 100};
+    for (size_t i = 0; i < sizeof scales / sizeof *scales; i++) {
+        im_canvas kept = {.width = 320 * scales[i] / 100,
+                          .height = (481 * scales[i] + 50) / 100,
+                          .scale = (float)scales[i] / 100};
+        size_t size = (size_t)kept.width * kept.height * sizeof(uint32_t);
+        kept.pixels = im_alloc(size);
+        im_canvas fresh = kept;
+        fresh.pixels = im_alloc(size);
+        TEST(kept.pixels && fresh.pixels);
+        if (kept.pixels && fresh.pixels) {
+            /* The SDK draws a window whole after a change of size, whatever still waited. */
+            part_count = 0;
+            redraw(w, &kept, &fresh, true);
+            aimed(w, &kept, &fresh, 14, IM_POINTER_MOVE);
+            aimed(w, &kept, &fresh, 14, IM_POINTER_DOWN);
+            TEST(a->down == 14);
+            aimed(w, &kept, &fresh, 14, IM_POINTER_UP);
+            fed(w, &kept, &fresh, (im_event){.kind = IM_TEXT_INPUT, .codepoint = '+'});
+            part_count = 0;
+            w->event(w, &(im_event){.kind = IM_TEXT_INPUT, .codepoint = '4'});
+            TEST(part_count > 0);
+        }
+        im_free(kept.pixels);
+        im_free(fresh.pixels);
+    }
+}
+
+/* Nothing but the asked part may reach the window, and no memory for the background changes no pixel. */
+static size_t background_size;
+static int spared; /* the layer of a translucent window has the same size and comes first */
+static void *refuse_background(void *ctx, size_t bytes) {
+    return bytes == background_size && --spared < 0 ? NULL : allocate(ctx, bytes);
+}
+static void kept_background(im_window *w, im_canvas *kept, im_canvas *fresh) {
+    Calculator *a = w->user;
+    int count = kept->width * kept->height;
+    part_count = 0;
+    redraw(w, kept, fresh, true);
+    for (int i = 0; i < count; i++) kept->pixels[i] = 0xff123456;
+    parts[0] = (im_dirty_rect){30, 300, 130, 360};
+    kept->full_redraw = false;
+    kept->dirty_rects = parts;
+    kept->dirty_count = 1;
+    w->paint(w, kept);
+    int outside = 0, inside = 0;
+    for (int i = 0; i < count; i++) {
+        int x = i % kept->width, y = i / kept->width;
+        bool in = x >= 30 && x < 130 && y >= 300 && y < 360;
+        if (in) inside += kept->pixels[i] != fresh->pixels[i];
+        else outside += kept->pixels[i] != 0xff123456;
+    }
+    TEST(!outside && !inside);
+    bool gradient = w->active && a->theme != FOLLOW_SYSTEM; /* contrast and an inactive window are plain */
+    kept->full_redraw = true;
+    allocate = a->host.alloc;
+    background_size = (size_t)count * sizeof(uint32_t);
+    for (int failing = 1; failing >= 0; failing--) {
+        calculator_background_free(&a->background, im_host_allocator(&a->host));
+        spared = a->background.through;
+        if (failing) a->host.alloc = refuse_background;
+        w->paint(w, kept);
+        a->host.alloc = allocate;
+        TEST(!a->failed && !a->background.pixels == (failing || !gradient));
+        int wrong = 0;
+        for (int i = 0; i < count; i++) wrong += kept->pixels[i] != fresh->pixels[i];
+        TEST(!wrong);
+    }
+    /* Without the layer too, the window is opaque and still drawn. */
+    bool through = a->background.through;
+    calculator_background_free(&a->background, im_host_allocator(&a->host));
+    spared = 0;
+    a->host.alloc = refuse_background;
+    w->paint(w, kept);
+    a->host.alloc = allocate;
+    int clear = 0;
+    for (int i = 0; i < count; i++) clear += w->backdrop_active && kept->pixels[i] >> 24 != 255;
+    TEST(!a->failed && !a->background.through && !clear);
+    w->paint(w, kept);
+    TEST(a->background.through == through && a->background.mixed == through);
+}
+
+static bool take_size(im_window *w, int width, int height) { return (void)w, (void)width, (void)height, true; }
+
+static void partial_redraw(void) {
+    Calculator a;
+    im_window w;
+    if (!calculator_init(&a, &w)) {
+        TEST(false);
+        return;
+    }
+    a.host.appearance = appearance;
+    a.host.now_ms = test_time;
+    a.schedule = schedule;
+    a.invalidate = collect;
+    a.set_minimum = a.set_client = take_size;
+    a.host.clipboard_set_utf8 = write_text;
+    im_canvas kept = {.width = 480, .height = 722, .scale = 1.5f};
+    size_t size = (size_t)kept.width * kept.height * sizeof(uint32_t);
+    kept.pixels = im_alloc(size);
+    im_canvas fresh = kept;
+    fresh.pixels = im_alloc(size);
+    TEST(kept.pixels && fresh.pixels);
+    int before = failures;
+    for (int style = 0; style < 9 && kept.pixels && fresh.pixels && failures == before; style++) {
+        /* Light, dark and contrast, each on Mica, opaque and inactive. */
+        im_appearance_defaults(&system_style);
+        system_style.transparency_enabled = true;
+        a.theme = style / 3 == 0 ? FORCE_LIGHT : style / 3 == 1 ? FORCE_DARK : FOLLOW_SYSTEM;
+        if (style / 3 == 2) TEST(contrast(NULL, &system_style) == IM_HOST_OK);
+        w.backdrop_active = style % 3 != 1;
+        w.active = style % 3 != 2;
+        part_count = 0;
+        redraw(&w, &kept, &fresh, true);
+        for (int i = 0; i <= HISTORY; i++) {
+            TEST(aimed(&w, &kept, &fresh, i, IM_POINTER_MOVE) <= 300);
+            TEST(aimed(&w, &kept, &fresh, i, IM_POINTER_MOVE) == 0);
+        }
+        /* Neighbouring keys: the keys alone, then a press, and a digit with its number. */
+        aimed(&w, &kept, &fresh, 13, IM_POINTER_MOVE);
+        TEST(aimed(&w, &kept, &fresh, 14, IM_POINTER_MOVE) <= 80);
+        TEST(aimed(&w, &kept, &fresh, 14, IM_POINTER_DOWN) <= 40);
+        TEST(aimed(&w, &kept, &fresh, 14, IM_POINTER_UP) <= 300);
+        /* What is described changes with what is drawn. */
+        TEST(!txt_eq(a.shown, "0"));
+        aimed(&w, &kept, &fresh, 13, IM_POINTER_MOVE);
+        uint32_t rest = a.body[a.readouts + 14].fill;
+        aimed(&w, &kept, &fresh, 14, IM_POINTER_MOVE);
+        TEST(style / 3 == 2 || rest != a.body[a.readouts + 14].fill);
+        /* A press that is cancelled, touch and pen, and several inputs before one picture. */
+        aimed(&w, &kept, &fresh, 14, IM_POINTER_DOWN);
+        fed(&w, &kept, &fresh, (im_event){.kind = IM_POINTER_CANCEL, .pointer_kind = IM_POINTER_KIND_MOUSE});
+        TEST(a.down == NO_CONTROL);
+        PadRect digit;
+        TEST(calculator_bounds(&a, 14, &digit));
+        im_event contact = {.pointer_id = 7, .x = digit.x + 9, .y = digit.y + 9};
+        for (int kind = 0; kind < 2; kind++) {
+            contact.pointer_kind = kind ? IM_POINTER_KIND_PEN : IM_POINTER_KIND_TOUCH;
+            im_event_kind steps[] = {IM_TOUCH_DOWN, IM_TOUCH_UP, IM_TOUCH_DOWN, IM_TOUCH_CANCEL};
+            for (int i = 0; i < 4; i++) {
+                contact.kind = steps[i];
+                fed(&w, &kept, &fresh, contact);
+            }
+        }
+        part_count = 0;
+        for (const char *several = "7+8"; *several; several++)
+            w.event(&w, &(im_event){.kind = IM_TEXT_INPUT, .codepoint = (uint32_t)*several});
+        redraw(&w, &kept, &fresh, true);
+        TEST(txt_eq(a.shown, "8"));
+        /* A typed digit and a Backspace, each within its share. */
+        TEST(fed(&w, &kept, &fresh, (im_event){.kind = IM_TEXT_INPUT, .codepoint = '9'}) <= 300);
+        TEST(fed(&w, &kept, &fresh, (im_event){.kind = IM_KEY_DOWN, .key = 8}) <= 300);
+        w.event(&w, &(im_event){.kind = IM_KEY_UP, .key = 8});
+        /* Every key, long numbers with their scroll, an error, and focus on each control. */
+        for (int i = 0; i < RESULT; i++) {
+            aimed(&w, &kept, &fresh, i, IM_POINTER_DOWN);
+            aimed(&w, &kept, &fresh, i, IM_POINTER_UP);
+        }
+        const char *text = "\0331234567890123456789+2-3*4\0331/0=5\0331/3=";
+        for (; *text; text++)
+            if (*text == 27) fed(&w, &kept, &fresh, (im_event){.kind = IM_KEY_DOWN, .key = 27}),
+                             w.event(&w, &(im_event){.kind = IM_KEY_UP, .key = 27});
+            else fed(&w, &kept, &fresh, (im_event){.kind = IM_TEXT_INPUT, .codepoint = (uint32_t)*text});
+        int steps[] = {37, 37, 39, 36, 35, 9, 9, 9, 9, 9, 39, 9, 40, 40, 39, 38};
+        for (size_t i = 0; i < sizeof steps / sizeof *steps; i++) {
+            fed(&w, &kept, &fresh, (im_event){.kind = IM_KEY_DOWN, .key = steps[i]});
+            w.event(&w, &(im_event){.kind = IM_KEY_UP, .key = steps[i]});
+        }
+        /* A notice comes and goes through the timer, and a held digit repeats. */
+        fed(&w, &kept, &fresh, (im_event){.kind = IM_KEY_DOWN, .key = 'C', .mods = IM_MOD_CTRL});
+        w.event(&w, &(im_event){.kind = IM_KEY_UP, .key = 'C'});
+        TEST(a.notice != NULL);
+        clock_ms += 1300;
+        part_count = 0;
+        calculator_tick(&w);
+        TEST(!a.notice && redraw(&w, &kept, &fresh, false) <= 300);
+        aimed(&w, &kept, &fresh, 14, IM_POINTER_DOWN);
+        clock_ms += 500;
+        part_count = 0;
+        calculator_tick(&w);
+        TEST(a.repeated && part_count == 1 && redraw(&w, &kept, &fresh, false) <= 300);
+        aimed(&w, &kept, &fresh, 14, IM_POINTER_UP);
+        /* Windows can ask for a part itself, also below an open menu. */
+        a.focus = RESULT;
+        fed(&w, &kept, &fresh, (im_event){.kind = IM_KEY_DOWN, .key = 0x5d});
+        TEST(a.result_menu && a.result_menu->menu.depth);
+        parts[0] = (im_dirty_rect){37, 91, 301, 333};
+        part_count = 1;
+        redraw(&w, &kept, &fresh, false);
+        fed(&w, &kept, &fresh, (im_event){.kind = IM_KEY_DOWN, .key = 27});
+        fed(&w, &kept, &fresh, (im_event){.kind = IM_KEY_UP, .key = 27});
+        fed(&w, &kept, &fresh, (im_event){.kind = IM_POINTER_LEAVE, .pointer_kind = IM_POINTER_KIND_MOUSE});
+        a.focus = NO_CONTROL;
+        /* Another page and back. */
+        fed(&w, &kept, &fresh, (im_event){.kind = IM_KEY_DOWN, .key = '2', .mods = IM_MOD_ALT});
+        fed(&w, &kept, &fresh, (im_event){.kind = IM_KEY_UP, .key = '2'});
+        TEST(a.page != STANDARD_PAGE);
+        fed(&w, &kept, &fresh, (im_event){.kind = IM_KEY_DOWN, .key = '1', .mods = IM_MOD_ALT});
+        fed(&w, &kept, &fresh, (im_event){.kind = IM_KEY_UP, .key = '1'});
+        TEST(a.page == STANDARD_PAGE);
+        kept_background(&w, &kept, &fresh);
+    }
+    scaled_redraw(&w);
+    im_free(kept.pixels);
+    im_free(fresh.pixels);
+    calculator_free(&a);
+    TEST(calc_live_bytes() == 0);
+}
+
 static uint32_t first_deadline;
 static int due_ticks;
 static void erase_tick(im_window *w) {
@@ -2117,6 +2401,7 @@ int im_main(void) {
     row_states(&w);
     pages_test(&w);
     calculator_free(&a);
+    partial_redraw();
     TEST(calc_live_bytes() == 0 && im_window_open_count() == 0);
     return failures ? 1 : 0;
 }

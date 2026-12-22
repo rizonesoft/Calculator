@@ -10,6 +10,7 @@
 #include <impossible/clipboard.h>
 #include <impossible/fonts.h>
 
+#include "surface.h"
 #include "window.h"
 
 typedef struct {
@@ -38,12 +39,15 @@ typedef struct {
     int caption_height;
     bool (*set_caption)(im_window *, int, im_caption_test);
     RowItem body[RESULT + 3]; /* expression, result, keys and Backspace symbol */
-    int body_count;
+    int body_count, readouts;
+    unsigned revision; /* counts each new number or expression */
+    Background background;
     im_fixed scroll, overflow, expression_overflow;
     bool show_leading;
     im_allocator key_alloc;
     bool key_failed, unfinished;
     bool (*schedule)(im_window *, uint32_t);
+    bool (*invalidate)(im_window *, int, int, int, int);
     bool (*set_minimum)(im_window *, int, int);
     bool (*set_client)(im_window *, int, int);
     int category, command;
@@ -82,6 +86,7 @@ bool calculator_row(Calculator *app, Page page, int width, uint32_t scale, First
 void calculator_cancel(Calculator *app);
 void calculator_present_value(Calculator *app);
 bool page_input(Calculator *app, const im_event *event);
+Area calculator_extent(const Calculator *app, int control);
 PadRect row_bounds(const RowItem *item, int dpi);
 bool calculator_caption(im_window *window, im_surface *surface, bool accent);
 im_caption_hit calculator_caption_hit(const im_window *window, int x, int y, unsigned dpi);
