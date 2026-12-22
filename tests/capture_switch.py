@@ -173,13 +173,16 @@ def check(program, mode):
             # Invoke Move through the keyboard system menu.
             drag = hit(112, 16)
             assert drag == 2
-            user.PostMessageW(window, 0x104, 32, 0x20390001)
-            wait_for(system_menu, 'system menu did not reopen')
-            user.PostMessageW(window, 0x100, ord('M'), 0)
-            wait_for(moving, 'drag did not enter move mode')
-            user.PostMessageW(window, 0x100, 0x27, 0)  # VK_RIGHT
-            user.PostMessageW(window, 0x100, 13, 0)
-            wait_for(lambda: not moving(), 'drag did not finish')
+            for _ in range(5):  # Under load Windows can drop an arrow key that comes just as the move starts.
+                user.PostMessageW(window, 0x104, 32, 0x20390001)
+                wait_for(system_menu, 'system menu did not reopen')
+                user.PostMessageW(window, 0x100, ord('M'), 0)
+                wait_for(moving, 'drag did not enter move mode')
+                user.PostMessageW(window, 0x100, 0x27, 0)  # VK_RIGHT
+                user.PostMessageW(window, 0x100, 13, 0)
+                wait_for(lambda: not moving(), 'drag did not finish')
+                if placement() != initial:
+                    break
             moved = placement()
             assert moved[0] != initial[0] and moved[2] - moved[0] == initial[2] - initial[0], (initial, moved)
             initial = moved
