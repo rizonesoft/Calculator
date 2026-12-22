@@ -494,7 +494,11 @@ def follows(desk, percent):
 
     wait_for(lambda: user.GetDpiForWindow(window) == dpi, f'no change to {percent}%', 10)
     expected = tuple((v * dpi + 48) // 96 for v in (320, 481))
-    wait_for(lambda: size() == expected, f'another size at {percent}%: {sizes}')
+    try:
+        wait_for(lambda: size() == expected, f'another size at {percent}%')
+    except AssertionError:
+        print('  sizes:', sizes, flush=True)
+        raise
     end = time.monotonic() + .5
     while time.monotonic() < end:
         size()

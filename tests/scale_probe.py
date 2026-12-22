@@ -59,6 +59,13 @@ def proc(window, message, wide, long):
             'dpi', u.GetDpiForWindow(window), 'sent' if u.InSendMessageEx(None) else 'own')
     elif message in (0x7e, 0x1a, 0x24, 0x2e4):
         say('  ' * depth + {0x7e: 'DISPLAYCHANGE', 0x1a: 'SETTINGCHANGE', 0x24: 'MINMAX', 0x2e4: 'GETDPISCALEDSIZE'}[message])
+    if message == 0x2e4:
+        frame = w.RECT()
+        u.AdjustWindowRectExForDpi(ct.byref(frame), 0xcf0000, False, 0x100, wide)
+        size = w.SIZE.from_address(long)
+        size.cx = (320 * wide + 48) // 96 + frame.right - frame.left
+        size.cy = (481 * wide + 48) // 96 + frame.bottom - frame.top
+        return 1
     return u.DefWindowProcW(window, message, wide, long)
 
 
