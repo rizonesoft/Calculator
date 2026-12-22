@@ -1,4 +1,4 @@
-"""Operate Calculator's title bar with real mouse, touch and pen input. Hosted GitHub Windows runners only.
+"""Operate Calculator's title bar with real mouse, touch, pen and keyboard input. Hosted GitHub Windows runners only.
 
 A private desktop receives no real input, and injected input on a person's own desktop could land in their work. So this
 runs where nobody works, and refuses everywhere else before it opens a window.
@@ -10,12 +10,13 @@ import faulthandler
 import os
 import subprocess
 import sys
+import threading
 import time
 import traceback
 
 REFUSED = 77
 HOSTED = {'CI': 'true', 'GITHUB_ACTIONS': 'true', 'RUNNER_ENVIRONMENT': 'github-hosted'}
-TOUCH, PEN = 2, 3
+TOUCH, PEN, KEYBOARD = 2, 3, 4  # The first two are Windows' numbers.
 SCALES = (100, 125, 150, 175, 200, 225, 250, 300, 350, 400, 450, 500)  # The steps Windows offers.
 DOWN, MOVE, UP, CANCEL = 0x10006, 0x20006, 0x40000, 0x48000  # Contact flags of POINTER_INFO.
 
@@ -74,6 +75,36 @@ class GuiThreadInfo(ct.Structure):
 CONSOLES = 'ConsoleWindowClass', 'CASCADIA_HOSTING_WINDOW_CLASS', '#32770'  # And the messages of the image.
 
 
+STARTED = []  # Every program this run starts, so that the watchdog can stop them too.
+
+
+def start(command):
+    STARTED.append(subprocess.Popen(command))
+    return STARTED[-1]
+
+
+def stop(program):
+    if program.poll() is None:
+        program.kill()
+    program.wait()
+
+
+def watchdog(seconds):
+    """End a run that hangs, also inside a call to Windows, and leave none of its programs behind."""
+    def over():
+        try:
+            print(f'STOPPED: no end after {seconds} seconds', file=sys.stderr, flush=True)
+            faulthandler.dump_traceback()
+            for program in STARTED:
+                stop(program)
+        finally:
+            os._exit(1)
+
+    timer = threading.Timer(seconds, over)
+    timer.daemon = True
+    timer.start()
+
+
 def wait_for(condition, label, seconds=5):
     end = time.monotonic() + seconds
     while not condition():
@@ -93,7 +124,7 @@ class Desk:
         user.GetClipboardData.restype = w.HANDLE
         user.InjectSyntheticPointerInput.argtypes = [w.HANDLE, ct.POINTER(TypeInfo), w.UINT]
         user.SetProcessDpiAwarenessContext(ct.c_void_p(-4))
-        self.app = subprocess.Popen([program])
+        self.app = start([program])
         self.pens = {}
         self.window = None
 
@@ -142,9 +173,7 @@ class Desk:
             bottom - top - client.bottom < 20 * dpi // 96  # A title bar of Windows' own is taller.
 
     def end(self):
-        if self.app.poll() is None:
-            self.app.kill()
-            self.app.wait()
+        stop(self.app)
 
     def sure(self, result):
         if not result:
@@ -200,6 +229,10 @@ class Desk:
     def key(self, *keys, window=None):
         # Ctrl+C in the console that runs this job would end the job.
         assert self.user.GetForegroundWindow() == (window or self.window).value, 'the keys would go to another window'
+        self.strike(*keys)
+
+    def strike(self, *keys):
+        """Keys for whatever is in front, which can be Windows itself."""
         for up, order in ((0, keys), (2, keys[::-1])):
             for key in order:
                 event = Input(1, Either(key=Key(key, 0, up, 0, 0)))
@@ -275,20 +308,43 @@ def drag(desk, kind):
     assert desk.place() == after, (after, desk.place())
 
 
-def buttons(desk, press):
-    """Minimise, maximise and restore with the native buttons. The rectangle comes back exactly."""
-    user, window = desk.user, desk.window
+def menu(desk, letter):
+    """Choose a command of the system menu by its letter."""
+    desk.key(0x12, 0x20)
+    wait_for(lambda: desk.state(8), 'no system menu')
+    time.sleep(.5)
+    desk.key(ord(letter))
+
+
+def maximise(desk, act):
     before = desk.place()
-    press(*desk.screen(251, 16))
-    wait_for(lambda: user.IsZoomed(window), 'the button did not maximise')
-    dpi = user.GetDpiForWindow(window)
-    client = w.RECT()
-    desk.sure(user.GetClientRect(window, ct.byref(client)))
-    press(*desk.screen(client.right * 96 // dpi - 69, 12))
-    wait_for(lambda: not user.IsZoomed(window), 'the button did not restore')
+    act()
+    wait_for(lambda: desk.user.IsZoomed(desk.window), 'it did not maximise')
+    desk.user.ShowWindow(desk.window, 9)  # SW_RESTORE
     wait_for(lambda: desk.place() == before, f'restored elsewhere: {before}')
-    press(*desk.screen(205, 16))
-    wait_for(lambda: user.IsIconic(window), 'the button did not minimise')
+
+
+def restore(desk, act):
+    before = desk.place()
+    desk.user.ShowWindow(desk.window, 3)  # SW_MAXIMIZE
+    wait_for(lambda: desk.user.IsZoomed(desk.window), 'it did not maximise')
+    desk.front()
+    act()
+    wait_for(lambda: not desk.user.IsZoomed(desk.window), 'it did not restore')
+    wait_for(lambda: desk.place() == before, f'restored elsewhere: {before}')
+
+
+def restore_button(desk):
+    """Where the maximise button is while the window fills the display."""
+    dpi, client = desk.user.GetDpiForWindow(desk.window), w.RECT()
+    desk.sure(desk.user.GetClientRect(desk.window, ct.byref(client)))
+    return desk.screen(client.right * 96 // dpi - 69, 12)
+
+
+def minimise(desk, act):
+    user, window, before = desk.user, desk.window, desk.place()
+    act()
+    wait_for(lambda: user.IsIconic(window), 'it did not minimise')
     user.ShowWindow(window, 9)  # SW_RESTORE, as the taskbar does.
     wait_for(lambda: not user.IsIconic(window) and desk.place() == before, 'it did not come back in place')
     wait_for(lambda: user.GetForegroundWindow() == window.value, 'it did not come back to the front')
@@ -308,8 +364,8 @@ def opens(desk, window, keys):
     return opened
 
 
-def keyboard_move(desk):
-    """Alt+Space, alone and with Shift or Ctrl, does what it does in a standard window. Move works with the arrow keys."""
+def keyboard_menu(desk):
+    """Alt+Space, alone and with Shift or Ctrl, does what it does in a standard window."""
     before = desk.place()
     every = ((0x12, 0x20), (0x10, 0x12, 0x20), (0x11, 0x12, 0x20))
     ours = [opens(desk, desk.window, keys) for keys in every]
@@ -318,12 +374,14 @@ def keyboard_move(desk):
         standard = [opens(desk, window, keys) for keys in every]
     print('  the system menu opens for Alt+Space, with Shift, with Ctrl:', ours, 'in a standard window:', standard, flush=True)
     desk.front()
-    assert ours == standard and ours[0]
-    for end, moved in ((27, False), (13, True)):  # Escape puts the window back, Enter leaves it.
-        desk.key(0x12, 0x20)
-        wait_for(lambda: desk.state(8), 'no system menu')
-        time.sleep(.5)
-        desk.key(ord('M'))
+    assert ours == standard and ours[0] and desk.place() == before
+
+
+def keyboard_move(desk):
+    """Move in the system menu follows the arrow keys. Escape puts the window back and Enter leaves it."""
+    before = desk.place()
+    for end, moved in ((27, False), (13, True)):
+        menu(desk, 'M')
         wait_for(desk.moving, 'Move did not start')
         time.sleep(.5)
         for _ in range(3):
@@ -396,7 +454,7 @@ window.mainloop()
 def standard_window(desk):
     """A window whose title bar is all Windows' own, with its rectangle."""
     user = desk.user
-    other = subprocess.Popen([sys.executable, '-c', STANDARD_WINDOW])
+    other = start([sys.executable, '-c', STANDARD_WINDOW])
     try:
         wait_for(lambda: user.IsWindowVisible(w.HWND(user.FindWindowW(None, 'Standard window'))), 'no standard window', 20)
         time.sleep(.5)
@@ -404,8 +462,7 @@ def standard_window(desk):
         desk.sure(user.GetWindowRect(window, ct.byref(rect)))
         yield window, rect
     finally:
-        other.kill()
-        other.wait()
+        stop(other)
 
 
 def choices(desk, window, kind, x, y):
@@ -418,23 +475,27 @@ def choices(desk, window, kind, x, y):
 
     was = place()
     before = set(windows(desk.user))
-    if kind is None:
+    if kind == KEYBOARD:
+        desk.key(0x5b, ord('Z'), window=window)
+    elif kind is None:
         for step in range(-8, 1):  # The pointer comes over the button and rests there.
             desk.mouse(x + step, y)
             time.sleep(.03)
     else:
         desk.contact(kind, x, y, DOWN)
-    seen, end = {}, time.monotonic() + (3 if kind is None else 7)  # A long hold is a gesture of its own.
+    seen, end = {}, time.monotonic() + (3 if kind in (None, KEYBOARD) else 7)  # A long hold is a gesture of its own.
     while time.monotonic() < end:
-        if kind is not None:
+        if kind in (TOUCH, PEN):
             desk.contact(kind, x, y, MOVE)
         for other, what in windows(desk.user).items():
             name, (left, top, right, _) = what
             if other not in before and name not in CONSOLES and left <= x <= right and y - 16 <= top <= y + 160:  # Under the button.
                 seen[other] = what
         time.sleep(.05)
-    if kind is not None:
+    if kind in (TOUCH, PEN):
         desk.contact(kind, x, y, CANCEL)
+    if kind == KEYBOARD:
+        desk.strike(27)
     time.sleep(.5)
     now = place()
     if now != was:
@@ -451,6 +512,7 @@ def snap(desk, kind):
     ours = choices(desk, desk.window, kind, *desk.screen(251, 16))
     assert desk.place() == place
     with standard_window(desk) as (window, rect):
+        desk.sure(user.SetForegroundWindow(window))
         y = rect.top + 16
         button = [x for x in range(rect.left, rect.right) if user.SendMessageW(window, 0x84, 0, y << 16 | x & 0xffff) == 9]
         standard = choices(desk, window, kind, sum(button) // len(button), y)
@@ -460,7 +522,7 @@ def snap(desk, kind):
     # Windows shows them to the mouse. The long hold of a pen maximises either window at times, so only a move by the mouse
     # or a finger counts as a difference.
     assert ours[0] == standard[0] and (kind == PEN or not (ours[1] or standard[1]))
-    assert kind is not None or ours[0], 'no snap choices'
+    assert kind in (TOUCH, PEN) or ours[0], 'no snap choices'
 
 
 class Display:
@@ -609,64 +671,105 @@ def scale_changes(desk):
         print(f'  between 100% and {percent}% ok', flush=True)
 
 
-def walk(desk, name, kind, scales):
-    """Every step runs, so that one failure does not hide another. Returns the names of those that failed."""
-    def tap(x, y):
+DEVICES = {'touch': TOUCH, 'pen': PEN, 'mouse': None, 'keyboard': KEYBOARD}
+OPERATIONS = ('drag and cancel', 'minimise', 'maximise', 'restore', 'system menu', 'snap choices', 'calculation', 'close')
+
+
+def gone(desk, act):
+    act()
+    assert desk.app.wait(10) == 0
+
+
+def keep(desk):
+    """What was typed before the walk is still there, and typing goes on."""
+    value = desk.value()
+    assert value == '123', f'the title bar changed the calculation to {value}'
+    desk.key(ord('4'))
+    assert desk.value() == '1234', 'typing did not go on'
+
+
+def pointed(kind):
+    """The operations with a mouse, a finger or a pen."""
+    def press(desk, x, y):
+        if kind is None:
+            return desk.click(x, y)
         desk.contact(kind, x, y, DOWN)
         time.sleep(.07)  # With the pause in contact, the tenth of a second of a person's tap.
         desk.contact(kind, x, y, UP)
 
-    press = desk.click if kind is None else tap
+    def button(x):
+        return lambda desk: press(desk, *desk.screen(x, 16))
 
-    def keep():
-        value = desk.value()
-        assert value == '123', f'the title bar changed the calculation to {value}'
-        desk.key(ord('4'))
-        assert desk.value() == '1234', 'typing did not go on'
+    return {
+        'drag and cancel': lambda desk: drag(desk, kind),
+        'minimise': lambda desk: minimise(desk, lambda: button(205)(desk)),
+        'maximise': lambda desk: maximise(desk, lambda: button(251)(desk)),
+        'restore': lambda desk: restore(desk, lambda: press(desk, *restore_button(desk))),
+        'system menu': lambda desk: system_menu(desk, lambda x, y: press(desk, x, y)),
+        'snap choices': lambda desk: snap(desk, kind),
+        'calculation': keep,
+        'close': lambda desk: gone(desk, lambda: button(297)(desk)),
+    }
 
-    def close():
-        press(*desk.screen(297, 16))
-        assert desk.app.wait(10) == 0
 
+def table():
+    """What each device does for each operation. A pair that is missing fails the run and test_native_input.py."""
+    keyboard = {
+        'drag and cancel': keyboard_move,
+        'minimise': lambda desk: minimise(desk, lambda: menu(desk, 'N')),
+        'maximise': lambda desk: maximise(desk, lambda: menu(desk, 'X')),
+        'restore': lambda desk: restore(desk, lambda: menu(desk, 'R')),
+        'system menu': keyboard_menu,
+        'snap choices': lambda desk: snap(desk, KEYBOARD),
+        'calculation': keep,
+        'close': lambda desk: gone(desk, lambda: menu(desk, 'C')),
+    }
+    return {name: keyboard if kind == KEYBOARD else pointed(kind) for name, kind in DEVICES.items()}
+
+
+def missing(done):
+    return sorted({(name, step) for name in DEVICES for step in OPERATIONS} - set(done))
+
+
+def walk(desk, name, steps):
+    """Every step runs, so that one failure does not hide another. Returns the names of the steps that passed."""
     for key in b'123':
         desk.key(key)
     assert desk.value() == '123'
-    steps = [('drag and cancel', lambda: drag(desk, kind)), ('buttons', lambda: buttons(desk, press)),
-             ('system menu', lambda: system_menu(desk, press)), ('snap choices', lambda: snap(desk, kind)),
-             ('calculation', keep)]
-    if kind is None:
-        steps.insert(1, ('keyboard move', lambda: keyboard_move(desk)))
-    if scales:
-        steps = [('scale changes', lambda: scale_changes(desk)), ('calculation', keep)]
-    failed = []
-    for step, act in (*steps, ('close', close)):
+    passed = []
+    for step, act in steps:
         try:
             desk.front()
-            act()
+            act(desk)
+            passed.append((name, step))
             print(name, step, 'ok', flush=True)
         except Exception:
-            failed.append(f'{name} {step}')
             traceback.print_exc()
             print('  in front:', windows(desk.user).get(desk.user.GetForegroundWindow()), file=sys.stderr)
             sys.stderr.flush()
-    return failed
+    return passed
 
 
 def check(program, scales):
-    """One walk for each device, or one through the scales of the display."""
-    failed = []
-    faulthandler.dump_traceback_later(720 if scales else 300, exit=True)
-    for name, kind in (('mouse', None),) if scales else (('touch', TOUCH), ('pen', PEN), ('mouse', None)):
+    """One walk for each device through every operation, or one through the scales of the display."""
+    watchdog(720 if scales else 420)
+    if scales:
+        walks = {'scales': [('scale changes', scale_changes), ('calculation', keep),
+                            ('close with Alt+F4', lambda desk: gone(desk, lambda: desk.key(0x12, 0x73)))]}
+    else:
+        walks = {name: [(step, acts[step]) for step in OPERATIONS] for name, acts in table().items()}
+    passed = []
+    for name, steps in walks.items():
         desk = Desk(program)
         try:
-            failed += walk(desk, name, kind, scales)
+            passed += walk(desk, name, steps)
         except Exception:
-            failed.append(name)
             traceback.print_exc()
         finally:
             desk.end()
+    failed = [('scales', step) for step, _ in walks['scales'] if ('scales', step) not in passed] if scales else missing(passed)
     if failed:
-        raise SystemExit(f'FAILED: {", ".join(failed)}')
+        raise SystemExit('FAILED: ' + ', '.join(' '.join(pair) for pair in failed))
     print('NATIVE INPUT OK', flush=True)
 
 

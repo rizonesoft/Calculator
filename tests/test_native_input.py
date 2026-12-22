@@ -42,6 +42,32 @@ class NativeInput(unittest.TestCase):
                 native.Desk('Calculator.exe')
         self.assertIsNotNone(started[0].poll())
 
+    def test_every_device_has_every_operation(self):
+        table = native.table()
+        self.assertEqual(set(table), {'touch', 'pen', 'mouse', 'keyboard'})
+        for name, acts in table.items():
+            self.assertEqual(set(acts), set(native.OPERATIONS), name)
+        every = [(name, step) for name in native.DEVICES for step in native.OPERATIONS]
+        self.assertEqual(native.missing(every), [])
+        for pair in every:  # A step that failed or never ran is named.
+            self.assertEqual(native.missing([other for other in every if other != pair]), [pair])
+
+    def test_a_run_that_hangs_leaves_no_program_behind(self):
+        code = ('import sys, time, native_input as native\n'
+                'child = native.start([sys.executable, "-c", "import time; time.sleep(60)"])\n'
+                'print(child.pid, flush=True)\n'
+                'native.watchdog(.5)\n'
+                'time.sleep(60)\n')
+        with subprocess.Popen([sys.executable, '-B', '-c', code], cwd=SCRIPT.parent, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, text=True) as run:
+            try:
+                out, err = run.communicate(timeout=20)  # The child holds the pipes open for as long as it lives.
+            finally:
+                run.kill()
+        self.assertEqual(run.returncode, 1, err)
+        self.assertIn('STOPPED', err)
+        self.assertTrue(int(out))
+
 
 if __name__ == '__main__':
     unittest.main()
