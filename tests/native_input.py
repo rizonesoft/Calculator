@@ -526,6 +526,10 @@ def walk(desk, name, kind, scales):
         except Exception:
             failed.append(f'{name} {step}')
             traceback.print_exc()
+            print('  in front:', windows(desk.user).get(desk.user.GetForegroundWindow()), file=sys.stderr)
+            subprocess.run(['powershell', '-NoProfile', '-Command', "Get-CimInstance Win32_Process | Where-Object Name -match "
+                            "'Terminal|OpenConsole|wsl|conhost' | ForEach-Object { '  ' + $_.CreationDate.ToString('HH:mm:ss') + "
+                            "' ' + $_.ProcessId + ' of ' + $_.ParentProcessId + ' ' + $_.CommandLine }"], stdout=sys.stderr)
             sys.stderr.flush()
     return failed
 
