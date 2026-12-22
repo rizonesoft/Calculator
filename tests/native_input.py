@@ -322,19 +322,22 @@ window.mainloop()
 
 def choices(desk, kind, x, y):
     """What Windows opens over a maximise button that the pointer rests on, or that a finger or a pen holds."""
-    before = set(windows(desk.user))
+    before, late = set(windows(desk.user)), set()
     if kind is None:
         for step in range(-8, 1):  # The pointer comes over the button and rests there.
             desk.mouse(x + step, y)
             time.sleep(.03)
     else:
         desk.contact(kind, x, y, DOWN)
-    seen, end = {}, time.monotonic() + 3
+    seen, end = {}, time.monotonic() + 7
     while time.monotonic() < end:
         if kind is not None:
             desk.contact(kind, x, y, MOVE)
         for window, what in windows(desk.user).items():
             left, top, right, _ = what[1]
+            if window not in before and window not in late:
+                late.add(window)
+                print('  opened over', (x, y), 'after', round(7 - end + time.monotonic(), 1), what, flush=True)
             if window not in before and left <= x <= right and y - 16 <= top <= y + 160:  # Under the button.
                 seen[window] = what
         time.sleep(.05)
@@ -422,6 +425,7 @@ def scale_changes(desk):
     for percent in (*offered[1:], *offered[-2::-1], offered[-1], 125, 100):
         print(f'  to {percent}%', flush=True)
         display.scale(percent)
+        desk.front()
         dpi = 96 * percent // 100
         wait_for(lambda: user.GetDpiForWindow(window) == dpi, f'no change to {percent}%', 10)
         seen, end = [], time.monotonic() + 1
