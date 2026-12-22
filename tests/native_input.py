@@ -477,17 +477,22 @@ class Display:
 def follows(desk, percent):
     """The size, the caption's regions and the first row are where this scale has them."""
     user, window, dpi = desk.user, desk.window, 96 * percent // 100
-    client = w.RECT()
+    client, sizes = w.RECT(), []
 
     def size():
         desk.sure(user.GetClientRect(window, ct.byref(client)))
-        return client.right, client.bottom
+        now = client.right, client.bottom, desk.place()
+        if now not in sizes:
+            sizes.append(now)
+        return now[:2]
 
     wait_for(lambda: user.GetDpiForWindow(window) == dpi, f'no change to {percent}%', 10)
     expected = tuple((v * dpi + 48) // 96 for v in (320, 481))
     wait_for(lambda: size() == expected, f'another size at {percent}%')
-    time.sleep(.5)
-    assert size() == expected, (percent, size())
+    end = time.monotonic() + .5
+    while time.monotonic() < end:
+        assert size() == expected, (percent, sizes)
+        time.sleep(.01)
 
     def hit(x, y):
         point = desk.screen(x, y)
