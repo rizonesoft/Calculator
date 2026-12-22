@@ -45,7 +45,7 @@ Sections: 33 | Checklist items: 202
 | [-]    | D01 T01 §6  | OS roadmap                                  | none                              | 3     |
 | [x]    | D01 T02 §8  | Selenium UI and the colours of the contract | display-session, sdk-activation   | 6     |
 | [x]    | D01 T02 §9  | Window, first row and pages                 | display-session, page-window      | 8     |
-| [ ]    | D01 T02 §10 | Windows 11 title bar                        | display-session, caption, restore | 8     |
+| [x]    | D01 T02 §10 | Windows 11 title bar                        | display-session, caption, restore | 8     |
 | [x]    | D01 T02 §12 | Backspace symbol                            | display-session, sdk-backspace    | 6     |
 | [x]    | D01 T02 §11 | Standard                                    | display-session, text, region     | 9     |
 | [ ]    | D01 T02 §13 | Copy and paste                              | display-session, menus, clipboard | 7     |
@@ -86,6 +86,6 @@ Sections: 1 | Checklist items: 3
 | ------ | ----------- | ------------------- | -------- | ----- |
 | [ ]    | D01 T02 §28 | The operator's look | operator | 3     |
 
-Progress: 13/45 verified sections, 8 withdrawn, 5 ready to run now.
+Progress: 14/45 verified sections, 8 withdrawn, 5 ready to run now.
 
-Checklist: 90/264 items completed (includes Commit items).
+Checklist: 91/264 items completed (includes Commit items).

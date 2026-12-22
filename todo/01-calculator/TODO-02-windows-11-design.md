@@ -43,7 +43,7 @@ title: "TODO-02 -- Calculator on Windows 11"
 | 7 | §7 | Native frames and layouts against the design | -- | [x] |
 | 8 | §8 | Selenium UI and the colours of the contract | §7 | [x] |
 | 9 | §9 | Window, first row and pages | §7, §8, §1 | [x] |
-| 10 | §10 | Windows 11 title bar | §9 | [ ] |
+| 10 | §10 | Windows 11 title bar | §9 | [x] |
 | 11 | §11 | Standard | §9, §2, §12 | [x] |
 | 12 | §12 | Backspace symbol | §9 | [x] |
 | 13 | §13 | Copy and paste | §11, T01 §2 | [ ] |
@@ -446,11 +446,14 @@ The SDK's title bar, with the program's icon and name, and nothing drawn in its 
 - [x] In `src/capture.c` per Window, add `inactive-window` with the Standard example. Done when: its own output names and inactive appearance pass in both themes and reactivation restores the title and icon. Cheaper substitute: a renamed active frame.
 - [x] In `src/capture.c` per Acceptance, serialize the live surface and title before the first row. Done when: bounds, type, ink, full 160 degree gradient with middle stop or plain fill match and missing, displaced or restyled titles fail. Cheaper substitute: reference metadata.
 - [x] In `tests/test_window.py` per Acceptance, compare the states that are built with the title bar in them. Done when: `python3 tools/check_native.py Standard inactive-window` passes without `--below-title`. Cheaper substitute: the rest of the window.
-- [ ] Commit: `window: the Windows 11 title bar`
+- [x] Commit: `window: the Windows 11 title bar`
 
 **Restore checkpoint:** `python3 tools/check_caption_restore.py` must exit 0 for both placements before completion. This separate live Windows check runs the extended walk from `tests/capture_switch.py` and requires the exact original outer rectangle after each restore.
 
 **Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-23 | §10 | 19a5e27699f5a8c6697bcc579dbab3de37e90bb6
+> **Review:** `docs/reviews/d01-t02-s10.json`
 
 ## 11. Standard
 

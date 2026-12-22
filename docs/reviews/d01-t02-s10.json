@@ -1,0 +1,114 @@
+{
+  "ref": "D01 T02 \u00a710",
+  "title": "Windows 11 title bar",
+  "implementation_sha": "19a5e27699f5a8c6697bcc579dbab3de37e90bb6",
+  "date": "2026-12-23",
+  "reviews": [
+    {
+      "round": 1,
+      "report": "docs/reviews/01-calculator/D01-T02-s10.md",
+      "verdict": "fixed",
+      "writer_model": "gpt-6.3-astra"
+    }
+  ],
+  "checks": [
+    "python3 ../SDK/tools/prove.py . -> proved on Windows: Calculator 604f7e4",
+    "python3 tools/check_caption_restore.py -> run inside prove.py as test_native_window_walk, ok",
+    "GitHub native input run 51187564617 on 604f7e43 -> success, every device and scale job"
+  ],
+  "completion": {
+    "report": "docs/reviews/01-calculator/D01-T02-s10.md",
+    "verdict": "completed",
+    "candidate": "c2d2d2f4db015e6cea0a1d32d489579a519d4447",
+    "reviewer": "astra",
+    "model": "gpt-6.3-astra",
+    "filed": [],
+    "writer_model": "claude-opus-5-6"
+  },
+  "rounds_spent": 1,
+  "round_cap": 33,
+  "plan": {
+    "report": "docs/reviews/01-calculator/D01-T02-s10.md",
+    "candidate": "61cc0d3e10824f490594a6dd1c4f87926c78f5b9",
+    "reviewer": "astra",
+    "model": "gpt-6.3-astra",
+    "effort": "medium",
+    "lenses": [
+      "plan"
+    ],
+    "writer_model": "gpt-6.3-astra"
+  },
+  "schedule_sha": "61cc0d3e10824f490594a6dd1c4f87926c78f5b9",
+  "schedule": {
+    "policy": "three-pass",
+    "pass_cap": 33,
+    "blocking": [
+      "P1",
+      "P2"
+    ],
+    "finding_classes": true,
+    "recurrence_cap": 3,
+    "replan_cap": 2,
+    "threat_model": true,
+    "plan": {
+      "effort": "medium",
+      "lenses": [
+        "plan"
+      ]
+    },
+    "rounds": [
+      {
+        "effort": "medium",
+        "lenses": [
+          "adversarial",
+          "integration",
+          "source-defect",
+          "consistency",
+          "quality",
+          "optimization",
+          "design"
+        ]
+      }
+    ],
+    "completion": {
+      "effort": "low",
+      "lenses": [
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "reconciliation": {
+      "effort": "low",
+      "lenses": [
+        "adversarial",
+        "integration",
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "lenses": {
+      "thread-safety": "Which state is reached from two threads (UI, worker, callback, timer) without one lock or atomic owning it, and which lock order, wait, cancellation or teardown can deadlock or run after its owner is gone?",
+      "memory-safety": "Which pointer, reference, view, handle or iterator can outlive what it refers to, and which size, index or cast is trusted unchecked?"
+    }
+  },
+  "passes_spent": 6,
+  "pass_cap": 33,
+  "writer_model": "claude-opus-5-6",
+  "reconciliations": [
+    {
+      "run": "2026-12-22T00:28:51Z",
+      "candidate": "ce74d7ce95eabbd8dfc0e1092122369be3565279",
+      "writer_model": "claude-opus-5-6"
+    },
+    {
+      "run": "2026-12-22T21:48:49Z",
+      "candidate": "efc9475622b7fa2b4888dacb3b1b4dd5ad803644",
+      "writer_model": "claude-opus-5-6"
+    },
+    {
+      "run": "2026-12-22T22:22:44Z",
+      "candidate": "c2d2d2f4db015e6cea0a1d32d489579a519d4447",
+      "writer_model": "claude-opus-5-6"
+    }
+  ]
+}
