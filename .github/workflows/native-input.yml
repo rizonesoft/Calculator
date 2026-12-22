@@ -90,6 +90,11 @@ jobs:
       # This image starts in Windows' first-run setup, a full-screen window over the desktop.
       - name: Leave the first-run setup
         if: matrix.os == 'windows-11-arm'
-        run: Stop-Process -Name WWAHost, CloudExperienceHostBroker, UserOOBEBroker -Force -ErrorAction SilentlyContinue; exit 0
+        run: |
+          Stop-Process -Name WWAHost, CloudExperienceHostBroker, UserOOBEBroker -Force -ErrorAction SilentlyContinue
+          Start-Sleep 5  # The Start menu opens in its place.
+          Stop-Process -Name StartMenuExperienceHost, SearchHost -Force -ErrorAction SilentlyContinue
+          Start-Sleep 5
+          exit 0
       - name: Operate the title bar
         run: python Calculator/tests/native_input.py Calculator\build\windows\Calculator.exe ${{ matrix.part }}
