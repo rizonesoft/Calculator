@@ -108,11 +108,15 @@ class Desk:
             self.end()
             raise
 
-    def front(self):
-        """A program that starts on its own can stay behind what the image has open. Then a click brings it forward."""
-        for other, (name, _) in windows(self.user).items():  # The job's own consoles and the image's messages.
+    def aside(self):
+        """Put the job's own consoles and the image's messages away. More of them can open at any time."""
+        for other, (name, _) in windows(self.user).items():
             if name in ('ConsoleWindowClass', 'CASCADIA_HOSTING_WINDOW_CLASS', '#32770'):
                 self.user.ShowWindowAsync(w.HWND(other), 6)  # SW_MINIMIZE
+
+    def front(self):
+        """A program that starts on its own can stay behind what the image has open. Then a click brings it forward."""
+        self.aside()
         in_front = lambda: self.user.GetForegroundWindow() == self.window.value
         try:
             wait_for(in_front, '', 3)
@@ -153,7 +157,11 @@ class Desk:
         dpi = self.user.GetDpiForWindow(self.window)
         point = w.POINT((x * dpi + 48) // 96, (y * dpi + 48) // 96)
         self.sure(self.user.ClientToScreen(self.window, ct.byref(point)))
-        top = self.user.GetAncestor(w.HWND(self.user.WindowFromPoint(point)), 2)
+        owner = lambda: self.user.GetAncestor(w.HWND(self.user.WindowFromPoint(point)), 2)
+        if owner() != self.window.value:
+            self.aside()
+            time.sleep(1)
+        top = owner()
         if top != self.window.value:
             name, rect, pid = ct.create_unicode_buffer(128), w.RECT(), w.DWORD()
             self.user.GetClassNameW(w.HWND(top), name, 128)
@@ -320,41 +328,47 @@ window.mainloop()
 """
 
 
-def choices(desk, kind, x, y):
-    """What Windows opens over a maximise button that the pointer rests on, or that a finger or a pen holds."""
-    before, late = set(windows(desk.user)), set()
+def choices(desk, window, kind, x, y):
+    """What Windows opens over a maximise button that the pointer rests on, or that a finger or a pen holds, and whether
+    the window is another size once the contact is cancelled."""
+    def place():
+        rect = w.RECT()
+        desk.sure(desk.user.GetWindowRect(window, ct.byref(rect)))
+        return rect.left, rect.top, rect.right, rect.bottom
+
+    was = place()
+    before = set(windows(desk.user))
     if kind is None:
         for step in range(-8, 1):  # The pointer comes over the button and rests there.
             desk.mouse(x + step, y)
             time.sleep(.03)
     else:
         desk.contact(kind, x, y, DOWN)
-    seen, end = {}, time.monotonic() + 7
+    seen, end = {}, time.monotonic() + (3 if kind is None else 7)  # A long hold is a gesture of its own.
     while time.monotonic() < end:
         if kind is not None:
             desk.contact(kind, x, y, MOVE)
         for window, what in windows(desk.user).items():
             left, top, right, _ = what[1]
-            if window not in before and window not in late:
-                late.add(window)
-                print('  opened over', (x, y), 'after', round(7 - end + time.monotonic(), 1), what, flush=True)
             if window not in before and left <= x <= right and y - 16 <= top <= y + 160:  # Under the button.
                 seen[window] = what
         time.sleep(.05)
     if kind is not None:
         desk.contact(kind, x, y, CANCEL)
+    time.sleep(.5)
+    now = place()
+    if now != was:
+        desk.user.ShowWindow(window, 9)  # SW_RESTORE
+        time.sleep(.5)
     desk.mouse(*desk.screen(112, 16))
     wait_for(lambda: not set(seen) & set(windows(desk.user)), 'the snap choices stayed')
-    return sorted({name for name, _ in seen.values()})
+    return sorted({name for name, _ in seen.values()}), now != was
 
 
 def snap(desk, kind):
     """Calculator's maximise button opens the same snap choices as the one of a standard window."""
     user, place = desk.user, desk.place()
-    on = w.BOOL()
-    user.SystemParametersInfoW(0x82, 0, ct.byref(on), 0)  # SPI_GETWINARRANGING
-    print('  windows are arranged:', bool(on.value), bool(user.SystemParametersInfoW(0x83, 1, None, 2)), flush=True)
-    ours = choices(desk, kind, *desk.screen(251, 16))
+    ours = choices(desk, desk.window, kind, *desk.screen(251, 16))
     assert desk.place() == place
     other = subprocess.Popen([sys.executable, '-c', STANDARD_WINDOW])
     try:
@@ -364,16 +378,14 @@ def snap(desk, kind):
         desk.sure(user.GetWindowRect(window, ct.byref(rect)))
         y = rect.top + 16
         button = [x for x in range(rect.left, rect.right) if user.SendMessageW(window, 0x84, 0, y << 16 | x & 0xffff) == 9]
-        standard = choices(desk, kind, sum(button) // len(button), y)
+        standard = choices(desk, window, kind, sum(button) // len(button), y)
     finally:
         other.kill()
         other.wait()
     print('  over the maximise button:', ours, 'and of a standard window:', standard, flush=True)
     user.SetForegroundWindow(desk.window)
     wait_for(lambda: user.GetForegroundWindow() == desk.window.value, 'Calculator did not come back to the front')
-    assert ours == standard
-    if kind is None and sys.getwindowsversion().product_type == 1:  # A server need not have them.
-        assert ours, 'no snap choices'
+    assert ours == standard  # The hosted images show none for any window, Windows 11 included.
 
 
 class Display:
