@@ -70,6 +70,9 @@ class GuiThreadInfo(ct.Structure):
                 ('capture', w.HWND), ('menu', w.HWND), ('move', w.HWND), ('caret', w.HWND), ('rect', w.RECT)]
 
 
+CONSOLES = 'ConsoleWindowClass', 'CASCADIA_HOSTING_WINDOW_CLASS', '#32770'  # And the messages of the image.
+
+
 def wait_for(condition, label, seconds=5):
     end = time.monotonic() + seconds
     while not condition():
@@ -113,7 +116,7 @@ class Desk:
         for other, (name, _) in windows(self.user).items():
             if name == 'CASCADIA_HOSTING_WINDOW_CLASS':  # Windows on ARM offers to update WSL in a Terminal of its own.
                 subprocess.run(['taskkill', '/f', '/im', 'wsl.exe'], capture_output=True)
-            if name in ('ConsoleWindowClass', 'CASCADIA_HOSTING_WINDOW_CLASS', '#32770'):
+            if name in CONSOLES:
                 self.user.ShowWindowAsync(w.HWND(other), 6)  # SW_MINIMIZE
 
     def front(self):
@@ -351,8 +354,8 @@ def choices(desk, window, kind, x, y):
         if kind is not None:
             desk.contact(kind, x, y, MOVE)
         for other, what in windows(desk.user).items():
-            left, top, right, _ = what[1]
-            if other not in before and left <= x <= right and y - 16 <= top <= y + 160:  # Under the button.
+            name, (left, top, right, _) = what
+            if other not in before and name not in CONSOLES and left <= x <= right and y - 16 <= top <= y + 160:  # Under the button.
                 seen[other] = what
         time.sleep(.05)
     if kind is not None:
