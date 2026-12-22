@@ -108,15 +108,28 @@ def keys(*codes):
             time.sleep(.02)
 
 
-def drag(x, y, to_x, to_y):
-    u.SetCursorPos(x, y)
-    pump(.2)
-    u.mouse_event(2, 0, 0, 0, 0)
-    for step in range(1, 21):
-        u.SetCursorPos(x + (to_x - x) * step // 20, y + (to_y - y) * step // 20)
-        pump(.03)
-    pump(.5)
-    u.mouse_event(4, 0, 0, 0, 0)
+HAND = """
+import ctypes, sys, time
+u = ctypes.windll.user32
+u.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+x, y, to_x, to_y = map(int, sys.argv[1:])
+u.SetCursorPos(x, y)
+time.sleep(.2)
+u.mouse_event(2, 0, 0, 0, 0)
+for step in range(1, 21):
+    u.SetCursorPos(x + (to_x - x) * step // 20, y + (to_y - y) * step // 20)
+    u.mouse_event(1, 1, 0, 0, 0)
+    time.sleep(.03)
+time.sleep(.5)
+u.mouse_event(4, 0, 0, 0, 0)
+"""
+
+
+def drag(*points):
+    import subprocess
+    hand = subprocess.Popen([sys.executable, '-c', HAND, *map(str, points)])
+    while hand.poll() is None:
+        pump(.1)
     pump(1.5)
 
 
