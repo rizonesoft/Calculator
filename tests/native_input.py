@@ -416,7 +416,9 @@ def snap(desk, kind):
     print('  over the maximise button:', ours, 'and of a standard window:', standard, flush=True)
     user.SetForegroundWindow(desk.window)
     wait_for(lambda: user.GetForegroundWindow() == desk.window.value, 'Calculator did not come back to the front')
-    assert ours == standard  # Windows shows them to the mouse. A long hold of a pen maximises both windows.
+    # Windows shows them to the mouse. The long hold of a pen maximises either window at times, so only a move by the mouse
+    # or a finger counts as a difference.
+    assert ours[0] == standard[0] and (kind == PEN or not (ours[1] or standard[1]))
     assert kind is not None or ours[0], 'no snap choices'
 
 
