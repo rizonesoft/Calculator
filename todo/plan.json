@@ -33,7 +33,8 @@
     "settings",
     "nav",
     "scroll",
-    "dates"
+    "dates",
+    "site-kit"
   ],
   "probes": {
     "windows-host": [
@@ -129,6 +130,17 @@
       "python3",
       "tools/sdk_ready.py",
       "dates"
+    ],
+    "site-kit": [
+      "git",
+      "-C",
+      "../SDK",
+      "grep",
+      "-qiE",
+      "website|pages\\.yml",
+      "origin/main",
+      "--",
+      "tools/new_app.py"
     ]
   }
 }

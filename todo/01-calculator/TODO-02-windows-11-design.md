@@ -18,6 +18,7 @@ title: "TODO-02 -- Calculator on Windows 11"
 - `engine/*.h`: what the pages drive. `docs/os-roadmap.md`: what Impossible OS asked for.
 - `tools/sdk_needs.json` and `tools/sdk_ready.py`: the SDK controls each window section waits for. Such a row becomes ready by itself when the SDK stamps them.
 - -> XREF: D01 T01 §1 -- the keypad and key map this builds on
+- -> XREF: D01 T03 §1 -- the README, pictures, guide and website that §27 refreshes for the release
 
 ## Outcome
 
