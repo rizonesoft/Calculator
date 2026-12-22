@@ -421,15 +421,45 @@ def snap(desk, kind):
 
 
 class Display:
-    """The scale of the one display, changed the way the Settings page does it. The runner is thrown away after this."""
+    """The virtual display that the workflow adds: 3840 by 2160 pixels, so that Windows offers every scale to 300 percent.
+    The runner is thrown away after this."""
 
     def __init__(self, user):
         self.user = user
         paths, modes = w.UINT(16), w.UINT(32)
         path, mode = (ct.c_uint32 * (18 * 16))(), (ct.c_uint32 * (16 * 32))()
         assert user.QueryDisplayConfig(2, ct.byref(paths), path, ct.byref(modes), mode, None) == 0
-        self.source = path[0], path[1], path[2]  # Adapter LUID and source number.
-        self.scales()
+        for at in range(0, 18 * paths.value, 18):
+            self.source = path[at], path[at + 1], path[at + 2]  # Adapter LUID and source number.
+            name = (ct.c_uint32 * 21)(1, 84, *self.source)
+            assert user.DisplayConfigGetDeviceInfo(name) == 0
+            self.name = ct.wstring_at(ct.addressof(name) + 20)
+            print('  display:', self.name, self.maker(), flush=True)
+            if self.maker() == 'Virtual Display Driver':
+                break
+        else:
+            raise AssertionError('no virtual display')
+
+    def maker(self):
+        """What Windows calls the adapter of this display."""
+        device, index = (ct.c_uint16 * 420)(840), 0  # The structure's size, then the name and what it is.
+        while self.user.EnumDisplayDevicesW(None, index, device, 0):
+            if ct.wstring_at(ct.addressof(device) + 4) == self.name:
+                return ct.wstring_at(ct.addressof(device) + 68)
+            index += 1
+        return None
+
+    def settle(self):
+        """Give the display its place beside the other one and return its corner."""
+        settings, width = (ct.c_uint16 * 110)(), self.user.GetSystemMetrics(0)
+        settings[34], fields = 220, 0x20 | 0x80000 | 0x100000  # Place, width and height.
+        settings[36], settings[37] = fields & 0xffff, fields >> 16
+        settings[38], settings[86], settings[88] = width, 3840, 2160
+        assert self.user.ChangeDisplaySettingsExW(self.name, settings, None, 1, None) == 0
+        time.sleep(1)
+        assert self.user.EnumDisplaySettingsW(self.name, -1, settings)
+        assert (settings[38], settings[40], settings[86], settings[88]) == (width, 0, 3840, 2160), settings[:]
+        return width, 0
 
     def scales(self):
         """The scales this display offers at its size, in percent."""
@@ -443,83 +473,82 @@ class Display:
                                 SCALES.index(percent) + self.least)
         assert self.user.DisplayConfigSetDeviceInfo(info) == 0, percent
 
-    def largest(self):
-        """The most pixels the display has, up to 3840 by 2160, which is enough for every scale to 300 percent."""
-        mode, best, index = (ct.c_uint16 * 110)(), None, 0
-        mode[34] = 220
-        while self.user.EnumDisplaySettingsW(None, index, mode):
-            size = mode[86] | mode[87] << 16, mode[88] | mode[89] << 16
-            if size[0] <= 3840 and size[1] <= 2160 and (best is None or size[0] * size[1] > best[0][0] * best[0][1]):
-                best = size, bytes(mode)
-            index += 1
-        chosen = (ct.c_char * 220).from_buffer_copy(best[1])
-        assert self.user.ChangeDisplaySettingsW(chosen, 0) == 0, best[0]
-        time.sleep(1)
-        return best[0]
+
+def follows(desk, percent):
+    """The size, the caption's regions and the first row are where this scale has them."""
+    user, window, dpi = desk.user, desk.window, 96 * percent // 100
+    client = w.RECT()
+
+    def size():
+        desk.sure(user.GetClientRect(window, ct.byref(client)))
+        return client.right, client.bottom
+
+    wait_for(lambda: user.GetDpiForWindow(window) == dpi, f'no change to {percent}%', 10)
+    expected = tuple((v * dpi + 48) // 96 for v in (320, 481))
+    wait_for(lambda: size() == expected, f'another size at {percent}%')
+    time.sleep(.5)
+    assert size() == expected, (percent, size())
+
+    def hit(x, y):
+        point = desk.screen(x, y)
+        return user.SendMessageW(window, 0x84, 0, point[1] << 16 | point[0] & 0xffff)
+
+    row = [hit(x, 16) for x in (24, 112, 205, 251, 297)]
+    assert row == [3, 2, 8, 9, 20], (percent, row)
+    assert [hit(112, y) for y in (31, 32)] == [2, 1], percent  # The caption ends at 32.
+
+    def lit(x, y, at, inside):
+        """Whether the pointer at one point lights the button at another."""
+        screen = w.HDC(user.GetDC(None))
+        try:
+            look = desk.screen(*at)
+            desk.mouse(*desk.screen(160, 90))
+            seen = []
+            while len(seen) < 25 or len(set(seen[-25:])) > 1:  # At rest for half a second.
+                assert len(seen) < 250, 'the button does not come to rest'
+                seen.append(ct.windll.gdi32.GetPixel(screen, *look))
+                time.sleep(.02)
+            desk.mouse(*desk.screen(x, y))
+            end = time.monotonic() + (2 if inside else .4)
+            while time.monotonic() < end:
+                if ct.windll.gdi32.GetPixel(screen, *look) != seen[-1]:
+                    return True
+                time.sleep(.02)
+            return False
+        finally:
+            user.ReleaseDC(None, screen)
+
+    for at, points in (((8, 52), ((5, 36, True), (43, 68, True), (46, 52, False), (24, 72, False))),
+                       ((280, 52), ((277, 36, True), (315, 68, True), (274, 52, False)))):
+        for x, y, inside in points:
+            assert lit(x, y, at, inside) == inside, (percent, x, y, inside)
+    print(f'  {percent}% ok', flush=True)
 
 
 def scale_changes(desk):
-    """Every scale the display offers reaches the open window: its size, the caption and the first row follow."""
+    """Every scale to 300 percent reaches the open window, and so does a move between displays of different scale."""
     user, window = desk.user, desk.window
     display = Display(user)
-    print('  the display offers', display.scales(), flush=True)
-    print('  and at', display.largest(), display.scales(), flush=True)
-    offered = display.scales()
-    desk.sure(user.SetWindowPos(window, None, 8, 8, 0, 0, 0x15))  # Room for the largest scale. Keep size and order.
-    above = lambda: desk.sure(user.SetWindowPos(window, w.HWND(-1), 0, 0, 0, 0, 0x13))  # Over what opens meanwhile.
-    for percent in (*offered[1:], *offered[-2::-1], offered[-1], 125, 100):
-        print(f'  to {percent}%', flush=True)
+    left, top = display.settle()
+    offered = [percent for percent in display.scales() if percent <= 300]
+    print('  the display offers', offered, flush=True)
+    assert {100, 125, 150, 200, 300} <= set(offered)
+
+    def move(x, y):  # Over what opens meanwhile.
+        desk.sure(user.SetWindowPos(window, w.HWND(-1), x, y, 0, 0, 0x11))
+
+    move(left + 40, top + 40)
+    for percent in (*offered, *offered[-2::-1], 300, 125, 100):
         display.scale(percent)
         desk.front()
-        above()
-        dpi = 96 * percent // 100
-        wait_for(lambda: user.GetDpiForWindow(window) == dpi, f'no change to {percent}%', 10)
-        seen, end = [], time.monotonic() + 1
-        while time.monotonic() < end:
-            client = w.RECT()
-            desk.sure(user.GetClientRect(window, ct.byref(client)))
-            now = client.right, client.bottom, desk.place()
-            if now not in seen:
-                seen.append(now)
-            time.sleep(.01)
-        print('  sizes:', seen, flush=True)
-        assert (client.right, client.bottom) == tuple((v * dpi + 48) // 96 for v in (320, 481)), \
-            (percent, client.right, client.bottom)
-
-        def hit(x, y):
-            point = desk.screen(x, y)
-            return user.SendMessageW(window, 0x84, 0, point[1] << 16 | point[0] & 0xffff)
-
-        row = [hit(x, 16) for x in (24, 112, 205, 251, 297)]
-        assert row == [3, 2, 8, 9, 20], (percent, row)
-        assert [hit(112, y) for y in (31, 32)] == [2, 1], percent  # The caption ends at 32.
-
-        def lit(x, y, at, inside):
-            """Whether the pointer at one point lights the button at another."""
-            screen = w.HDC(user.GetDC(None))
-            try:
-                look = desk.screen(*at)
-                desk.mouse(*desk.screen(160, 90))
-                seen = []
-                while len(seen) < 25 or len(set(seen[-25:])) > 1:  # At rest for half a second.
-                    assert len(seen) < 250, 'the button does not come to rest'
-                    seen.append(ct.windll.gdi32.GetPixel(screen, *look))
-                    time.sleep(.02)
-                desk.mouse(*desk.screen(x, y))
-                end = time.monotonic() + (2 if inside else .4)
-                while time.monotonic() < end:
-                    if ct.windll.gdi32.GetPixel(screen, *look) != seen[-1]:
-                        return True
-                    time.sleep(.02)
-                return False
-            finally:
-                user.ReleaseDC(None, screen)
-
-        for at, points in (((8, 52), ((5, 36, True), (43, 68, True), (46, 52, False), (24, 72, False))),
-                           ((280, 52), ((277, 36, True), (315, 68, True), (274, 52, False)))):
-            for x, y, inside in points:
-                assert lit(x, y, at, inside) == inside, (percent, x, y, inside)
-        print(f'  {percent}% ok', flush=True)
+        follows(desk, percent)
+    for percent in (125, 150, 200, 300):  # The other display stays at 100 percent.
+        display.scale(percent)
+        for place, expected in (((8, 8), 100), ((left + 40, top + 40), percent), ((8, 8), 100)):
+            move(*place)
+            desk.front()
+            follows(desk, expected)
+        print(f'  between 100% and {percent}% ok', flush=True)
 
 
 def walk(desk, name, kind, scales):
@@ -566,7 +595,7 @@ def walk(desk, name, kind, scales):
 def check(program, scales):
     """One walk for each device, or one through the scales of the display."""
     failed = []
-    faulthandler.dump_traceback_later(300, exit=True)
+    faulthandler.dump_traceback_later(720 if scales else 300, exit=True)
     for name, kind in (('mouse', None),) if scales else (('touch', TOUCH), ('pen', PEN), ('mouse', None)):
         desk = Desk(program)
         try:
