@@ -28,6 +28,26 @@ def monitors(user):
     return found
 
 
+def harmless(message, key):
+    """Refuse what starts Windows' own Move or Size: it takes the real mouse pointer of this computer, from a private
+    desktop too, and a person may be working. Those steps are in native_input.py, for hosted runners only."""
+    # SC_SIZE and SC_MOVE, only named to be refused. real pointer: hosted
+    command = message == 0x112 and key & 0xfff0 in (0xf000, 0xf010)  # WM_SYSCOMMAND
+    letter = message in (0x100, 0x102, 0x104, 0x106) and chr(key & 0xffff).upper() in 'MS'  # Of the system menu.
+    edge = message == 0xa1 and key in (2, 4, *range(10, 18))  # A press on the caption, the size box or a border.
+    if command or letter or edge:
+        raise PermissionError(f'message {message:#x} with {key:#x} moves the real pointer: hosted runners only')
+    return message, key
+
+
+def post(window, message, key, detail):
+    return ct.windll.user32.PostMessageW(window, *harmless(message, key), detail)
+
+
+def send(window, message, key, detail):
+    return ct.windll.user32.SendMessageW(window, *harmless(message, key), detail)
+
+
 def check(program, mode):
     user = ct.windll.user32
     user.FindWindowW.restype = w.HWND
@@ -67,7 +87,7 @@ def check(program, mode):
 
             def hit(x, y):
                 pos = position(x, y)
-                return user.SendMessageW(window, 0x84, 0, pos)  # WM_NCHITTEST
+                return send(window, 0x84, 0, pos)  # WM_NCHITTEST
 
             def wait_for(condition, label):
                 for _ in range(100):
@@ -90,10 +110,10 @@ def check(program, mode):
             def lights(x, y, probe):
                 """Whether a press at x, y changes the fill at the probe. The press is cancelled, so nothing acts."""
                 rest = pixel(*probe)
-                user.SendMessageW(window, 0x201, 1, ((y * dpi + 48) // 96) << 16 | ((x * dpi + 48) // 96))
+                send(window, 0x201, 1, ((y * dpi + 48) // 96) << 16 | ((x * dpi + 48) // 96))
                 paint()
                 pressed = pixel(*probe)
-                user.SendMessageW(window, 0x1f, 0, 0)  # WM_CANCELMODE
+                send(window, 0x1f, 0, 0)  # WM_CANCELMODE
                 paint()
                 assert pixel(*probe) == rest, 'the cancelled press stayed lit'
                 return pressed != rest
@@ -108,7 +128,7 @@ def check(program, mode):
                 return color
 
             def command(code):
-                user.SendMessageW(window, 0x112, code, 0)
+                send(window, 0x112, code, 0)
                 paint()
 
             if mode == '--dpi':
@@ -137,7 +157,7 @@ def check(program, mode):
                                           ((280, 52), ((277, 35, True), (315, 69, True), (274, 52, False)))):
                         for x, y, inside in points:
                             assert lights(x, y, probe) == inside, (dpi, x, y, inside)
-                user.SendMessageW(window, 0x112, 0xf060, 0)  # SC_CLOSE
+                send(window, 0x112, 0xf060, 0)  # SC_CLOSE
                 assert app.wait() == 0
                 return
             rect = w.RECT()
@@ -149,43 +169,16 @@ def check(program, mode):
             assert buttons == [8, 9, 20], buttons  # Includes HTMAXBUTTON for native Snap Layouts.
             initial = placement()
             for message in (0xa1, 0xa2):  # WM_NCLBUTTONDOWN and UP: the release opens the menu.
-                assert user.PostMessageW(window, message, hit(24, 16), position(24, 16))
+                assert post(window, message, hit(24, 16), position(24, 16))
             wait_for(system_menu, 'caption icon did not open the system menu')
-            user.PostMessageW(window, 0x1f, 0, 0)  # WM_CANCELMODE
+            post(window, 0x1f, 0, 0)  # WM_CANCELMODE
             wait_for(lambda: not system_menu(), 'icon menu did not dismiss')
             assert placement() == initial
-            user.PostMessageW(window, 0x104, 32, 0x20390001)  # WM_SYSKEYDOWN, Alt+Space
+            post(window, 0x104, 32, 0x20390001)  # WM_SYSKEYDOWN, Alt+Space
             wait_for(system_menu, 'system menu did not open')
-            user.PostMessageW(window, 0x1f, 0, 0)  # WM_CANCELMODE
+            post(window, 0x1f, 0, 0)  # WM_CANCELMODE
             wait_for(lambda: not system_menu(), 'system menu did not dismiss')
             assert initial == placement()
-            # Invoke the native Move command and exercise its cancellation without global input.
-            user.PostMessageW(window, 0x112, 0xf010, 0)
-            def moving():
-                info = GuiThreadInfo()
-                info.cbSize = ct.sizeof(info)
-                assert user.GetGUIThreadInfo(thread, ct.byref(info))
-                return info.flags & 2  # GUI_INMOVESIZE
-            wait_for(moving, 'move did not start')
-            user.PostMessageW(window, 0x100, 27, 0)
-            wait_for(lambda: not moving(), 'move did not cancel')
-            assert placement() == initial
-            # Invoke Move through the keyboard system menu.
-            drag = hit(112, 16)
-            assert drag == 2
-            for _ in range(5):  # Under load Windows can drop an arrow key that comes just as the move starts.
-                user.PostMessageW(window, 0x104, 32, 0x20390001)
-                wait_for(system_menu, 'system menu did not reopen')
-                user.PostMessageW(window, 0x100, ord('M'), 0)
-                wait_for(moving, 'drag did not enter move mode')
-                user.PostMessageW(window, 0x100, 0x27, 0)  # VK_RIGHT
-                user.PostMessageW(window, 0x100, 13, 0)
-                wait_for(lambda: not moving(), 'drag did not finish')
-                if placement() != initial:
-                    break
-            moved = placement()
-            assert moved[0] != initial[0] and moved[2] - moved[0] == initial[2] - initial[0], (initial, moved)
-            initial = moved
             if mode:
                 if mode == '--resized':
                     x, y, right, bottom = initial
@@ -193,7 +186,7 @@ def check(program, mode):
                     paint()
                     initial = placement()
                     assert initial == (x + 16, y + 12, right + 76, bottom + 52), initial
-                user.SendMessageW(window, 0xa3, hit(112, 16), position(112, 16))  # WM_NCLBUTTONDBLCLK
+                send(window, 0xa3, hit(112, 16), position(112, 16))  # WM_NCLBUTTONDBLCLK
                 wait_for(lambda: user.IsZoomed(window), 'double click did not maximise')
                 assert placement() != initial
                 command(0xf120)  # SC_RESTORE
@@ -205,15 +198,15 @@ def check(program, mode):
                 wait_for(lambda: not user.IsIconic(window), "unminimise failed")
                 assert placement() == initial, (initial, placement())
             point = (52 * dpi // 96 << 16) | (24 * dpi // 96)
-            user.SendMessageW(window, 0x201, 1, point)  # WM_LBUTTONDOWN over navigation
+            send(window, 0x201, 1, point)  # WM_LBUTTONDOWN over navigation
             assert captured() == window.value, 'mouse was not captured'
-            user.SendMessageW(window, 0x104, ord('2'), 1 << 29)  # WM_SYSKEYDOWN with Alt
+            send(window, 0x104, ord('2'), 1 << 29)  # WM_SYSKEYDOWN with Alt
             rect = w.RECT()
             assert user.GetClientRect(window, ct.byref(rect)) and rect.right == (474 * dpi + 48) // 96
             assert not captured(), 'page switch retained mouse capture'
-            user.SendMessageW(window, 0x202, 0, point)
+            send(window, 0x202, 0, point)
             paint()
-            user.SendMessageW(window, 0x112, 0xf060, 0)  # SC_CLOSE
+            send(window, 0x112, 0xf060, 0)  # SC_CLOSE
             status = app.wait()
             assert status == 0, f'Calculator exited with status {status}'
         finally:

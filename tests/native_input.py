@@ -294,6 +294,34 @@ def buttons(desk, press):
     wait_for(lambda: user.GetForegroundWindow() == window.value, 'it did not come back to the front')
 
 
+def keyboard_move(desk):
+    """Alt+Space opens the system menu whatever else is held, and its Move works with the arrow keys and Escape."""
+    before = desk.place()
+    for keys in ((0x12, 0x20), (0x10, 0x12, 0x20), (0x11, 0x12, 0x20)):  # Alt+Space, with Shift and with Ctrl.
+        desk.key(*keys)
+        wait_for(lambda: desk.state(8), f'no system menu for {keys}')
+        time.sleep(.5)
+        for _ in range(3):
+            if desk.state(4):
+                desk.key(27)
+                time.sleep(.5)
+        assert not desk.state(4), 'Escape did not close the system menu'
+    for end, moved in ((27, False), (13, True)):  # Escape puts the window back, Enter leaves it.
+        desk.key(0x12, 0x20)
+        wait_for(lambda: desk.state(8), 'no system menu')
+        time.sleep(.5)
+        desk.key(ord('M'))
+        wait_for(desk.moving, 'Move did not start')
+        time.sleep(.5)
+        for _ in range(3):
+            desk.key(0x27)
+        desk.key(end)
+        wait_for(lambda: not desk.moving(), 'Move did not end')
+        after = desk.place()
+        assert (after[0] > before[0]) == moved and after[1] == before[1], (before, after)
+        assert after[2] - after[0] == before[2] - before[0], (before, after)
+
+
 def escapes(desk, window, press, x, y):
     """Open the system menu with the icon at this point, and count the Escapes that end it."""
     thread = desk.user.GetWindowThreadProcessId(window, None)
@@ -593,6 +621,8 @@ def walk(desk, name, kind, scales):
     steps = [('drag and cancel', lambda: drag(desk, kind)), ('buttons', lambda: buttons(desk, press)),
              ('system menu', lambda: system_menu(desk, press)), ('snap choices', lambda: snap(desk, kind)),
              ('calculation', keep)]
+    if kind is None:
+        steps.insert(1, ('keyboard move', lambda: keyboard_move(desk)))
     if scales:
         steps = [('scale changes', lambda: scale_changes(desk)), ('calculation', keep)]
     failed = []

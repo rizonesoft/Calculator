@@ -690,6 +690,13 @@ static void pages_test(im_window *w) {
     TEST(txt_eq(a->sci.display, "8"));
     key(w, '1', IM_MOD_ALT);
     TEST(txt_eq(a->shown, "8"));
+    /* Windows opens the system menu on Alt+Space whatever else is with. */
+    uint32_t with[] = {0, IM_MOD_SHIFT, IM_MOD_CTRL, IM_MOD_SHIFT | IM_MOD_CTRL};
+    for (size_t k = 0; k < sizeof with / sizeof *with; k++) {
+        TEST(!w->event(w, &(im_event){.kind = IM_KEY_DOWN, .key = 32, .mods = IM_MOD_ALT | with[k]}));
+        TEST(!w->event(w, &(im_event){.kind = IM_TEXT_INPUT, .codepoint = 32, .mods = IM_MOD_ALT | with[k]}));
+        w->event(w, &(im_event){.kind = IM_KEY_UP, .key = 32, .mods = IM_MOD_ALT | with[k]});
+    }
     w->event(w, &(im_event){.kind = IM_KEY_DOWN, .key = 18, .mods = IM_MOD_ALT});
     key(w, '2', IM_MOD_ALT);
     type(w, "6=");

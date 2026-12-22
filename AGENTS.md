@@ -50,6 +50,7 @@ How to work without waiting to be told. When to ask the operator is listed under
 - Local reversible work in the repository needs no confirmation, and neither does work outside it that the task authorised and that can be undone (a config value, a setup step, a deploy the task asked for).
 - Ask the operator once before anything that destroys or exposes something, or that needs business context the repository lacks: dropping or overwriting data, a force-push, deleting outside the repository, creating, rotating or exposing a credential, sending mail or a message to a person, a SQL write or a production change with real blast radius.
 - When a command needs sudo, give the operator the exact command to run with `! sudo ...`. Never store the sudo password.
+- Never start Windows' own Move or Size on this computer (`SC_MOVE`, `SC_SIZE`, or Alt+Space then M or S), nor injected input: they take the real mouse pointer, from a private desktop too. They run only in `tests/native_input.py` on hosted GitHub runners. This holds for scratch scripts as well.
 - Never print, log, or commit a secret value.
 
 ## Git
