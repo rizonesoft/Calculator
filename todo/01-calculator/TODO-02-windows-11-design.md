@@ -61,7 +61,7 @@ title: "TODO-02 -- Calculator on Windows 11"
 | 26 | §26 | Answers to the OS roadmap | §25 | [ ] |
 | 27 | §27 | Endurance, notices and the archive | §23, §26 | [ ] |
 | 28 | §28 | The operator's look | §27 | [ ] |
-| 29 | §29 | Hover and clicks answer at once | §10, §11 | [ ] |
+| 29 | §29 | Speed and resource limits | §10, §11 | [ ] |
 
 ## 1. Keypads of the approved design
 
@@ -946,6 +946,7 @@ What a person downloads, proved over time.
 
 - [ ] Drive the program with random input for 20 real minutes in `tools/soak.py`, apart from `prove.py`. Done when: memory, handles and frame time at the end are within 2 percent of those after five minutes, and a planted leak is found. Cheaper substitute: a minute.
 - [ ] Start it in under 300 ms and use under 40 MB, measured by `tools/measure.py`. Done when: both are in `docs/performance.md` with commit and machine. Cheaper substitute: a guess.
+- [ ] Move the limits of §29 from `tests/limits.json` to the SDK's shared check and `app.json` when the pinned SDK has it. Done when: the shared check fails on each planted fault of §29 and the own copy is gone, or the SDK commit without the check is named in the run file. Cheaper substitute: two checks.
 - [ ] Pack program, licence and the notices of Selenium UI and Impossible Symbols in `tools/package.py`. Done when: two runs give the same bytes, and leaving out a notice fails. Cheaper substitute: a link.
 - [ ] Install, run and remove it on a clean Windows. Done when: nothing is left but what the person made. Cheaper substitute: the developer's machine.
 - [ ] Tell what Calculator does in `README.md` with pictures made by the program. Done when: each picture equals its state and no feature is named that is not there. Cheaper substitute: pictures of the page.
@@ -978,9 +979,13 @@ The design was approved by eye, so the program is looked at too. No other sectio
 
 **Test checkpoint:** `python3 scripts/todo-graph.py validate` exits 0 with each remark of `docs/operator-look.md` owned by a section.
 
-## 29. Hover and clicks answer at once
+## 29. Speed and resource limits
+
+Hover and clicks answer at once, and a slow or wasteful build fails.
 
 The operator found the build of 2026-12-22 16:06 sluggish at 150 percent on a busy computer: hover about 500 ms late, a clicked digit about 1 s late. One redraw took 57 to 79 ms, because every change draws the whole window again: `src/standard.c` and `src/window.c` invalidate all of it, and `src/paint.c` draws the background gradient, the caption and every key. The SDK's `inset` in `ui/draw.c` also works out a corner's curve more often than a row needs it. It comes straight after §10, before every other open section.
+
+On 2026-12-22 20:44 the operator decided: "Speed tests and low resource usage tests should be build into all Impossible repos." The first limits are the Watcher's proposal, and a measurement may correct one: 50 ms from input to picture at 150 percent; 500 ms from start to the first picture; no processor time in 10 idle seconds; memory, handles and drawing objects after 1,000 actions as after 100; program size and private memory as measured plus a tenth. Where a busy computer blurs a time, a count of the work decides. The SDK builds the shared check; §27 moves Calculator to it, so this section does not wait. §27 keeps its stricter 300 ms start and 40 MB.
 
 **Phase:** 2
 **Needs:** display-session
@@ -995,16 +1000,21 @@ The operator found the build of 2026-12-22 16:06 sluggish at 150 percent on a bu
 
 1. Measure input to picture on the real window. Done when: the test fails on the build before this section.
 2. Redraw only what changed over a kept background. Done when: the test passes and no frame differs.
+3. Hold every limit in the project's own tests. Done when: each planted fault is refused.
 
 - [ ] Measure input to picture at 150 percent in `tests/capture_switch.py`, from a pointer move or click to the finished paint that shows it. Done when: a test on the real window fails if hover, press, digit or operator takes over 50 ms, and it fails on the build before this section. Cheaper substitute: timing the drawing without a window.
 - [ ] Keep the drawn background in `src/surface.c`. Done when: it is drawn again only after a change of size, scale, theme, contrast, transparency, backdrop or activation, and a failed allocation draws it directly. Cheaper substitute: drawing the gradient in each paint.
 - [ ] Ask for only the changed parts in `src/standard.c`. Done when: a move inside one key asks for nothing, hover and press ask for the keys they leave and enter with their focus rings, and a digit asks for the readouts and what it enabled or disabled. Cheaper substitute: the whole window for each event.
 - [ ] Draw only the parts asked for in `src/paint.c`. Done when: after any sequence of input each partly drawn window equals a whole redraw pixel for pixel, in both themes, contrast, with and without the backdrop and with an open menu. Cheaper substitute: comparing one state.
 - [ ] Work out each corner once for a row in the SDK's `ui/draw.c`, sent there with `contribute.py`. Done when: the SDK's pictures are unchanged and a whole redraw at 150 percent costs less than before, with both numbers in the run file. Cheaper substitute: leaving it to partial redraws.
-- [ ] Record the times of hover, press, digit and whole redraw before and after in `docs/performance.md`. Done when: each has its commit, SDK commit, scale and machine. Cheaper substitute: a sentence that it is faster.
-- [ ] Commit: `calculator: hover and clicks answer at once`
+- [ ] Count the drawn pixels and whole redraws of each input in `tests/standard_tests.c`. Done when: a hover, a press and a digit that redraw the whole window fail the test on any computer, however busy. Cheaper substitute: times alone.
+- [ ] Write every limit in `tests/limits.json` and check it in `tests/test_limits.py`. Done when: a missing or unknown limit fails, and the program size and private memory are as measured plus a tenth. Cheaper substitute: numbers inside the test.
+- [ ] Measure start to first picture and 10 idle seconds of the real window in `tests/test_limits.py`. Done when: the first picture is there within 500 ms, idling takes no processor time, and a planted timer and a planted delay each fail. Cheaper substitute: looking at Task Manager.
+- [ ] Compare private memory, handles, GDI and USER objects after 100 and after 1,000 actions in `tests/test_limits.py`. Done when: they are equal, but for memory that settles within the limit file's margin, and a planted leak of each kind fails. Cheaper substitute: memory alone.
+- [ ] Record hover, press, digit, whole redraw, start, idle, memory and size before and after in `docs/performance.md`. Done when: each has its commit, SDK commit, scale and machine. Cheaper substitute: a sentence that it is faster.
+- [ ] Commit: `calculator: speed and resource limits`
 
-**Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit, and the input-to-picture test fails when partial redraw is reverted.
+**Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit, and the input-to-picture and drawn-pixel tests fail when partial redraw is reverted.
 
 ## Verification
 

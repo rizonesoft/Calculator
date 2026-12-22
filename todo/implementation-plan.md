@@ -31,7 +31,7 @@ Sections: 8 | Checklist items: 41
 
 ### Phase 2: Window
 
-Sections: 27 | Checklist items: 167
+Sections: 27 | Checklist items: 171
 
 | Status | Reference   | Deliverable                                 | Needs                             | Items |
 | ------ | ----------- | ------------------------------------------- | --------------------------------- | ----- |
@@ -57,7 +57,7 @@ Sections: 27 | Checklist items: 167
 | [ ]    | D01 T02 §19 | Date calculation                            | display-session, dates, menus     | 6     |
 | [ ]    | D01 T02 §20 | Settings                                    | display-session, settings         | 6     |
 | [ ]    | D01 T02 §23 | Screen reader                               | display-session, uia              | 8     |
-| [ ]    | D01 T02 §29 | Hover and clicks answer at once             | display-session                   | 7     |
+| [ ]    | D01 T02 §29 | Speed and resource limits                   | display-session                   | 11    |
 | [ ]    | D01 T02 §21 | Keep on top                                 | display-session                   | 5     |
 | [ ]    | D01 T02 §22 | What waits for the next start               | display-session                   | 5     |
 | [ ]    | D01 T02 §24 | Resize and maximise                         | display-session                   | 4     |
@@ -65,12 +65,12 @@ Sections: 27 | Checklist items: 167
 
 ### Phase 3: Endurance and release
 
-Sections: 2 | Checklist items: 10
+Sections: 2 | Checklist items: 11
 
 | Status | Reference   | Deliverable                        | Needs           | Items |
 | ------ | ----------- | ---------------------------------- | --------------- | ----- |
 | [ ]    | D01 T02 §26 | Answers to the OS roadmap          | none            | 3     |
-| [ ]    | D01 T02 §27 | Endurance, notices and the archive | display-session | 7     |
+| [ ]    | D01 T02 §27 | Endurance, notices and the archive | display-session | 8     |
 
 ### Phase 99: Manual, operator only
 
@@ -82,4 +82,4 @@ Sections: 1 | Checklist items: 3
 
 Progress: 13/39 verified sections, 8 withdrawn, 4 ready to run now.
 
-Checklist: 90/228 items completed (includes Commit items).
+Checklist: 90/233 items completed (includes Commit items).
