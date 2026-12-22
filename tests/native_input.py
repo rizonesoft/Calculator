@@ -114,8 +114,6 @@ class Desk:
     def aside(self):
         """Put the job's own consoles and the image's messages away. More of them can open at any time."""
         for other, (name, _) in windows(self.user).items():
-            if name == 'CASCADIA_HOSTING_WINDOW_CLASS':  # Windows on ARM offers to update WSL in a Terminal of its own.
-                subprocess.run(['taskkill', '/f', '/im', 'wsl.exe'], capture_output=True)
             if name in CONSOLES:
                 self.user.ShowWindowAsync(w.HWND(other), 6)  # SW_MINIMIZE
 
@@ -208,6 +206,8 @@ class Desk:
                 time.sleep(.02)
 
     def contact(self, kind, x, y, flags):
+        if flags == DOWN:  # A gesture of its own, not the second tap of a double tap.
+            time.sleep(self.user.GetDoubleClickTime() / 1000 + .1)
         if kind not in self.pens:
             self.pens[kind] = w.HANDLE(self.sure(self.user.CreateSyntheticPointerDevice(kind, 1, 1)))
         info = TypeInfo(type=kind)
@@ -354,8 +354,6 @@ def choices(desk, window, kind, x, y):
             desk.contact(kind, x, y, MOVE)
         for other, what in windows(desk.user).items():
             name, (left, top, right, _) = what
-            if other not in before and other not in seen:
-                print('  opened', what, 'over', (x, y), flush=True)
             if other not in before and name not in CONSOLES and left <= x <= right and y - 16 <= top <= y + 160:  # Under the button.
                 seen[other] = what
         time.sleep(.05)
@@ -369,51 +367,6 @@ def choices(desk, window, kind, x, y):
     desk.mouse(*desk.screen(112, 16))
     wait_for(lambda: not set(seen) & set(windows(desk.user)), 'the snap choices stayed')
     return sorted({name for name, _ in seen.values()}), now != was
-
-
-def probe(desk):
-    user = desk.user
-
-    def watch(label, act, seconds=6):
-        before, screen = windows(user), w.HDC(user.GetDC(None))
-        points = [(x, y) for x in range(0, user.GetSystemMetrics(0), 16) for y in range(0, user.GetSystemMetrics(1), 16)]
-        old = [ct.windll.gdi32.GetPixel(screen, *point) for point in points]
-        act()
-        end, seen = time.monotonic() + seconds, {}
-        while time.monotonic() < end:
-            for other, what in windows(user).items():
-                if before.get(other) != what:
-                    seen[other] = what
-            time.sleep(.05)
-        new = [ct.windll.gdi32.GetPixel(screen, *point) for point in points]
-        user.ReleaseDC(None, screen)
-        differ = [point for point, a, b in zip(points, old, new) if a != b]
-        area = differ and [min(x for x, _ in differ), min(y for _, y in differ), max(x for x, _ in differ), max(y for _, y in differ)]
-        print('  probe pixels', label, len(differ), 'in', area, 'Calculator', desk.place(), flush=True)
-        print('  probe', label, list(seen.values()), 'cursor', cursor(), 'metrics',
-              [user.GetSystemMetrics(n) for n in (19, 43, 94, 95, 0, 1)], flush=True)
-
-    def cursor():
-        at = w.POINT()
-        user.GetCursorPos(ct.byref(at))
-        return at.x, at.y
-
-    def rest():
-        x, y = desk.screen(251, 16)
-        for step in range(-40, 1):
-            desk.mouse(x + step, y)
-            time.sleep(.03)
-
-    for size in ('small', 'large'):
-        if size == 'large':
-            print('  probe display', Display(user).largest())
-            desk.front()
-        watch(size + ' rest', rest)
-        desk.front()
-        desk.mouse(*desk.screen(112, 100))
-        watch(size + ' win+z', lambda: desk.key(0x5B, ord('Z')))
-        desk.key(27)
-        time.sleep(1)
 
 
 def snap(desk, kind):
@@ -436,10 +389,8 @@ def snap(desk, kind):
     print('  over the maximise button:', ours, 'and of a standard window:', standard, flush=True)
     user.SetForegroundWindow(desk.window)
     wait_for(lambda: user.GetForegroundWindow() == desk.window.value, 'Calculator did not come back to the front')
-    # The hosted images show no choices for any window, Windows 11 included. A long hold of a pen maximises both.
-    assert ours == standard
-    if kind is None:
-        probe(desk)
+    assert ours == standard  # Windows shows them to the mouse. A long hold of a pen maximises both windows.
+    assert kind is not None or ours[0], 'no snap choices'
 
 
 class Display:
@@ -548,6 +499,7 @@ def walk(desk, name, kind, scales):
     """Every step runs, so that one failure does not hide another. Returns the names of those that failed."""
     def tap(x, y):
         desk.contact(kind, x, y, DOWN)
+        time.sleep(.07)  # With the pause in contact, the tenth of a second of a person's tap.
         desk.contact(kind, x, y, UP)
 
     press = desk.click if kind is None else tap
