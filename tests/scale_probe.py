@@ -90,3 +90,55 @@ for percent in (125, 150, 175, 200, 225, 250, 300, 250, 225, 200, 100, 300, 225,
     u.GetClientRect(window, ct.byref(inner))
     dpi = 96 * percent // 100
     print(f'  {percent}%', inner.right, inner.bottom, 'EXACT' if (inner.right, inner.bottom) == ((320 * dpi + 48) // 96, (481 * dpi + 48) // 96) else 'WRONG', flush=True)
+
+
+def pump(seconds):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        while u.PeekMessageW(ct.byref(message), None, 0, 0, 1):
+            u.DispatchMessageW(ct.byref(message))
+        time.sleep(.005)
+
+
+def keys(*codes):
+    for up, order in ((0, codes), (2, codes[::-1])):
+        for code in order:
+            event = n.Input(1, n.Either(key=n.Key(code, 0, up | (1 if code in (0x5b, 0x25, 0x26, 0x27, 0x28) else 0), 0, 0)))
+            assert u.SendInput(1, ct.byref(event), ct.sizeof(event)) == 1
+            time.sleep(.02)
+
+
+def drag(x, y, to_x, to_y):
+    u.SetCursorPos(x, y)
+    pump(.2)
+    u.mouse_event(2, 0, 0, 0, 0)
+    for step in range(1, 21):
+        u.SetCursorPos(x + (to_x - x) * step // 20, y + (to_y - y) * step // 20)
+        pump(.03)
+    pump(.5)
+    u.mouse_event(4, 0, 0, 0, 0)
+    pump(1.5)
+
+
+def place(x, y):
+    u.ShowWindow(window, 9)
+    u.SetWindowPos(window, w.HWND(-1), x, y, 500, 400, 0x40)
+    u.SetForegroundWindow(window)
+    pump(1)
+
+
+for percent in (100, 150):
+    display.scale(percent)
+    pump(3)
+    for name, act in (('Win+Left', lambda: keys(0x5b, 0x25)), ('Win+Up', lambda: keys(0x5b, 0x26)), ('Win+Shift+Left', lambda: keys(0x5b, 0x10, 0x25)),
+                      ('drag to the left edge', lambda: drag(left + 700, 315, left + 2, 900)),
+                      ('drag to the corner', lambda: drag(left + 700, 315, 2, 2)),
+                      ('drag from the other display to the right edge', lambda: (place(100, 300), drag(300, 315, left + 3838, 900)))):
+        place(left + 400, 300)
+        print(f'  {percent}% {name}', flush=True)
+        start = time.monotonic()
+        act()
+        pump(1.5)
+        r = w.RECT()
+        u.GetWindowRect(window, ct.byref(r))
+        print('  now', r.left, r.top, r.right, r.bottom, flush=True)
