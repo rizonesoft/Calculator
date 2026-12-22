@@ -116,6 +116,8 @@ class Desk:
         except AssertionError:
             print('  in front:', windows(self.user).get(self.user.GetForegroundWindow()), 'of',
                   list(windows(self.user).values()), flush=True)
+            for order in (-1, -2):  # Above everything once, and then an ordinary window at the front.
+                self.sure(self.user.SetWindowPos(self.window, w.HWND(order), 0, 0, 0, 0, 0x13))
             self.click(*self.screen(112, 16))
             wait_for(in_front, 'Calculator did not come to the front')
 
@@ -266,10 +268,15 @@ def buttons(desk, press):
 def system_menu(desk, press):
     """The icon opens the system menu and Escape puts it away."""
     before = desk.place()
-    press(*desk.screen(24, 16))
-    seen = [(desk.state(4), desk.state(8), any(name == '#32768' for name, _ in windows(desk.user).values()))
-            for _ in range(20)]
-    print('  in a menu, in the system menu, a menu on the screen:', list(dict.fromkeys(seen)), flush=True)
+    if press == desk.click:
+        at = desk.screen(24, 16)
+        desk.mouse(*at)
+        desk.mouse(*at, 2)
+        time.sleep(.5)
+        print('  a held button has opened the menu:', desk.state(8), flush=True)
+        desk.mouse(*at, 4)
+    else:
+        press(*desk.screen(24, 16))
     wait_for(lambda: desk.state(8), 'the icon did not open the system menu')  # GUI_SYSTEMMENUMODE
     desk.key(27)
     wait_for(lambda: not desk.state(4), 'Escape did not close the system menu')  # GUI_INMENUMODE
@@ -322,7 +329,6 @@ def choices(desk, kind, x, y):
         time.sleep(.05)
     if kind is not None:
         desk.contact(kind, x, y, CANCEL)
-    desk.key(27)
     desk.mouse(*desk.screen(112, 16))
     wait_for(lambda: not set(seen) & set(windows(desk.user)), 'the snap choices stayed')
     return sorted({name for name, _ in seen.values()})
@@ -397,6 +403,14 @@ def scale_changes(desk):
     display = Display(user)
     print('  the display offers', display.scales(), flush=True)
     print('  and at', display.largest(), display.scales(), flush=True)
+    for percent in (200, 300):
+        try:
+            display.scale(percent)
+        except AssertionError:
+            print(f'  {percent}% is refused', flush=True)
+        else:
+            time.sleep(1)
+            print(f'  asked for {percent}%: DPI', user.GetDpiForWindow(window), flush=True)
     offered = display.scales()
     desk.sure(user.SetWindowPos(window, None, 8, 8, 0, 0, 0x15))  # Room for the largest scale. Keep size and order.
     for percent in (*offered[1:], *offered[-2::-1]):
@@ -418,35 +432,38 @@ def scale_changes(desk):
         assert row == [3, 2, 8, 9, 20], (percent, row)
         assert [hit(112, y) for y in (31, 32)] == [2, 1], percent  # The caption ends at 32.
 
-        def lit(x, y, at):
+        def lit(x, y, at, inside):
             """Whether the pointer at one point lights the button at another."""
             screen = w.HDC(user.GetDC(None))
             try:
                 look = desk.screen(*at)
                 desk.mouse(*desk.screen(160, 90))
-                time.sleep(.15)
+                time.sleep(.4)
                 rest = ct.windll.gdi32.GetPixel(screen, *look)
                 desk.mouse(*desk.screen(x, y))
-                time.sleep(.15)
-                return ct.windll.gdi32.GetPixel(screen, *look) != rest
+                end = time.monotonic() + (2 if inside else .4)
+                while time.monotonic() < end:
+                    if ct.windll.gdi32.GetPixel(screen, *look) != rest:
+                        return True
+                    time.sleep(.02)
+                return False
             finally:
                 user.ReleaseDC(None, screen)
 
         for at, points in (((8, 52), ((5, 36, True), (43, 68, True), (46, 52, False), (24, 72, False))),
                            ((280, 52), ((277, 36, True), (315, 68, True), (274, 52, False)))):
             for x, y, inside in points:
-                assert lit(x, y, at) == inside, (percent, x, y, inside)
+                assert lit(x, y, at, inside) == inside, (percent, x, y, inside)
         print(f'  {percent}% ok', flush=True)
 
 
 def walk(desk, name, kind, scales):
     """Every step runs, so that one failure does not hide another. Returns the names of those that failed."""
-    def press(x, y):
-        if kind is None:
-            desk.click(x, y)
-        else:
-            desk.contact(kind, x, y, DOWN)
-            desk.contact(kind, x, y, UP)
+    def tap(x, y):
+        desk.contact(kind, x, y, DOWN)
+        desk.contact(kind, x, y, UP)
+
+    press = desk.click if kind is None else tap
 
     def keep():
         assert desk.value() == '123', 'the title bar changed the calculation'
