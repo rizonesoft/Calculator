@@ -103,6 +103,9 @@ class Desk:
         try:
             wait_for(opened, 'Calculator did not open', 20)
             wait_for(self.drawn, 'Calculator did not draw its title bar')
+            for other, (name, _) in windows(user).items():  # The job's own consoles and the image's messages.
+                if name in ('ConsoleWindowClass', 'CASCADIA_HOSTING_WINDOW_CLASS', '#32770'):
+                    user.ShowWindowAsync(w.HWND(other), 6)  # SW_MINIMIZE
             self.front()
         except BaseException:
             self.end()
