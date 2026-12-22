@@ -111,6 +111,8 @@ class Desk:
     def aside(self):
         """Put the job's own consoles and the image's messages away. More of them can open at any time."""
         for other, (name, _) in windows(self.user).items():
+            if name == 'CASCADIA_HOSTING_WINDOW_CLASS':  # Windows on ARM offers to update WSL in a Terminal of its own.
+                subprocess.run(['taskkill', '/f', '/im', 'wsl.exe'], capture_output=True)
             if name in ('ConsoleWindowClass', 'CASCADIA_HOSTING_WINDOW_CLASS', '#32770'):
                 self.user.ShowWindowAsync(w.HWND(other), 6)  # SW_MINIMIZE
 
@@ -527,9 +529,6 @@ def walk(desk, name, kind, scales):
             failed.append(f'{name} {step}')
             traceback.print_exc()
             print('  in front:', windows(desk.user).get(desk.user.GetForegroundWindow()), file=sys.stderr)
-            subprocess.run(['powershell', '-NoProfile', '-Command', "Get-CimInstance Win32_Process | Where-Object Name -match "
-                            "'Terminal|OpenConsole|wsl|conhost' | ForEach-Object { '  ' + $_.CreationDate.ToString('HH:mm:ss') + "
-                            "' ' + $_.ProcessId + ' of ' + $_.ParentProcessId + ' ' + $_.CommandLine }"], stdout=sys.stderr)
             sys.stderr.flush()
     return failed
 
