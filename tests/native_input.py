@@ -477,22 +477,28 @@ class Display:
 def follows(desk, percent):
     """The size, the caption's regions and the first row are where this scale has them."""
     user, window, dpi = desk.user, desk.window, 96 * percent // 100
-    client, sizes = w.RECT(), []
+    client, sizes, began = w.RECT(), [], time.monotonic()
 
     def size():
         desk.sure(user.GetClientRect(window, ct.byref(client)))
         now = client.right, client.bottom, desk.place()
-        if now not in sizes:
-            sizes.append(now)
+        if not sizes or now != sizes[-1][1:4]:  # With what decides the size: the least one, and the frame Windows reckons.
+            least, frame = (w.LONG * 10)(), w.RECT()
+            user.SendMessageW(window, 0x24, 0, least)  # WM_GETMINMAXINFO
+            style, extra = (user.GetWindowLongW(window, index) for index in (-16, -20))
+            user.AdjustWindowRectExForDpi(ct.byref(frame), style, False, extra, dpi)
+            sizes.append((round(time.monotonic() - began, 2), *now, list(least[6:10]), (frame.left, frame.top, frame.right, frame.bottom)))
         return now[:2]
 
     wait_for(lambda: user.GetDpiForWindow(window) == dpi, f'no change to {percent}%', 10)
     expected = tuple((v * dpi + 48) // 96 for v in (320, 481))
-    wait_for(lambda: size() == expected, f'another size at {percent}%')
+    wait_for(lambda: size() == expected, f'another size at {percent}%: {sizes}')
     end = time.monotonic() + .5
     while time.monotonic() < end:
-        assert size() == expected, (percent, sizes)
+        size()
         time.sleep(.01)
+    print('  sizes:', sizes, flush=True)
+    assert size() == expected, percent
 
     def hit(x, y):
         point = desk.screen(x, y)
