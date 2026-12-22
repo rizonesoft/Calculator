@@ -357,7 +357,6 @@ def choices(desk, window, kind, x, y):
         desk.contact(kind, x, y, CANCEL)
     time.sleep(.5)
     now = place()
-    print('  held at', (x, y), 'from', was, 'to', now, flush=True)
     if now != was:
         desk.user.ShowWindow(window, 9)  # SW_RESTORE
         time.sleep(.5)
@@ -386,7 +385,8 @@ def snap(desk, kind):
     print('  over the maximise button:', ours, 'and of a standard window:', standard, flush=True)
     user.SetForegroundWindow(desk.window)
     wait_for(lambda: user.GetForegroundWindow() == desk.window.value, 'Calculator did not come back to the front')
-    assert ours == standard  # The hosted images show none for any window, Windows 11 included.
+    # The hosted images show no choices for any window, Windows 11 included. A long hold of a pen maximises both.
+    assert ours == standard
 
 
 class Display:
@@ -435,10 +435,12 @@ def scale_changes(desk):
     print('  and at', display.largest(), display.scales(), flush=True)
     offered = display.scales()
     desk.sure(user.SetWindowPos(window, None, 8, 8, 0, 0, 0x15))  # Room for the largest scale. Keep size and order.
+    above = lambda: desk.sure(user.SetWindowPos(window, w.HWND(-1), 0, 0, 0, 0, 0x13))  # Over what opens meanwhile.
     for percent in (*offered[1:], *offered[-2::-1], offered[-1], 125, 100):
         print(f'  to {percent}%', flush=True)
         display.scale(percent)
         desk.front()
+        above()
         dpi = 96 * percent // 100
         wait_for(lambda: user.GetDpiForWindow(window) == dpi, f'no change to {percent}%', 10)
         seen, end = [], time.monotonic() + 1
