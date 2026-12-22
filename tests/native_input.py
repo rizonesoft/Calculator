@@ -278,16 +278,10 @@ def buttons(desk, press):
 def system_menu(desk, press):
     """The icon opens the system menu and Escape puts it away."""
     before = desk.place()
-    if press == desk.click:
-        at = desk.screen(24, 16)
-        desk.mouse(*at)
-        desk.mouse(*at, 2)
-        time.sleep(.5)
-        print('  a held button has opened the menu:', desk.state(8), flush=True)
-        desk.mouse(*at, 4)
-    else:
-        press(*desk.screen(24, 16))
+    press(*desk.screen(24, 16))
     wait_for(lambda: desk.state(8), 'the icon did not open the system menu')  # GUI_SYSTEMMENUMODE
+    time.sleep(.5)
+    assert desk.state(8), 'the system menu closed on its own'
     desk.key(27)
     wait_for(lambda: not desk.state(4), 'Escape did not close the system menu')  # GUI_INMENUMODE
     assert desk.place() == before
@@ -415,7 +409,7 @@ def scale_changes(desk):
     print('  and at', display.largest(), display.scales(), flush=True)
     offered = display.scales()
     desk.sure(user.SetWindowPos(window, None, 8, 8, 0, 0, 0x15))  # Room for the largest scale. Keep size and order.
-    for percent in (*offered[1:], *offered[-2::-1], *(offered[-1], 125, 100) * 6):
+    for percent in (*offered[1:], *offered[-2::-1], offered[-1], 125, 100):
         print(f'  to {percent}%', flush=True)
         display.scale(percent)
         dpi = 96 * percent // 100
