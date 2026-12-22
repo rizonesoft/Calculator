@@ -334,7 +334,8 @@ def choices(desk, kind, x, y):
         if kind is not None:
             desk.contact(kind, x, y, MOVE)
         for window, what in windows(desk.user).items():
-            if window not in before:
+            left, top, right, _ = what[1]
+            if window not in before and left <= x <= right and y - 16 <= top <= y + 160:  # Under the button.
                 seen[window] = what
         time.sleep(.05)
     if kind is not None:
@@ -347,6 +348,9 @@ def choices(desk, kind, x, y):
 def snap(desk, kind):
     """Calculator's maximise button opens the same snap choices as the one of a standard window."""
     user, place = desk.user, desk.place()
+    on = w.BOOL()
+    user.SystemParametersInfoW(0x82, 0, ct.byref(on), 0)  # SPI_GETWINARRANGING
+    print('  windows are arranged:', bool(on.value), bool(user.SystemParametersInfoW(0x83, 1, None, 2)), flush=True)
     ours = choices(desk, kind, *desk.screen(251, 16))
     assert desk.place() == place
     other = subprocess.Popen([sys.executable, '-c', STANDARD_WINDOW])
@@ -446,12 +450,15 @@ def scale_changes(desk):
             try:
                 look = desk.screen(*at)
                 desk.mouse(*desk.screen(160, 90))
-                time.sleep(.4)
-                rest = ct.windll.gdi32.GetPixel(screen, *look)
+                seen = []
+                while len(seen) < 25 or len(set(seen[-25:])) > 1:  # At rest for half a second.
+                    assert len(seen) < 250, 'the button does not come to rest'
+                    seen.append(ct.windll.gdi32.GetPixel(screen, *look))
+                    time.sleep(.02)
                 desk.mouse(*desk.screen(x, y))
                 end = time.monotonic() + (2 if inside else .4)
                 while time.monotonic() < end:
-                    if ct.windll.gdi32.GetPixel(screen, *look) != rest:
+                    if ct.windll.gdi32.GetPixel(screen, *look) != seen[-1]:
                         return True
                     time.sleep(.02)
                 return False
