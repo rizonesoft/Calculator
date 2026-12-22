@@ -18,7 +18,7 @@ permissions:
   contents: read
 
 jobs:
-  title-bar:
+  build:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -61,5 +61,30 @@ jobs:
           python -m pip install --disable-pip-version-check "pillow==13.0.0"
           python SDK/tools/bootstrap.py
           python SDK/tools/app_build.py Calculator --no-test
+      - uses: actions/upload-artifact@v7
+        with:
+          name: program
+          path: Calculator/build/windows/Calculator.exe
+          retention-days: 1
+  # The server image is the one every other job uses. Windows 11 itself, which people have, runs on ARM there.
+  title-bar:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: Calculator
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@v8
+        with:
+          name: program
+          path: Calculator/build/windows
       - name: Operate the title bar
         run: python Calculator/tests/native_input.py Calculator\build\windows\Calculator.exe

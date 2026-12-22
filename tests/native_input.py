@@ -102,9 +102,17 @@ class Desk:
         try:
             wait_for(opened, 'Calculator did not open', 20)
             wait_for(lambda: user.GetForegroundWindow() == self.window.value, 'Calculator did not come to the front')
+            wait_for(self.drawn, 'Calculator did not draw its title bar')
         except BaseException:
             self.end()
             raise
+
+    def drawn(self):
+        """The first frame sets the title bar and the size. Input can arrive before it."""
+        client = w.RECT()
+        self.sure(self.user.GetClientRect(self.window, ct.byref(client)))
+        dpi = self.user.GetDpiForWindow(self.window)
+        return (client.right, client.bottom) == tuple((v * dpi + 48) // 96 for v in (320, 481))
 
     def end(self):
         if self.app.poll() is None:
@@ -247,6 +255,9 @@ def system_menu(desk, press):
     """The icon opens the system menu and Escape puts it away."""
     before = desk.place()
     press(*desk.screen(24, 16))
+    seen = [(desk.state(4), desk.state(8), any(name == '#32768' for name, _ in windows(desk.user).values()))
+            for _ in range(20)]
+    print('  in a menu, in the system menu, a menu on the screen:', list(dict.fromkeys(seen)), flush=True)
     wait_for(lambda: desk.state(8), 'the icon did not open the system menu')  # GUI_SYSTEMMENUMODE
     desk.key(27)
     wait_for(lambda: not desk.state(4), 'Escape did not close the system menu')  # GUI_INMENUMODE
@@ -271,36 +282,63 @@ def windows(user):
     return found
 
 
-def snap(desk, kind):
-    """Resting on the maximise button, or holding it with a finger or a pen, opens Windows' snap choices."""
-    before, place = set(windows(desk.user)), desk.place()
-    x, y = desk.screen(251, 16)
-    desk.mouse(*desk.screen(112, 16))
+STANDARD_WINDOW = """
+import ctypes, tkinter
+ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+window = tkinter.Tk()
+window.title('Standard window')
+window.geometry('500x300+%d+20' % (window.winfo_screenwidth() - 600))
+window.mainloop()
+"""
+
+
+def choices(desk, kind, x, y):
+    """What Windows opens over a maximise button that the pointer rests on, or that a finger or a pen holds."""
+    before = set(windows(desk.user))
     if kind is None:
         desk.mouse(x - 1, y)
         desk.mouse(x, y)
     else:
         desk.contact(kind, x, y, DOWN)
-    seen = {}
-
-    def opened():
+    seen, end = {}, time.monotonic() + 3
+    while time.monotonic() < end:
         if kind is not None:
             desk.contact(kind, x, y, MOVE)
         for window, what in windows(desk.user).items():
             if window not in before:
                 seen[window] = what
-        return seen
-
-    try:
-        wait_for(opened, 'no snap choices', 4)
-    finally:
-        if kind is not None:
-            desk.contact(kind, x, y, CANCEL)
-        print('  snap choices:', list(seen.values()), flush=True)
-        desk.key(27)
-        desk.mouse(*desk.screen(112, 16))
+        time.sleep(.05)
+    if kind is not None:
+        desk.contact(kind, x, y, CANCEL)
+    desk.key(27)
+    desk.mouse(*desk.screen(112, 16))
     wait_for(lambda: not set(seen) & set(windows(desk.user)), 'the snap choices stayed')
+    return sorted({name for name, _ in seen.values()})
+
+
+def snap(desk, kind):
+    """Calculator's maximise button opens the same snap choices as the one of a standard window."""
+    user, place = desk.user, desk.place()
+    ours = choices(desk, kind, *desk.screen(251, 16))
     assert desk.place() == place
+    other = subprocess.Popen([sys.executable, '-c', STANDARD_WINDOW])
+    try:
+        wait_for(lambda: user.IsWindowVisible(w.HWND(user.FindWindowW(None, 'Standard window'))), 'no standard window', 20)
+        time.sleep(.5)
+        window, rect = w.HWND(user.FindWindowW(None, 'Standard window')), w.RECT()
+        desk.sure(user.GetWindowRect(window, ct.byref(rect)))
+        y = rect.top + 16
+        button = [x for x in range(rect.left, rect.right) if user.SendMessageW(window, 0x84, 0, y << 16 | x & 0xffff) == 9]
+        standard = choices(desk, kind, sum(button) // len(button), y)
+    finally:
+        other.kill()
+        other.wait()
+    print('  over the maximise button:', ours, 'and of a standard window:', standard, flush=True)
+    user.SetForegroundWindow(desk.window)
+    wait_for(lambda: user.GetForegroundWindow() == desk.window.value, 'Calculator did not come back to the front')
+    assert ours == standard
+    if kind is None and sys.getwindowsversion().product_type == 1:  # A server need not have them.
+        assert ours, 'no snap choices'
 
 
 class Display:
@@ -388,6 +426,7 @@ def scale_changes(desk):
 
 
 def walk(desk, name, kind):
+    """Every step runs, so that one failure does not hide another. Returns the names of those that failed."""
     def press(x, y):
         if kind is None:
             desk.click(x, y)
@@ -395,32 +434,47 @@ def walk(desk, name, kind):
             desk.contact(kind, x, y, DOWN)
             desk.contact(kind, x, y, UP)
 
+    def keep():
+        assert desk.value() == '123', 'the title bar changed the calculation'
+        desk.key(ord('4'))
+        assert desk.value() == '1234', 'typing did not go on'
+
+    def close():
+        press(*desk.screen(297, 16))
+        assert desk.app.wait(10) == 0
+
     for key in b'123':
         desk.key(key)
     assert desk.value() == '123'
-    for step, act in (('drag and cancel', lambda: drag(desk, kind)), ('buttons', lambda: buttons(desk, press)),
-                      ('system menu', lambda: system_menu(desk, press)), ('snap choices', lambda: snap(desk, kind))):
-        act()
-        print(name, step, 'ok', flush=True)
-    assert desk.value() == '123', 'the title bar changed the calculation'
-    desk.key(ord('4'))
-    assert desk.value() == '1234', 'typing did not go on'
+    steps = [('drag and cancel', lambda: drag(desk, kind)), ('buttons', lambda: buttons(desk, press)),
+             ('system menu', lambda: system_menu(desk, press)), ('snap choices', lambda: snap(desk, kind)),
+             ('calculation', keep)]
     if kind is None:
-        scale_changes(desk)
-        print(name, 'scale changes ok', flush=True)
-        assert desk.value() == '1234', 'a scale change changed the calculation'
-    press(*desk.screen(297, 16))
-    assert desk.app.wait(10) == 0
-    print(name, 'close ok', flush=True)
+        steps += [('scale changes', lambda: scale_changes(desk)),
+                  ('calculation after them', lambda: desk.value() == '1234' or fail('it changed'))]
+    failed = []
+    for step, act in (*steps, ('close', close)):
+        try:
+            act()
+            print(name, step, 'ok', flush=True)
+        except Exception:
+            failed.append(f'{name} {step}')
+            traceback.print_exc()
+            sys.stderr.flush()
+    return failed
+
+
+def fail(why):
+    raise AssertionError(why)
 
 
 def check(program):
-    """One walk for each device. All of them run, so that one failure does not hide another."""
+    """One walk for each device."""
     failed = []
     for name, kind in (('touch', TOUCH), ('pen', PEN), ('mouse', None)):
         desk = Desk(program)
         try:
-            walk(desk, name, kind)
+            failed += walk(desk, name, kind)
         except Exception:
             failed.append(name)
             traceback.print_exc()
