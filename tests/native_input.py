@@ -370,6 +370,45 @@ def choices(desk, window, kind, x, y):
     return sorted({name for name, _ in seen.values()}), now != was
 
 
+def probe(desk):
+    user = desk.user
+    subprocess.run(['reg', 'query', r'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'], stdout=sys.stdout)
+    subprocess.run(['reg', 'query', r'HKCU\Control Panel\Desktop', '/v', 'WindowArrangementActive'], stdout=sys.stdout)
+
+    def watch(label, act, seconds=6):
+        before = windows(user)
+        act()
+        end, seen = time.monotonic() + seconds, {}
+        while time.monotonic() < end:
+            for other, what in windows(user).items():
+                if before.get(other) != what:
+                    seen[other] = what
+            time.sleep(.05)
+        print('  probe', label, list(seen.values()), 'cursor', cursor(), 'metrics',
+              [user.GetSystemMetrics(n) for n in (19, 43, 94, 95, 0, 1)], flush=True)
+
+    def cursor():
+        at = w.POINT()
+        user.GetCursorPos(ct.byref(at))
+        return at.x, at.y
+
+    def rest():
+        x, y = desk.screen(251, 16)
+        for step in range(-40, 1):
+            desk.mouse(x + step, y)
+            time.sleep(.03)
+
+    for size in ('small', 'large'):
+        if size == 'large':
+            print('  probe display', Display(user).largest())
+            desk.front()
+        watch(size + ' rest', rest)
+        desk.mouse(*desk.screen(112, 100))
+        watch(size + ' win+z', lambda: desk.key(0x5B, ord('Z')))
+        desk.key(27)
+        time.sleep(1)
+
+
 def snap(desk, kind):
     """Calculator's maximise button opens the same snap choices as the one of a standard window."""
     user, place = desk.user, desk.place()
@@ -392,6 +431,8 @@ def snap(desk, kind):
     wait_for(lambda: user.GetForegroundWindow() == desk.window.value, 'Calculator did not come back to the front')
     # The hosted images show no choices for any window, Windows 11 included. A long hold of a pen maximises both.
     assert ours == standard
+    if kind is None:
+        probe(desk)
 
 
 class Display:
