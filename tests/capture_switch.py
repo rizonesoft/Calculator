@@ -148,7 +148,8 @@ def check(program, mode):
             buttons = [hit(x, 16) for x in (205, 251, 297)]
             assert buttons == [8, 9, 20], buttons  # Includes HTMAXBUTTON for native Snap Layouts.
             initial = placement()
-            assert user.PostMessageW(window, 0xa1, hit(24, 16), position(24, 16))  # WM_NCLBUTTONDOWN
+            for message in (0xa1, 0xa2):  # WM_NCLBUTTONDOWN and UP: the release opens the menu.
+                assert user.PostMessageW(window, message, hit(24, 16), position(24, 16))
             wait_for(system_menu, 'caption icon did not open the system menu')
             user.PostMessageW(window, 0x1f, 0, 0)  # WM_CANCELMODE
             wait_for(lambda: not system_menu(), 'icon menu did not dismiss')
