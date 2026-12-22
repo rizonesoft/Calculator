@@ -294,18 +294,31 @@ def buttons(desk, press):
     wait_for(lambda: user.GetForegroundWindow() == window.value, 'it did not come back to the front')
 
 
+def opens(desk, window, keys):
+    """Whether these keys open the system menu of the window. Escape puts it away again."""
+    thread = desk.user.GetWindowThreadProcessId(window, None)
+    desk.key(*keys, window=window)
+    time.sleep(.5)
+    opened = desk.state(8, thread)
+    for _ in range(3):
+        if desk.state(4, thread):
+            desk.key(27, window=window)
+            time.sleep(.5)
+    assert not desk.state(4, thread), 'Escape did not close the system menu'
+    return opened
+
+
 def keyboard_move(desk):
-    """Alt+Space opens the system menu whatever else is held, and its Move works with the arrow keys and Escape."""
+    """Alt+Space, alone and with Shift or Ctrl, does what it does in a standard window. Move works with the arrow keys."""
     before = desk.place()
-    for keys in ((0x12, 0x20), (0x10, 0x12, 0x20), (0x11, 0x12, 0x20)):  # Alt+Space, with Shift and with Ctrl.
-        desk.key(*keys)
-        wait_for(lambda: desk.state(8), f'no system menu for {keys}')
-        time.sleep(.5)
-        for _ in range(3):
-            if desk.state(4):
-                desk.key(27)
-                time.sleep(.5)
-        assert not desk.state(4), 'Escape did not close the system menu'
+    every = ((0x12, 0x20), (0x10, 0x12, 0x20), (0x11, 0x12, 0x20))
+    ours = [opens(desk, desk.window, keys) for keys in every]
+    with standard_window(desk) as (window, _):
+        desk.sure(desk.user.SetForegroundWindow(window))
+        standard = [opens(desk, window, keys) for keys in every]
+    print('  the system menu opens for Alt+Space, with Shift, with Ctrl:', ours, 'in a standard window:', standard, flush=True)
+    desk.front()
+    assert ours == standard and ours[0]
     for end, moved in ((27, False), (13, True)):  # Escape puts the window back, Enter leaves it.
         desk.key(0x12, 0x20)
         wait_for(lambda: desk.state(8), 'no system menu')
