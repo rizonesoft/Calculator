@@ -149,7 +149,14 @@ class Desk:
         point = w.POINT((x * dpi + 48) // 96, (y * dpi + 48) // 96)
         self.sure(self.user.ClientToScreen(self.window, ct.byref(point)))
         top = self.user.GetAncestor(w.HWND(self.user.WindowFromPoint(point)), 2)
-        assert top == self.window.value, (x, y, windows(self.user).get(top, top))
+        if top != self.window.value:
+            name, rect, pid = ct.create_unicode_buffer(128), w.RECT(), w.DWORD()
+            self.user.GetClassNameW(w.HWND(top), name, 128)
+            self.user.GetWindowRect(w.HWND(top), ct.byref(rect))
+            self.user.GetWindowThreadProcessId(w.HWND(top), ct.byref(pid))
+            tasks = subprocess.run(['tasklist', '/fi', f'pid eq {pid.value}', '/fo', 'csv', '/nh'], capture_output=True, text=True)
+            raise AssertionError(f'{x}, {y} belongs to {name.value} at {rect.left, rect.top, rect.right, rect.bottom}, '
+                                 f'{tasks.stdout.strip()}')
         return point.x, point.y
 
     def state(self, bit):
@@ -174,6 +181,8 @@ class Desk:
         self.mouse(x, y, 4)
 
     def key(self, *keys):
+        # Ctrl+C in the console that runs this job would end the job.
+        assert self.user.GetForegroundWindow() == self.window.value, 'the keys would go to another window'
         for up, order in ((0, keys), (2, keys[::-1])):
             for key in order:
                 event = Input(1, Either(key=Key(key, 0, up, 0, 0)))
@@ -406,12 +415,12 @@ def scale_changes(desk):
     print('  and at', display.largest(), display.scales(), flush=True)
     offered = display.scales()
     desk.sure(user.SetWindowPos(window, None, 8, 8, 0, 0, 0x15))  # Room for the largest scale. Keep size and order.
-    for percent in (*offered[1:], *offered[-2::-1], offered[-1], 125, 100):
+    for percent in (*offered[1:], *offered[-2::-1], *(offered[-1], 125, 100) * 6):
         print(f'  to {percent}%', flush=True)
         display.scale(percent)
         dpi = 96 * percent // 100
         wait_for(lambda: user.GetDpiForWindow(window) == dpi, f'no change to {percent}%', 10)
-        seen, end = [], time.monotonic() + 3
+        seen, end = [], time.monotonic() + 1
         while time.monotonic() < end:
             client = w.RECT()
             desk.sure(user.GetClientRect(window, ct.byref(client)))
