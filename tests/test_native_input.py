@@ -1,6 +1,7 @@
 """Real title bar input runs on hosted Windows runners (.github/workflows/native-input.yml) and is refused elsewhere."""
 import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import unittest
@@ -70,13 +71,16 @@ class NativeInput(unittest.TestCase):
                 'time.sleep(60)\n')
         with subprocess.Popen([sys.executable, '-B', '-c', code], cwd=SCRIPT.parent, stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, text=True) as run:
+            child = int(run.stdout.readline())
             try:
-                out, err = run.communicate(timeout=20)  # The child holds the pipes open for as long as it lives.
+                _, err = run.communicate(timeout=20)  # The child holds the pipes open for as long as it lives.
+            except subprocess.TimeoutExpired:
+                os.kill(child, signal.SIGTERM)  # On Windows this ends it at once.
+                raise
             finally:
                 run.kill()
         self.assertEqual(run.returncode, 1, err)
         self.assertIn('STOPPED', err)
-        self.assertTrue(int(out))
 
 
 if __name__ == '__main__':
