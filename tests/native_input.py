@@ -9,10 +9,12 @@ import os
 import subprocess
 import sys
 import time
+import traceback
 
 REFUSED = 77
 HOSTED = {'CI': 'true', 'GITHUB_ACTIONS': 'true', 'RUNNER_ENVIRONMENT': 'github-hosted'}
 TOUCH, PEN = 2, 3
+SCALES = (100, 125, 150, 175, 200, 225, 250, 300, 350, 400, 450, 500)  # The steps Windows offers.
 DOWN, MOVE, UP, CANCEL = 0x10006, 0x20006, 0x40000, 0x48000  # Contact flags of POINTER_INFO.
 
 
@@ -97,8 +99,17 @@ class Desk:
             self.window = w.HWND(window)
             return pid.value == self.app.pid and user.IsWindowVisible(self.window)
 
-        wait_for(opened, 'Calculator did not open', 20)
-        wait_for(lambda: user.GetForegroundWindow() == self.window.value, 'Calculator did not come to the front')
+        try:
+            wait_for(opened, 'Calculator did not open', 20)
+            wait_for(lambda: user.GetForegroundWindow() == self.window.value, 'Calculator did not come to the front')
+        except BaseException:
+            self.end()
+            raise
+
+    def end(self):
+        if self.app.poll() is None:
+            self.app.kill()
+            self.app.wait()
 
     def sure(self, result):
         if not result:
@@ -232,33 +243,192 @@ def buttons(desk, press):
     wait_for(lambda: user.GetForegroundWindow() == window.value, 'it did not come back to the front')
 
 
-def check(program):
-    desk = Desk(program)
-    try:
-        for key in b'123':
-            desk.key(key)
-        assert desk.value() == '123'
-        for name, kind in (('mouse', None), ('touch', TOUCH), ('pen', PEN)):
-            def press(x, y):
-                if kind is None:
-                    desk.click(x, y)
-                else:
-                    desk.contact(kind, x, y, DOWN)
-                    desk.contact(kind, x, y, UP)
+def system_menu(desk, press):
+    """The icon opens the system menu and Escape puts it away."""
+    before = desk.place()
+    press(*desk.screen(24, 16))
+    wait_for(lambda: desk.state(8), 'the icon did not open the system menu')  # GUI_SYSTEMMENUMODE
+    desk.key(27)
+    wait_for(lambda: not desk.state(4), 'Escape did not close the system menu')  # GUI_INMENUMODE
+    assert desk.place() == before
 
-            drag(desk, kind)
-            print(name, 'drag and cancel ok', flush=True)
-            buttons(desk, press)
-            print(name, 'buttons ok', flush=True)
-            assert desk.value() == '123', 'the title bar changed the calculation'
-        desk.key(ord('4'))
-        assert desk.value() == '1234', 'typing did not go on'
-        desk.click(*desk.screen(297, 16))
-        assert desk.app.wait(10) == 0
-        print('NATIVE INPUT OK', flush=True)
+
+def windows(user):
+    """Every visible top-level window that covers something: handle to (class, rectangle)."""
+    found = {}
+
+    @ct.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
+    def one(window, _):
+        rect, name, cloaked = w.RECT(), ct.create_unicode_buffer(128), w.DWORD()
+        user.GetWindowRect(w.HWND(window), ct.byref(rect))
+        user.GetClassNameW(w.HWND(window), name, 128)
+        ct.windll.dwmapi.DwmGetWindowAttribute(w.HWND(window), 14, ct.byref(cloaked), 4)
+        if user.IsWindowVisible(w.HWND(window)) and not cloaked.value and rect.right > rect.left and rect.bottom > rect.top:
+            found[window] = name.value, (rect.left, rect.top, rect.right, rect.bottom)
+        return True
+
+    user.EnumWindows(one, 0)
+    return found
+
+
+def snap(desk, kind):
+    """Resting on the maximise button, or holding it with a finger or a pen, opens Windows' snap choices."""
+    before, place = set(windows(desk.user)), desk.place()
+    x, y = desk.screen(251, 16)
+    desk.mouse(*desk.screen(112, 16))
+    if kind is None:
+        desk.mouse(x - 1, y)
+        desk.mouse(x, y)
+    else:
+        desk.contact(kind, x, y, DOWN)
+    seen = {}
+
+    def opened():
+        if kind is not None:
+            desk.contact(kind, x, y, MOVE)
+        for window, what in windows(desk.user).items():
+            if window not in before:
+                seen[window] = what
+        return seen
+
+    try:
+        wait_for(opened, 'no snap choices', 4)
     finally:
-        if desk.app.poll() is None:
-            desk.app.kill()
+        if kind is not None:
+            desk.contact(kind, x, y, CANCEL)
+        print('  snap choices:', list(seen.values()), flush=True)
+        desk.key(27)
+        desk.mouse(*desk.screen(112, 16))
+    wait_for(lambda: not set(seen) & set(windows(desk.user)), 'the snap choices stayed')
+    assert desk.place() == place
+
+
+class Display:
+    """The scale of the one display, changed the way the Settings page does it. The runner is thrown away after this."""
+
+    def __init__(self, user):
+        self.user = user
+        paths, modes = w.UINT(16), w.UINT(32)
+        path, mode = (ct.c_uint32 * (18 * 16))(), (ct.c_uint32 * (16 * 32))()
+        assert user.QueryDisplayConfig(2, ct.byref(paths), path, ct.byref(modes), mode, None) == 0
+        self.source = path[0], path[1], path[2]  # Adapter LUID and source number.
+        self.scales()
+
+    def scales(self):
+        """The scales this display offers at its size, in percent."""
+        info = (ct.c_int32 * 8)(-3, 32, *(ct.c_int32(n).value for n in self.source))
+        assert self.user.DisplayConfigGetDeviceInfo(info) == 0
+        self.least = info[5]
+        return SCALES[:info[7] - info[5] + 1]
+
+    def scale(self, percent):
+        info = (ct.c_int32 * 6)(-4, 24, *(ct.c_int32(n).value for n in self.source),
+                                SCALES.index(percent) + self.least)
+        assert self.user.DisplayConfigSetDeviceInfo(info) == 0, percent
+
+    def largest(self):
+        """The most pixels the display has."""
+        mode, best, index = (ct.c_uint16 * 110)(), None, 0
+        mode[34] = 220
+        while self.user.EnumDisplaySettingsW(None, index, mode):
+            size = mode[86] | mode[87] << 16, mode[88] | mode[89] << 16
+            if best is None or size[0] * size[1] > best[0][0] * best[0][1]:
+                best = size, bytes(mode)
+            index += 1
+        chosen = (ct.c_char * 220).from_buffer_copy(best[1])
+        assert self.user.ChangeDisplaySettingsW(chosen, 0) == 0, best[0]
+        time.sleep(1)
+        return best[0]
+
+
+def scale_changes(desk):
+    """Every scale the display offers reaches the open window: its size, the caption and the first row follow."""
+    user, window = desk.user, desk.window
+    display = Display(user)
+    print('  display', display.largest(), 'offers', display.scales(), flush=True)
+    offered = display.scales()
+    desk.sure(user.SetWindowPos(window, None, 8, 8, 0, 0, 0x15))  # Room for the largest scale. Keep size and order.
+    for percent in (*offered[1:], *offered[-2::-1]):
+        display.scale(percent)
+        dpi = 96 * percent // 100
+        wait_for(lambda: user.GetDpiForWindow(window) == dpi, f'no change to {percent}%', 10)
+        time.sleep(.5)
+        client = w.RECT()
+        desk.sure(user.GetClientRect(window, ct.byref(client)))
+        assert (client.right, client.bottom) == tuple((v * dpi + 48) // 96 for v in (320, 481)), \
+            (percent, client.right, client.bottom)
+
+        def hit(x, y):
+            point = desk.screen(x, y)
+            return user.SendMessageW(window, 0x84, 0, point[1] << 16 | point[0] & 0xffff)
+
+        row = [hit(x, 16) for x in (24, 112, 205, 251, 297)]
+        assert row == [3, 2, 8, 9, 20], (percent, row)
+        assert [hit(112, y) for y in (31, 32)] == [2, 1], percent  # The caption ends at 32.
+
+        def lit(x, y, at):
+            """Whether the pointer at one point lights the button at another."""
+            screen = w.HDC(user.GetDC(None))
+            try:
+                look = desk.screen(*at)
+                desk.mouse(*desk.screen(160, 90))
+                time.sleep(.15)
+                rest = ct.windll.gdi32.GetPixel(screen, *look)
+                desk.mouse(*desk.screen(x, y))
+                time.sleep(.15)
+                return ct.windll.gdi32.GetPixel(screen, *look) != rest
+            finally:
+                user.ReleaseDC(None, screen)
+
+        for at, points in (((8, 52), ((5, 36, True), (43, 68, True), (46, 52, False), (24, 72, False))),
+                           ((280, 52), ((277, 36, True), (315, 68, True), (274, 52, False)))):
+            for x, y, inside in points:
+                assert lit(x, y, at) == inside, (percent, x, y, inside)
+        print(f'  {percent}% ok', flush=True)
+
+
+def walk(desk, name, kind):
+    def press(x, y):
+        if kind is None:
+            desk.click(x, y)
+        else:
+            desk.contact(kind, x, y, DOWN)
+            desk.contact(kind, x, y, UP)
+
+    for key in b'123':
+        desk.key(key)
+    assert desk.value() == '123'
+    for step, act in (('drag and cancel', lambda: drag(desk, kind)), ('buttons', lambda: buttons(desk, press)),
+                      ('system menu', lambda: system_menu(desk, press)), ('snap choices', lambda: snap(desk, kind))):
+        act()
+        print(name, step, 'ok', flush=True)
+    assert desk.value() == '123', 'the title bar changed the calculation'
+    desk.key(ord('4'))
+    assert desk.value() == '1234', 'typing did not go on'
+    if kind is None:
+        scale_changes(desk)
+        print(name, 'scale changes ok', flush=True)
+        assert desk.value() == '1234', 'a scale change changed the calculation'
+    press(*desk.screen(297, 16))
+    assert desk.app.wait(10) == 0
+    print(name, 'close ok', flush=True)
+
+
+def check(program):
+    """One walk for each device. All of them run, so that one failure does not hide another."""
+    failed = []
+    for name, kind in (('touch', TOUCH), ('pen', PEN), ('mouse', None)):
+        desk = Desk(program)
+        try:
+            walk(desk, name, kind)
+        except Exception:
+            failed.append(name)
+            traceback.print_exc()
+        finally:
+            desk.end()
+    if failed:
+        raise SystemExit(f'FAILED: {", ".join(failed)}')
+    print('NATIVE INPUT OK', flush=True)
 
 
 if __name__ == '__main__':

@@ -430,8 +430,6 @@ The SDK's title bar, with the program's icon and name, and nothing drawn in its 
 
 **Corrected 2026-12-21 after plan review:** In `tests/capture_switch.py` verify hit tests and resulting placement, minimise, maximise, restore, system menu by keyboard and dismissal, drag and double-click, close and clean process exit. Exercise mouse, touch and pen input including cancellation without changing the calculation. Windows owns the native buttons and snap chooser.
 
-**Corrected 2026-12-22 after completion review:** Real pointer, touch and pen input runs in `.github/workflows/native-input.yml` through `tests/native_input.py`, only on a GitHub-hosted Windows runner, because injected input acts on whatever desktop it runs on. A live scale change runs in `test_native_dpi_change` between the real monitors of the computer and is skipped where all have one scale.
-
 **Capture proof:** Standard and Inactive window are complete designs. Compare both in both themes, including the real title, icon and surface. Verify the title and first row independently on ordinary partial pages. Keep on top has neither. Verify its 32 px compact caption, icon, drag and native reservations without the title or first row. Their bodies and the small-window return button belong to §§16 through 21. Do not change the approved frames or thresholds.
 
 **Build order:**
