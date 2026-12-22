@@ -62,6 +62,7 @@ A project with a branch workflow replaces the first rule with its own; the other
 - Commit a safe side change (small, not secret, not generated, not in conflict) with the next coherent commit; stop and say why before touching one that conflicts, holds a secret or looks unsafe or generated.
 - Never discard changes with `git reset`, `checkout`, `restore` or `clean` unless asked for that exact cleanup.
 - After a commit, confirm it landed with `git log --oneline -1` and `git status --short`, and never filter hook output in a way that hides an error.
+- Push promptly when it is safe: committed, its targeted tests pass and nothing is half done (operator, 2026-12-23). Push at each stamp, and in between as soon as the oldest unpushed commit is 4 hours old or there are 15 of them (the Watcher's numbers). A refused push is the next thing to repair, before new work.
 - When work is finished, remove the worktrees you or a subagent created, delete branches that are merged or whose content is verifiably on main, and prune dead worktree records.
 - Never delete an unmerged branch whose content is not verifiably on main without asking.
 
