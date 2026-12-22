@@ -52,6 +52,16 @@ class NativeInput(unittest.TestCase):
         for pair in every:  # A step that failed or never ran is named.
             self.assertEqual(native.missing([other for other in every if other != pair]), [pair])
 
+    def test_a_cancelled_move_restores_the_exact_rectangle(self):
+        before = (100, 100, 420, 581)
+        self.assertTrue(native.ended(before, before, False))
+        self.assertTrue(native.ended(before, (130, 100, 450, 581), True))
+        for after in ((90, 100, 410, 600), (90, 100, 410, 581), (110, 100, 430, 581), (100, 100, 420, 600),
+                      (100, 90, 420, 571)):
+            self.assertFalse(native.ended(before, after, False), after)
+        for after in (before, (90, 100, 410, 581), (130, 100, 460, 581), (130, 100, 450, 600), (130, 110, 450, 591)):
+            self.assertFalse(native.ended(before, after, True), after)
+
     def test_a_run_that_hangs_leaves_no_program_behind(self):
         code = ('import sys, time, native_input as native\n'
                 'child = native.start([sys.executable, "-c", "import time; time.sleep(60)"])\n'

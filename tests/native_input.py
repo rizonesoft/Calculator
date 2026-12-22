@@ -377,6 +377,14 @@ def keyboard_menu(desk):
     assert ours == standard and ours[0] and desk.place() == before
 
 
+def ended(before, after, moved):
+    """Whether a Move to the right ended as it should: the same window further along, or untouched when it was cancelled."""
+    if not moved:
+        return after == before
+    along = after[0] - before[0]
+    return along > 0 and after == (before[0] + along, before[1], before[2] + along, before[3])
+
+
 def keyboard_move(desk):
     """Move in the system menu follows the arrow keys. Escape puts the window back and Enter leaves it."""
     before = desk.place()
@@ -389,8 +397,7 @@ def keyboard_move(desk):
         desk.key(end)
         wait_for(lambda: not desk.moving(), 'Move did not end')
         after = desk.place()
-        assert (after[0] > before[0]) == moved and after[1] == before[1], (before, after)
-        assert after[2] - after[0] == before[2] - before[0], (before, after)
+        assert ended(before, after, moved), (before, after)
 
 
 def escapes(desk, window, press, x, y):
