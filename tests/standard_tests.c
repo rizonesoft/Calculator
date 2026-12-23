@@ -1275,11 +1275,11 @@ static void partial_redraw(int theme) {
     TEST(calc_live_bytes() == 0);
 }
 
-/* A number on the display, and one place that has the focus or none. */
-static void ready(im_window *w, int focus, bool wide) {
+/* A number on the display, a page, and one place that has the focus or none. */
+static void ready(im_window *w, Page page, int focus, bool wide) {
     Calculator *a = w->user;
     if (menu_open(a)) result_menu_cancel(a);
-    if (a->page != STANDARD_PAGE) TEST(calculator_switch(w, STANDARD_PAGE));
+    if (a->page != page) TEST(calculator_switch(w, page));
     std_key(&a->calc, STD_KEY_C);
     std_key(&a->calc, STD_KEY_1);
     std_key(&a->calc, STD_KEY_2);
@@ -1292,19 +1292,24 @@ static void ready(im_window *w, int focus, bool wide) {
     a->skip_text = false;
 }
 
-/* Whether a person sees or hears of this input in any state of the page. */
+/* Whether this input changes anything on any page, with the focus on any control or on none. That the window took it
+   says nothing: on a page that has no buttons yet it takes a key and does nothing with it. */
 static bool acts(im_window *w, im_event e) {
     Calculator *a = w->user;
-    const int places[] = {NO_CONTROL, 13, RESULT, MODE, HISTORY};
-    for (int i = 0; i < 10; i++) {
-        ready(w, places[i / 2], i & 1);
+    enum { PLACES = HISTORY - NO_CONTROL + 1 };
+    for (int i = 0; i < PAGE_COUNT * PLACES * 2; i++) {
+        Page page = (Page)((STANDARD_PAGE + i / (PLACES * 2)) % PAGE_COUNT);
+        int place = NO_CONTROL + i / 2 % PLACES;
+        bool own = page == STANDARD_PAGE; /* the only one with buttons and a result */
+        if (!own && ((i & 1) || (place != NO_CONTROL && place < MODE))) continue;
+        ready(w, page, place, i & 1);
         int focus = a->focus, copies = writes, pastes = reads;
         im_fixed scroll = a->scroll;
-        unsigned revision = a->revision;
-        bool handled = w->event(w, &e);
-        bool seen = handled || focus != a->focus || scroll != a->scroll || revision != a->revision || a->notice ||
-                    a->page != STANDARD_PAGE || a->command != NO_CONTROL || menu_open(a) || copies != writes ||
-                    pastes != reads;
+        unsigned revision = a->revision, angle = (unsigned)a->sci.angle;
+        w->event(w, &e);
+        bool seen = focus != a->focus || scroll != a->scroll || revision != a->revision || a->notice ||
+                    a->page != page || a->command != NO_CONTROL || menu_open(a) || copies != writes ||
+                    pastes != reads || angle != (unsigned)a->sci.angle;
         if (e.kind == IM_KEY_DOWN) w->event(w, &(im_event){.kind = IM_KEY_UP, .key = e.key});
         if (seen) return true;
     }
@@ -1312,8 +1317,8 @@ static bool acts(im_window *w, im_event e) {
 }
 
 /* Every key there is with each of Shift, Ctrl and Alt, and every character. The Windows key is Windows'
-   own. What does something is a key of a button, which engine_tests.c holds to docs/guide/keys.md, or one that this page
-   names for the window, and all of those do. */
+   own. What does something is a key of a button, which engine_tests.c holds to docs/guide/keys.md, or one that this
+   page names for the window, and all of those do. */
 static void guide_window_keys(void) {
     static const struct { int key; uint32_t mods; } named[] = {GUIDE_WINDOW};
     Calculator a;

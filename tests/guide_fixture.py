@@ -75,8 +75,10 @@ def bindings(text):
 
 def window_keys(text):
     """Every input that docs/guide/keys.md names for the window, as (code, names of the modifiers)."""
-    found = []
-    for keys, _ in tables(text)[0][('Keyboard', 'What it does')]:
+    found, rows = [], tables(text)[0][('Keyboard', 'What it does')]
+    if len({keys for keys, _ in rows}) != len(rows):
+        raise ValueError('a key of the window with two rows')
+    for keys, _ in rows:
         for one in keys.replace('Arrow keys', 'Left, Up, Right, Down').split(', '):
             *held, key = one.split('+')
             if not (key in SPECIAL or re.fullmatch('[A-Z0-9]', key)) or not MODIFIERS.keys() >= {*held}:

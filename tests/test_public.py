@@ -3,6 +3,7 @@
 The SDK's tools/program_pages.py holds the parts that it writes itself.
 """
 import hashlib
+from html.parser import HTMLParser
 from pathlib import Path
 import posixpath
 import json
@@ -47,8 +48,8 @@ WINDOW = {  # keys of docs/guide/keys.md, what they do, and the words of src/ th
 HEADS = {'docs/guide/standard.md': [('You press', 'It shows')],
          'docs/guide/keys.md': [('Keyboard', 'Button'), ('Keyboard', 'What it does')],
          'docs/guide/files.md': [], 'docs/guide/accessibility.md': []}
-READ = {'docs/guide/standard.md': '28ce9e48c0e1b0b8', 'docs/guide/keys.md': '22548ee8cd6591f7',
-        'docs/guide/files.md': 'b68412670fcbb2f4', 'docs/guide/accessibility.md': '136a9b49da2b8f0e'}
+READ = {'docs/guide/standard.md': '1ba0196691cb684b', 'docs/guide/keys.md': '8dabc3e7df3059d9',
+        'docs/guide/files.md': '41b510a1596b80c3', 'docs/guide/accessibility.md': 'a56da86ac5427690'}
 LIST = """
 ## How do I use it?
 
@@ -127,6 +128,21 @@ def unfinished(text, plan):
     return wrong
 
 
+class Tags(HTMLParser):
+    """The elements of a text that no closing tag has ended."""
+    def __init__(self):
+        super().__init__()
+        self.open = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag not in ('img', 'br', 'hr', 'source'):
+            self.open.append(tag)
+
+    def handle_endtag(self, tag):
+        if tag in self.open:
+            del self.open[len(self.open) - 1 - self.open[::-1].index(tag):]
+
+
 class Public(unittest.TestCase):
     def test_every_link_is_a_file_that_git_keeps(self):
         listed = subprocess.run(['git', '-C', str(ROOT), 'ls-files'],
@@ -144,19 +160,26 @@ class Public(unittest.TestCase):
     def test_the_website_has_its_address(self):
         self.assertEqual(json.loads(read('app.json'))['page']['address'], 'https://calculator.impossibleos.co/')
 
-    def test_the_words_of_the_guide_were_read(self):
+    def test_every_page_of_the_guide_was_read(self):
         """No program can tell whether a sentence holds a sum or a link out of the project. So a person reads every
-        change of the words outside the tables, and writes down the sum of what was read. The tables are pressed key by key."""
+        change of a page, tables included, and writes down the sum of what was read. The tables are pressed as well."""
         def sums(change=lambda text: text):
-            found = {page: FIXTURE.tables(change(read(page))) for page in GUIDE}
-            self.assertEqual({page: [*tables] for page, (tables, _) in found.items()}, HEADS)
-            return {page: hashlib.sha256(words.encode()).hexdigest()[:16] for page, (_, words) in found.items()}
+            texts = {page: change(read(page)) for page in GUIDE}
+            self.assertEqual({page: [*FIXTURE.tables(text)[0]] for page, text in texts.items()}, HEADS)
+            return {page: hashlib.sha256(text.encode()).hexdigest()[:16] for page, text in texts.items()}
         self.assertEqual(sums(), READ, 'Read the changed page: no sum outside a table, no link out of the project. '
                                        'Then its new sum goes into READ.')
+        row = '| Ctrl+C | Copies the result |'
         for words in ('2 * 3 = 7.', '⅓ + ⅓ = ⅓.', 'One plus two equals four.', 'See www.example.org',
                       '[out]:\n  ../../../outside.md\n\n[out]', '<a href=//example.org>x</a>'):
             with self.subTest(words):
                 self.assertFalse(sums(lambda text: f'{text}\n{words}\n').items() & READ.items())
+        self.assertIn(row, read('docs/guide/keys.md'))
+        linked = f'| Ctrl+C | [Copies the result](https://example.org) |\n{row}'
+        changed = sums(lambda text: text.replace(row, linked))
+        self.assertEqual({page for page in GUIDE if changed[page] != READ[page]}, {'docs/guide/keys.md'})
+        with self.assertRaisesRegex(ValueError, 'two rows'):
+            FIXTURE.window_keys(read('docs/guide/keys.md').replace(row, linked))
         with self.assertRaises(AssertionError):
             sums(lambda text: f'{text}\n| 2 * 3 | 7 |\n')
 
@@ -288,18 +311,22 @@ class Public(unittest.TestCase):
     def test_every_guide_can_be_reached(self):
         self.assertEqual(sorted(GUIDE), sorted(f'docs/guide/{path.name}' for path in (ROOT / 'docs/guide').iterdir()))
         def shown(text):
-            """Whether the list of the guide stands in the page word for word, and nothing before it hides it."""
+            """Whether the list of the guide stands in the page word for word, and nothing before it is still open."""
             before, _, rest = text.partition(LIST)
             fences = re.findall(r'^ {0,3}(```|~~~)', before, re.M)
-            return bool(rest) and before.count('<!--') == before.count('-->') and len(fences) % 2 == 0 and \
-                not re.search(r'<(pre|code|script|style|template|textarea|details)\b', before)
+            words = re.sub(r'<!--.*?-->', '', before, flags=re.S)
+            tags = Tags()
+            tags.feed(words)
+            return bool(rest) and len(fences) % 2 == 0 and not re.search(r'<[!?]', words) and tags.open == []
         text = read('README.md')
         self.assertTrue(shown(text))
         self.assertEqual([page for page in GUIDE if f']({page}): ' not in LIST], [])
         keys = '[Keys](docs/guide/keys.md)'
         for right, wrong in ((keys, f'`{keys}`'), (keys, f'\\{keys}'), (keys, f'<!-- {keys} -->'), (keys, 'Keys'),
                              (LIST, f'\n```{LIST}```\n'), (LIST, f'\n<!--{LIST}-->\n'),
-                             (LIST, f'\n<pre>{LIST}</pre>\n'),
+                             (LIST, f'\n<pre>{LIST}</pre>\n'), (LIST, f'\n<PRE>{LIST}</PRE>\n'),
+                             (LIST, f'\n<Details>{LIST}</Details>\n'), (LIST, f'\n<?x{LIST}?>\n'),
+                             (LIST, f'\n<![CDATA[{LIST}]]>\n'), (LIST, f'\n<div hidden>{LIST}</div>\n'),
                              (LIST, LIST.replace('\n- ', '\n    - '))):
             self.assertIn(right, text)
             with self.subTest(wrong):
