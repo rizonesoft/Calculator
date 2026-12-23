@@ -35,7 +35,7 @@ title: "TODO-03 -- Public Pages"
 | ----- | ------- | ----------- | ---------- | ------ |
 | 1 | §1 | Family README and banner | T02 §11 | [x] |
 | 2 | §2 | Screenshots of the real program | T02 §31 | [ ] |
-| 3 | §3 | User documentation | §1 | [ ] |
+| 3 | §3 | User documentation | §1 | [x] |
 | 4 | §4 | Repository facts and links | §1 | [ ] |
 | 5 | §5 | Drift check and automatic repair | §2, §3, §4 | [ ] |
 | 6 | §6 | Website | §2, §3, §4 | [ ] |
@@ -111,14 +111,17 @@ What a person needs to use Calculator, for the pages that work. A page of the pr
 1. Write the pages in `docs/guide/`. Done when: `README.md` names every one.
 2. Tie the key table to the program. Done when: a changed key fails the test.
 
-- [ ] Write what it does and how to sum, repeat, keep and copy in `docs/guide/standard.md`. Done when: `tests/guide_fixture.py` gives every example to `tests/engine_tests.c`, which presses it; an example outside the tables, a row that cannot be pressed and a wrong answer each fail; and the page says what to do after an error, a refused paste and a copy that failed, each with the test behind it in the findings file. Cheaper substitute: examples nobody ran.
-- [ ] Write every key of the working pages in `docs/guide/keys.md`. Done when: the engine's test tries every key with every modifier, and each that presses a button is in the table with the right button and no other; a key that `src/standard.c` begins to use for the window fails until the page names it. Cheaper substitute: a list from memory.
-- [ ] Write settings and where files are in `docs/guide/files.md`. Done when: it names what the program writes today, how to remove it, and what is not there yet; and the test fails when a source of the program begins to write a file or a setting while the page says that it writes none. Cheaper substitute: the plan.
-- [ ] Write what works with keyboard, contrast, text size and screen reader in `docs/guide/accessibility.md`. Done when: each gap names the section of `todo/` that closes it, the test fails when that section is done or has another name, and the findings file has the test behind each thing that works. Cheaper substitute: a promise.
-- [ ] Link the four from `README.md`. Done when: the test fails when one of the four is missing, cannot be read or has no link, when a fifth has none, and when a link of any kind leads out of the project. The website takes them in §6. Cheaper substitute: a folder.
-- [ ] Commit: `docs: guide for the people who use it`
+- [x] Write what it does and how to sum, repeat, keep and copy in `docs/guide/standard.md`. Done when: `tests/guide_fixture.py` gives every example to `tests/engine_tests.c`, which presses it; an example outside the tables, a row that cannot be pressed and a wrong answer each fail; and the page says what to do after an error, a refused paste and a copy that failed, each with the test behind it in the findings file. Cheaper substitute: examples nobody ran.
+- [x] Write every key of the working pages in `docs/guide/keys.md`. Done when: the engine's test tries every key with every modifier, and each that presses a button is in the table with the right button and no other; a key that `src/standard.c` begins to use for the window fails until the page names it. Cheaper substitute: a list from memory.
+- [x] Write settings and where files are in `docs/guide/files.md`. Done when: it names what the program writes today, how to remove it, and what is not there yet; and the test fails when a source of the program begins to write a file or a setting while the page says that it writes none. Cheaper substitute: the plan.
+- [x] Write what works with keyboard, contrast, text size and screen reader in `docs/guide/accessibility.md`. Done when: each gap names the section of `todo/` that closes it, the test fails when that section is done or has another name, and the findings file has the test behind each thing that works. Cheaper substitute: a promise.
+- [x] Link the four from `README.md`. Done when: the test fails when one of the four is missing, cannot be read or has no link, when a fifth has none, and when a link of any kind leads out of the project. The website takes them in §6. Cheaper substitute: a folder.
+- [x] Commit: `docs: guide for the people who use it`
 
 **Test checkpoint:** `tools/sanitize.sh ../SDK` and `python3 -m unittest tests.test_public` exit 0, and the first fails when a key in `docs/guide/keys.md` or an answer in `docs/guide/standard.md` is changed.
+
+> **Verified:** 2026-12-23 | §3 | f42edd97d3c3af644440fab917a02cb2c6da8c36
+> **Review:** `docs/reviews/d01-t03-s3.json`
 
 ## 4. Repository facts and links
 
