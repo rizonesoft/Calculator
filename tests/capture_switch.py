@@ -83,7 +83,8 @@ def keep_on_top(user, window, dpi, placement, paint, hit):
     size = tuple((v * dpi + 48) // 96 for v in (248, 305))
     assert client() == size, client()
     left, top, right, bottom = placement()
-    other = w.HWND(user.CreateWindowExW(0, 'Static', 'Opened later', 0x10cf0000, left, top, 300, 300, None, None, None, None))
+    other = w.HWND(user.CreateWindowExW(0, 'Static', 'Opened later', 0x10cf0000, left, top, 300, 300,
+                                        None, None, None, None))
     assert other.value and stays() and in_front(other), 'a window opened later is in front of the small window'
     row = [hit(x, 16) for x in (24, 80, 98, 113, 128)]
     assert row == [3, 2, 1, 1, 1], row  # The button keeps the points it shares with the native ones.

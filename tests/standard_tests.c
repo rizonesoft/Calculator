@@ -1175,7 +1175,8 @@ static void inputs(im_window *w, im_canvas *kept, im_canvas *fresh, bool plain) 
     fed(w, kept, fresh, (im_event){.kind = IM_KEY_DOWN, .key = '1', .mods = IM_MOD_ALT});
     fed(w, kept, fresh, (im_event){.kind = IM_KEY_UP, .key = '1'});
     TEST(a->page == STANDARD_PAGE);
-    TEST(whole == 10); /* only a menu that opens and closes, a page and back, and three times the small window and back */
+    /* Only a menu that opens and closes, a page and back, and three times the small window and back. */
+    TEST(whole == 10);
 }
 
 /* The small window draws no more than it has to either, and the keys it leaves out work from the keyboard. */
@@ -1347,7 +1348,7 @@ static void ready(im_window *w, Page page, int focus, int state) {
     a->scroll = wide ? 50000 : 0;
     a->command = NO_CONTROL;
     a->notice = NULL;
-    if (state == 2) point(w, RESULT - 1, IM_POINTER_DOWN);
+    if (state == 2) point(w, pad_count(standard_pad(a)) - 1, IM_POINTER_DOWN); /* = */
     a->focus = focus;
 }
 
@@ -1359,8 +1360,9 @@ static bool acts(im_window *w, im_event e) {
     for (int i = 0; i < PAGE_COUNT * PLACES * 3; i++) {
         Page page = (Page)((STANDARD_PAGE + i / (PLACES * 3)) % PAGE_COUNT);
         int place = NO_CONTROL + i / 3 % PLACES;
-        bool own = page == STANDARD_PAGE; /* the only one with buttons and a result */
+        bool own = page == STANDARD_PAGE || page == SMALL_PAGE; /* the two with buttons and a result */
         if (!own && (i % 3 || (place != NO_CONTROL && place < MODE))) continue;
+        if (page == SMALL_PAGE && place >= pad_count(PAD_SMALL) && place != RESULT && place != PAGE_ACTION) continue;
         if (i % 3 == 2 && e.mods) continue; /* Esc and Backspace let go with Shift, Ctrl and Alt too */
         ready(w, page, place, i % 3);
         int focus = a->focus, down = a->down, copies = writes, pastes = reads;
@@ -2486,6 +2488,8 @@ static void small_tests(void) {
     }
     im_window_placement full, small;
     TEST(im_window_get_placement(&w, &full));
+    full.left = full.top = 20; /* every size below fits a screen of 1024 by 768 from here */
+    TEST(im_window_set_placement(&w, &full) && im_window_get_placement(&w, &full));
     type(&w, "7+12.");
     click(&w, PAGE_ACTION);
     TEST(a.page == SMALL_PAGE && w.width == 248 && w.height == 305 && !a.notice);
@@ -2505,7 +2509,7 @@ static void small_tests(void) {
     type(&w, "0");
     key(&w, 27, 0);
     TEST(a.page == STANDARD_PAGE && same_place(&w, &full) && a.calc.pending == STD_OP_ADD);
-    TEST(im_window_set_client_size(&w, 500, 600) && im_window_get_placement(&w, &full));
+    TEST(im_window_set_client_size(&w, 400, 500) && im_window_get_placement(&w, &full));
     /* The keypad of the small window: every key is there, and those it leaves out still work from the keyboard. */
     click(&w, PAGE_ACTION);
     TEST(a.page == SMALL_PAGE && same_place(&w, &small));
@@ -2550,7 +2554,7 @@ static void small_tests(void) {
         a.set_maximum = im_window_set_max_size;
         a.set_topmost = im_window_set_topmost;
         TEST(a.page == STANDARD_PAGE && same_place(&w, &full) && a.notice && txt_eq(a.notice, "Keep on top failed"));
-        TEST(im_window_set_client_size(&w, 700, 700) && im_window_set_placement(&w, &full));
+        TEST(im_window_set_client_size(&w, 600, 560) && im_window_set_placement(&w, &full));
         TEST(txt_eq(a.shown, "91") && !a.failed);
     }
     /* A maximized window comes back maximized. */
@@ -2563,7 +2567,7 @@ static void small_tests(void) {
     /* Another page takes the small window back first. */
     click(&w, PAGE_ACTION);
     key(&w, '2', IM_MOD_ALT);
-    TEST(a.page == SCIENTIFIC_PAGE && txt_eq(a.sci.display, "91") && im_window_set_client_size(&w, 700, 700));
+    TEST(a.page == SCIENTIFIC_PAGE && txt_eq(a.sci.display, "91") && im_window_set_client_size(&w, 600, 560));
     TEST(im_window_close(&w));
     calculator_free(&a);
     TEST(calc_live_bytes() == 0 && im_window_open_count() == 0);
