@@ -125,6 +125,9 @@ class Public(unittest.TestCase):
         self.assertEqual({*broken(bad, '', files)}, {'docs/none.md', '../SDK/README.md', 'Docs/building.md', 'none.png',
                                                   '../../outside.md', 'docs/title.md', '../quote.md'})
 
+    def test_the_website_has_its_address(self):
+        self.assertEqual(json.loads(read('app.json'))['page']['address'], 'https://calculator.impossibleos.co/')
+
     def test_the_guide_stays_inside_the_project(self):
         self.assertEqual([link for page in GUIDE for link in links(read(page)) if ':' in link], [])
         for text in ('[x](https://example.org)', '<https://example.org>', "<a href='https://example.org'>",
