@@ -107,6 +107,18 @@ def capture_faults(exe, root):
     assert subprocess.call([exe, "--swap", *scaled]) == 42
     assert list(out.iterdir()) == [picture] and picture.read_bytes() == whole
     picture.unlink()
+    lock = out / "standard-dark.png.lock"
+    assert subprocess.call([exe, "--held", *scaled]) == 42 and list(out.iterdir()) == [lock]
+    subprocess.check_call([exe, *scaled])  # and the empty lock file goes with the next run
+    assert list(out.iterdir()) == [picture]
+    lock.write_bytes(b"somebody else")
+    assert subprocess.call([exe, *scaled]) == 2  # refused, as the picture is there
+    assert picture.read_bytes() == whole and lock.read_bytes() == b"somebody else"
+    picture.unlink()
+    subprocess.check_call([exe, *scaled])
+    assert picture.read_bytes() == whole and lock.read_bytes() == b"somebody else"
+    picture.unlink()
+    lock.unlink()
     drive = [*scaled[:-1], str(out)[:2]]
     assert subprocess.call([exe, *drive], cwd=out) == 2 and not list(out.iterdir())
     away = root / "a link"
