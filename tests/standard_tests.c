@@ -2466,10 +2466,103 @@ static bool refuse_size_once(im_window *w, int width, int height) {
     return !refusals++ ? false : im_window_set_client_size(w, width, height);
 }
 
+static bool refuse_place_once(im_window *w, const im_window_placement *place) {
+    return !refusals++ ? false : im_window_set_placement(w, place);
+}
+
+static bool refuse_place(im_window *w, const im_window_placement *place) {
+    (void)w;
+    (void)place;
+    refusals++;
+    return false;
+}
+
+/* One step of the change can fail: its size, its largest size, its order or its place. */
+static void refuse_step(Calculator *a, int step) {
+    refusals = 0;
+    a->set_client = step == 0 ? refuse_size_once : im_window_set_client_size;
+    a->set_maximum = step == 1 ? refuse_largest_once : im_window_set_max_size;
+    a->set_topmost = step == 2 ? refuse_topmost_once : im_window_set_topmost;
+    a->set_place = step == 3 ? refuse_place_once : im_window_set_placement;
+}
+
+static bool in_front;
+static bool order(im_window *w, bool on) {
+    in_front = on;
+    return im_window_set_topmost(w, on);
+}
+
 static bool same_place(im_window *w, const im_window_placement *was) {
     im_window_placement now;
     return im_window_get_placement(w, &now) && now.left == was->left && now.top == was->top &&
            now.width == was->width && now.height == was->height && now.state == was->state;
+}
+
+/* A sum goes on in the other window exactly as it would have without the change: one calculator changes before each key. */
+static void small_goes_on(void) {
+    const char *sums[] = {"7+12.5=", "2*3===", "1/3=*3=", "1/0=5+1=", "200+10%=", "9@-4=", "12\b5+\b3=", "0.1+0.2==", "5-8=*"};
+    Calculator one, two;
+    im_window w, v;
+    if (!calculator_init(&one, &w)) {
+        TEST(false);
+        return;
+    }
+    if (!calculator_init(&two, &v)) {
+        TEST(false);
+        calculator_free(&one);
+        return;
+    }
+    one.schedule = two.schedule = schedule;
+    one.host.clipboard_set_utf8 = two.host.clipboard_set_utf8 = write_text;
+    one.host.clipboard_get_utf8 = two.host.clipboard_get_utf8 = read_text;
+    for (size_t i = 0; i < sizeof sums / sizeof *sums; i++) {
+        std_key(&one.calc, STD_KEY_C);
+        std_key(&two.calc, STD_KEY_C);
+        for (const char *at = sums[i]; *at; at++) {
+            TEST(calculator_small(&w, one.page == STANDARD_PAGE));
+            im_window *both[] = {&w, &v};
+            for (int k = 0; k < 2; k++)
+                if (*at == '\b') key(both[k], 8, 0);
+                else type(both[k], (char[]){*at, 0});
+            TEST(txt_eq(one.shown, two.shown) && txt_eq(one.expression, two.expression));
+            TEST(one.unfinished == two.unfinished && one.calc.error == two.calc.error);
+            char copied[sizeof clipboard];
+            txt_set(clipboard, sizeof clipboard, "none");
+            key(&w, 'C', IM_MOD_CTRL);
+            txt_set(copied, sizeof copied, clipboard);
+            txt_set(clipboard, sizeof clipboard, "none");
+            key(&v, 'C', IM_MOD_CTRL);
+            TEST(txt_eq(copied, clipboard));
+        }
+    }
+    if (one.page == STANDARD_PAGE) TEST(calculator_small(&w, true));
+    std_key(&one.calc, STD_KEY_C);
+    type(&w, "1/3=");
+    key(&w, 'C', IM_MOD_CTRL);
+    TEST(txt_eq(clipboard, "1/3"));
+    char was[sizeof one.shown];
+    txt_set(was, sizeof was, one.shown);
+    txt_set(clipboard, sizeof clipboard, "12 apples");
+    key(&w, 'V', IM_MOD_CTRL);
+    TEST(txt_eq(one.shown, was) && one.notice);
+    /* A button or a key that is held through the change does nothing in the other window. */
+    std_key(&one.calc, STD_KEY_C);
+    type(&w, "4");
+    for (int i = 0; i < 2; i++) {
+        point(&w, i ? 8 : 4, IM_POINTER_DOWN);
+        w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 8});
+        TEST(calculator_small(&w, i) && one.down == NO_CONTROL);
+        one.repeat_at = im_host_now_ms(&one.host);
+        txt_set(was, sizeof was, one.shown);
+        calculator_tick(&w);
+        w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 8, .key_repeat = true});
+        w.event(&w, &(im_event){.kind = IM_KEY_UP, .key = 8});
+        point(&w, 6, IM_POINTER_UP);
+        TEST(txt_eq(one.shown, was));
+    }
+    calculator_free(&one);
+    calculator_free(&two);
+    TEST(calc_live_bytes() == 0);
 }
 
 static void small_tests(void) {
@@ -2497,6 +2590,7 @@ static void small_tests(void) {
     type(&w, "5");
     TEST(txt_eq(a.shown, "12.5"));
     TEST(!im_window_set_client_size(&w, 401, 305) && !im_window_set_client_size(&w, 248, 306));
+    TEST(!im_window_set_client_size(&w, 247, 305) && !im_window_set_client_size(&w, 248, 304));
     small.left += 40;
     small.top += 30;
     small.width += 24;
@@ -2506,9 +2600,37 @@ static void small_tests(void) {
     txt_set(clipboard, sizeof clipboard, "30");
     key(&w, 'V', IM_MOD_CTRL);
     TEST(txt_eq(a.shown, "30"));
-    type(&w, "0");
+    type(&w, "300");
+    /* Escape lets go of a held button, closes the menu and clears the sum, and only then does it go back. */
+    std_key(&a.calc, STD_KEY_MS);
+    int seven = 4;
+    TEST(pad_key(PAD_SMALL, seven)->action == STD_KEY_7);
+    point(&w, seven, IM_POINTER_DOWN);
     key(&w, 27, 0);
-    TEST(a.page == STANDARD_PAGE && same_place(&w, &full) && a.calc.pending == STD_OP_ADD);
+    TEST(a.page == SMALL_PAGE && a.down == NO_CONTROL && txt_eq(a.shown, "300"));
+    point(&w, seven, IM_POINTER_UP);
+    a.focus = RESULT;
+    key(&w, 0x5d, 0);
+    TEST(menu_open(&a));
+    key(&w, 27, 0);
+    TEST(a.page == SMALL_PAGE && !menu_open(&a) && a.focus == RESULT && txt_eq(a.shown, "300"));
+    std_key(&a.calc, STD_KEY_C);
+    type(&w, "7+12.5");
+    w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 27});
+    TEST(a.page == SMALL_PAGE && txt_eq(a.shown, "0") && !a.calc.pending && std_has_memory(&a.calc));
+    w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 27, .key_repeat = true});
+    TEST(a.page == SMALL_PAGE); /* holding it goes no further */
+    w.event(&w, &(im_event){.kind = IM_KEY_UP, .key = 27});
+    key(&w, 'R', IM_MOD_CTRL);
+    TEST(txt_eq(a.shown, "307")); /* what = would have shown */
+    key(&w, 'L', IM_MOD_CTRL);
+    std_key(&a.calc, STD_KEY_C);
+    type(&w, "1/0=");
+    TEST(a.calc.error);
+    key(&w, 27, 0);
+    TEST(a.page == SMALL_PAGE && !a.calc.error);
+    key(&w, 27, 0);
+    TEST(a.page == STANDARD_PAGE && same_place(&w, &full));
     TEST(im_window_set_client_size(&w, 400, 500) && im_window_get_placement(&w, &full));
     /* The keypad of the small window: every key is there, and those it leaves out still work from the keyboard. */
     click(&w, PAGE_ACTION);
@@ -2527,47 +2649,69 @@ static void small_tests(void) {
     TEST(!a.notice);
     std_key(&a.calc, STD_KEY_C);
     type(&w, "91");
-    /* Each step of the change can fail, in both directions. The window that was there stays. */
-    for (int i = 0; i < 3; i++) {
-        refusals = 0;
-        if (i == 0) a.set_client = refuse_size_once;
-        if (i == 1) a.set_maximum = refuse_largest_once;
-        if (i == 2) a.set_topmost = refuse_topmost_once;
+    /* Each step of the change can fail, in both directions. The window that was there stays, and the next try works. */
+    for (int i = 0; i < 4; i++) {
+        refuse_step(&a, i);
         click(&w, PAGE_ACTION);
         TEST(refusals);
-        a.set_client = im_window_set_client_size;
-        a.set_maximum = im_window_set_max_size;
-        a.set_topmost = im_window_set_topmost;
+        refuse_step(&a, -1);
         TEST(a.page == SMALL_PAGE && same_place(&w, &small) && a.notice && txt_eq(a.notice, "Full view failed"));
         TEST(!im_window_set_client_size(&w, 401, 305) && txt_eq(a.shown, "91") && !a.failed);
     }
     click(&w, PAGE_ACTION);
     TEST(a.page == STANDARD_PAGE && same_place(&w, &full) && txt_eq(a.shown, "91"));
-    for (int i = 0; i < 3; i++) {
-        refusals = 0;
-        if (i == 0) a.set_client = refuse_size_once;
-        if (i == 1) a.set_maximum = refuse_largest_once;
-        if (i == 2) a.set_topmost = refuse_topmost_once;
+    for (int i = 0; i < 8; i++) {
+        bool maximized = i >= 4;
+        TEST(im_window_set_state(&w, maximized ? IM_WINDOW_MAXIMIZED : IM_WINDOW_NORMAL));
+        refuse_step(&a, i % 4);
         click(&w, PAGE_ACTION);
         TEST(refusals);
-        a.set_client = im_window_set_client_size;
-        a.set_maximum = im_window_set_max_size;
-        a.set_topmost = im_window_set_topmost;
-        TEST(a.page == STANDARD_PAGE && same_place(&w, &full) && a.notice && txt_eq(a.notice, "Keep on top failed"));
+        refuse_step(&a, -1);
+        TEST(a.page == STANDARD_PAGE && a.notice && txt_eq(a.notice, "Keep on top failed"));
+        TEST((im_window_get_state(&w) == IM_WINDOW_MAXIMIZED) == maximized);
+        if (maximized) TEST(im_window_set_state(&w, IM_WINDOW_NORMAL));
+        TEST(same_place(&w, &full) && txt_eq(a.shown, "91") && !a.failed);
         TEST(im_window_set_client_size(&w, 600, 560) && im_window_set_placement(&w, &full));
-        TEST(txt_eq(a.shown, "91") && !a.failed);
     }
     /* A maximized window comes back maximized. */
     TEST(im_window_set_state(&w, IM_WINDOW_MAXIMIZED));
     click(&w, PAGE_ACTION);
     TEST(a.page == SMALL_PAGE && im_window_get_state(&w) == IM_WINDOW_NORMAL && same_place(&w, &small));
-    key(&w, 27, 0);
+    click(&w, PAGE_ACTION);
     TEST(im_window_get_state(&w) == IM_WINDOW_MAXIMIZED && im_window_set_state(&w, IM_WINDOW_NORMAL));
     TEST(same_place(&w, &full));
-    /* Another page takes the small window back first. */
+    /* A place that is on no screen any more comes back on one. */
+    a.place[1].left = a.place[1].top = 30000;
     click(&w, PAGE_ACTION);
-    key(&w, '2', IM_MOD_ALT);
-    TEST(a.page == SCIENTIFIC_PAGE && txt_eq(a.sci.display, "91") && im_window_set_client_size(&w, 600, 560));
+    im_window_placement back;
+    TEST(a.page == SMALL_PAGE && im_window_get_placement(&w, &back) && back.left < 20000 && back.top < 20000);
+    TEST(back.width == small.width && back.height == small.height);
+    /* Another scale keeps both windows whole. */
+    w.event(&w, &(im_event){.kind = IM_DPI_CHANGED, .dpi = 144});
+    w.event(&w, &(im_event){.kind = IM_DPI_CHANGED, .dpi = (int)back.dpi});
+    TEST(a.page == SMALL_PAGE && txt_eq(a.shown, "91"));
+    click(&w, PAGE_ACTION);
+    TEST(same_place(&w, &full));
+    /* Each page opens from the small window at its own size and not in front, with the number Standard hands over. */
+    a.set_topmost = order;
+    for (int page = STANDARD_PAGE; page <= DATE_PAGE; page++) {
+        TEST(calculator_switch(&w, STANDARD_PAGE) && im_window_set_placement(&w, &full));
+        std_key(&a.calc, STD_KEY_C);
+        type(&w, "91");
+        click(&w, PAGE_ACTION);
+        TEST(a.page == SMALL_PAGE && in_front);
+        key(&w, 'H', IM_MOD_ALT);
+        TEST(a.page == SMALL_PAGE && !a.notice);
+        key(&w, '1' + page, IM_MOD_ALT);
+        TEST((int)a.page == page && !in_front && im_window_set_client_size(&w, 600, 600));
+        if (page == SCIENTIFIC_PAGE) TEST(txt_eq(a.sci.display, "91"));
+    }
+    /* Where Windows refuses the way back too, the program ends as after any window that it cannot make. */
+    TEST(calculator_switch(&w, STANDARD_PAGE));
+    refusals = 0;
+    a.set_place = refuse_place;
+    click(&w, PAGE_ACTION);
+    TEST(refusals == 2 && a.failed);
     TEST(im_window_close(&w));
     calculator_free(&a);
     TEST(calc_live_bytes() == 0 && im_window_open_count() == 0);
@@ -2815,6 +2959,7 @@ int im_main(void) {
     live_pages();
     if (live_only) return failures ? 1 : 0;
     live_erase();
+    small_goes_on();
     small_tests();
     clipboard_tests();
     erase_tests();

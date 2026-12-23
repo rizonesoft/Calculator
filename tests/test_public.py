@@ -46,8 +46,8 @@ WINDOW = {  # keys of docs/guide/keys.md, what they do, and the words of src/ th
             'if (e->key == 27 && a->down != NO_CONTROL) {\n            a->blocked[27] = true;\n            cancel(a);'),
     'Menu key, Shift+F10': ('Opens the menu of the result once it is chosen; Esc closes it',
                             'im_menu_context_key(&input);\n    if (key && a->focus != RESULT) return false'),
-    'Esc in the small window': ('Goes back to the full window',
-                                'if (e->key == 27 && !e->mods && a->page == SMALL_PAGE) {\n            '
+    'Esc in the small window': ('Clears a sum as `C` does, and goes back to the full window once nothing is there',
+                                'if (e->key == 27 && !e->mods && a->page == SMALL_PAGE && blank(&a->calc)) {\n            '
                                 'activate(window, PAGE_ACTION)'),
     'Alt+H': ('Will open the history, which is still being built',
               "if (e->key != 'H' || !calculator_enabled(a, HISTORY)) return false")}

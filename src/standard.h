@@ -52,6 +52,7 @@ typedef struct {
     bool (*set_client)(im_window *, int, int);
     bool (*set_maximum)(im_window *, int, int);
     bool (*set_topmost)(im_window *, bool);
+    bool (*set_place)(im_window *, const im_window_placement *);
     im_window_placement place[2]; /* of the full window and the small one */
     bool placed[2];
     int category, command;

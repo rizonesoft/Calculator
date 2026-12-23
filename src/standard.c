@@ -412,6 +412,9 @@ void calculator_tick(im_window *window) {
         im_window_invalidate(window, 0, 0, app->width, app->height);
 }
 
+/* Nothing is there that Escape, which is C, would clear. */
+static bool blank(const Standard *s) { return !s->error && !s->expression[0] && txt_eq(s->display, "0"); }
+
 static bool dispatch(im_window *window, const im_event *e) {
     Calculator *a = window->user;
     if ((e->kind == IM_POINTER_DOWN || e->kind == IM_POINTER_UP) &&
@@ -509,7 +512,7 @@ static bool dispatch(im_window *window, const im_event *e) {
             calculator_clipboard(window, e->key == 'V');
             return true;
         }
-        if (e->key == 27 && !e->mods && a->page == SMALL_PAGE) {
+        if (e->key == 27 && !e->mods && a->page == SMALL_PAGE && blank(&a->calc)) {
             activate(window, PAGE_ACTION);
             return true;
         }
@@ -615,6 +618,7 @@ bool calculator_init(Calculator *a, im_window *window) {
     a->set_client = im_window_set_client_size;
     a->set_maximum = im_window_set_max_size;
     a->set_topmost = im_window_set_topmost;
+    a->set_place = im_window_set_placement;
     a->schedule = request_repeat;
     a->invalidate = im_window_invalidate;
     a->clipboard_error = im_clipboard_last_error;

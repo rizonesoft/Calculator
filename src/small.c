@@ -39,7 +39,7 @@ bool calculator_small(im_window *w, bool small) {
     if (!leave_place(w, &here)) return false;
     /* A limit is lifted before the window grows and set after it has shrunk. */
     bool ok = (small || hold(w, false)) && calculator_switch(w, to) && (!small || hold(w, true));
-    if (ok && a->placed[small]) ok = im_window_set_placement(w, &a->place[small]);
+    if (ok && a->placed[small]) ok = a->set_place(w, &a->place[small]);
     if (ok) {
         a->place[!small] = here;
         a->placed[!small] = true;
@@ -47,7 +47,7 @@ bool calculator_small(im_window *w, bool small) {
     }
     /* Back to the window that was there. */
     if (small) hold(w, false);
-    bool back = calculator_switch(w, from) && (small || hold(w, true)) && im_window_set_placement(w, &here);
+    bool back = calculator_switch(w, from) && (small || hold(w, true)) && a->set_place(w, &here);
     if (!back) a->failed = true;
     return false;
 }
