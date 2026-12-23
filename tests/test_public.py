@@ -178,6 +178,42 @@ class Public(unittest.TestCase):
                                    ('ref: ${{ steps.sdk.outputs.commit }}', 'ref: main', 'another SDK')):
             self.assertIn(name, loose(text.replace(right, wrong)))
 
+    def test_the_daily_run_keeps_its_bounds(self):
+        def loose(text):
+            """What the pages' workflow may not do, or does not do any more."""
+            head, jobs = text.split('\njobs:\n')
+            job = {part.split(':')[0].strip(): part for part in re.split(r'\n(?=  [\w-]+:\n)', '\n' + jobs)[1:]}
+            rights = {name: re.findall(r'(\S+): write', part) for name, part in job.items()}
+            wrong = {
+                'starts': '\non:\n  schedule:\n    - cron: "17 3 * * *"\n  push:\n    branches: [main]\n'
+                          '  workflow_dispatch:\n\n' not in head,
+                'rights': '\npermissions:\n  contents: read\n' not in head or rights != {
+                    'repair': ['contents', 'issues'], 'look': [], 'site': ['pages', 'id-token']},
+                'a repair on a push': "\n    if: github.event_name != 'push'\n" not in job.get('repair', ''),
+                'a site that did not pass': (
+                    '\n    needs: look\n    if: "!cancelled() && needs.look.result == \'success\'"\n'
+                    not in job.get('site', '')
+                    or '\n      commit: ${{ needs.look.outputs.commit }}' not in job.get('site', '')),
+                'a look that is left out': any(words not in job.get('look', '') for words in (
+                    '\n    needs: repair\n    if: "!cancelled()"', 'run: python -m unittest tests.test_public\n',
+                    'run: Calculator/tools/sanitize.sh SDK\n', 'python Calculator/tests/site_check.py _site'))
+                    or 'continue-on-error' in text,
+                'a secret': 'secrets' in text}
+            return [name for name, found in wrong.items() if found]
+        text = read('.github/workflows/site.yml')
+        self.assertEqual(loose(text), [])
+        for right, wrong, name in (('  schedule:\n    - cron: "17 3 * * *"\n', '', 'starts'),
+                                   ('  workflow_dispatch:\n', '  workflow_dispatch:\n  pull_request:\n', 'starts'),
+                                   ('contents: read\n\n', 'contents: write\n\n', 'rights'),
+                                   ('      issues: write\n', '      issues: write\n      actions: write\n', 'rights'),
+                                   ("github.event_name != 'push'", 'always()', 'a repair on a push'),
+                                   (" && needs.look.result == 'success'", '', 'a site that did not pass'),
+                                   ('needs.look.outputs.commit', 'github.sha', 'a site that did not pass'),
+                                   ('run: Calculator/tools/sanitize.sh SDK', 'run: true', 'a look that is left out')):
+            self.assertIn(right, text)
+            with self.subTest(wrong):
+                self.assertEqual(loose(text.replace(right, wrong)), [name])
+
     def test_every_page_has_the_state_of_its_section(self):
         text, plan = read('README.md'), read('todo/01-calculator/TODO-02-windows-11-design.md')
         self.assertEqual(wrong_pages(text, plan), [])
