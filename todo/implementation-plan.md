@@ -57,7 +57,7 @@ Sections: 35 | Checklist items: 225
 | [ ]    | D01 T02 §19 | Date calculation                            | display-session, dates, menus     | 6     |
 | [ ]    | D01 T02 §20 | Settings                                    | display-session, settings         | 6     |
 | [ ]    | D01 T02 §23 | Screen reader                               | display-session, uia              | 8     |
-| [ ]    | D01 T02 §31 | The SDK's shared limits                     | display-session                   | 6     |
+| [x]    | D01 T02 §31 | The SDK's shared limits                     | display-session                   | 6     |
 | [ ]    | D01 T02 §29 | Speed and resource limits                   | display-session                   | 13    |
 | [ ]    | D01 T02 §21 | Keep on top                                 | display-session                   | 13    |
 | [ ]    | D01 T02 §22 | What waits for the next start               | display-session                   | 5     |
@@ -88,6 +88,6 @@ Sections: 1 | Checklist items: 3
 | ------ | ----------- | ------------------- | -------- | ----- |
 | [ ]    | D01 T02 §28 | The operator's look | operator | 3     |
 
-Progress: 17/47 verified sections, 8 withdrawn, 4 ready to run now.
+Progress: 18/47 verified sections, 8 withdrawn, 6 ready to run now.
 
-Checklist: 120/287 items completed (includes Commit items).
+Checklist: 121/287 items completed (includes Commit items).
