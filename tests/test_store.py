@@ -95,15 +95,15 @@ def capture_faults(exe, root):
     out.mkdir()
     scaled = [*args[:-2], "--scale", "150", *args[-2:]]
     lock = out / "standard-dark.png.lock"  # empty, and all that ever stays beside a picture
-    for option in ("--full", "--refused"):
-        assert subprocess.call([exe, option, *scaled]) == 42 and list(out.iterdir()) == [lock], option
-        assert not lock.read_bytes()
-    assert subprocess.call([exe, "--cut-off", *scaled]) == 42
-    assert sorted(file.suffix for file in out.iterdir()) == [".lock", ".part"]
-    subprocess.check_call([exe, *scaled])  # and the next run takes away what was left
     picture = out / "standard-dark.png"
-    assert set(out.iterdir()) == {picture, lock}
+    subprocess.check_call([exe, *scaled])
     whole = picture.read_bytes()
+    for option, left in (("--full", [".lock"]), ("--refused", [".lock"]), ("--cut-off", [".lock", ".part"])):
+        picture.unlink()
+        assert subprocess.call([exe, option, *scaled]) == 42, option
+        assert sorted(file.suffix for file in out.iterdir()) == left and not lock.read_bytes(), option
+        subprocess.check_call([exe, *scaled])  # the very next run is whole, and takes away what was left
+        assert set(out.iterdir()) == {picture, lock} and picture.read_bytes() == whole, option
     assert subprocess.call([exe, *scaled]) == 2 and picture.read_bytes() == whole  # never written over
     picture.unlink()
     assert subprocess.call([exe, "--swap", *scaled]) == 42
