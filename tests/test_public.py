@@ -18,16 +18,32 @@ import guide_fixture as FIXTURE
 ROOT = Path(__file__).resolve().parents[1]
 GUIDE = [f'docs/guide/{name}.md' for name in ('standard', 'keys', 'files', 'accessibility')]
 PAGES = ['README.md', 'docs/building.md', 'docs/performance.md', *GUIDE]
-WINDOW = {  # keys of docs/guide/keys.md and the words of src/standard.c that make them work
-    'Alt+1': "e->key >= '1' && e->key <= '4') "
-             "return calculator_switch(window, (Page)(e->key - '1'))",
-    'Tab, Shift+Tab': 'e->key == 9 && !(e->mods & ~IM_MOD_SHIFT)',
-    'Arrow keys': 'e->key >= 37 && e->key <= 40)\n            return move_key',
-    'Enter, Space': '(e->key == 13 || e->key == 32) && a->focus != NO_CONTROL',
-    'Ctrl+C': "e->key == 'C'", 'Ctrl+V': "e->key == 'V'",
-    'Left, Right': 'a->overflow &&', 'Home, End': 'e->key == 36 || e->key == 35',
-    'Menu key, Shift+F10': 'im_menu_context_key(&input);\n    if (key && a->focus != RESULT) return false',
-    'Alt+H': "e->key != 'H' || !calculator_enabled(a, HISTORY)"}
+PAGE_KEY = "if (e->mods == IM_MOD_ALT) {\n            if (e->key >= '1' && e->key <= '4') " \
+    "return calculator_switch(window, (Page)(e->key - '1'))"
+CLIPBOARD = "if (e->mods == IM_MOD_CTRL && (e->key == 'C' || e->key == 'V')) {\n            " \
+    "calculator_clipboard(window, e->key == 'V')"
+WINDOW = {  # keys of docs/guide/keys.md, what they do, and the words of src/ that make them do it
+    'Alt+1': ('Opens Standard', PAGE_KEY), 'Alt+2': ('Opens Scientific', PAGE_KEY),
+    'Alt+3': ('Opens Programmer', PAGE_KEY), 'Alt+4': ('Opens Date calculation', PAGE_KEY),
+    'Tab, Shift+Tab': ('Goes to the next button, or back',
+                       'if (e->key == 9 && !(e->mods & ~IM_MOD_SHIFT)) return traverse(a, e->mods != 0, false)'),
+    'Arrow keys': ('Go from button to button once one is chosen',
+                   'if (a->focus >= 0 && a->focus < RESULT && !e->mods && e->key >= 37 && e->key <= 40)\n'
+                   '            return move_key(a, e->key)'),
+    'Enter, Space': ('Press the chosen button',
+                     'if (!e->mods && (e->key == 13 || e->key == 32) && a->focus != NO_CONTROL) {\n'
+                     '            activate(window, a->focus)'),
+    'Ctrl+C': ('Copies the result', CLIPBOARD), 'Ctrl+V': ('Pastes a number', CLIPBOARD),
+    'Left, Right': ('Move a number that is too long for the display',
+                    '!e->mods && a->overflow &&\n            (a->focus == NO_CONTROL || a->focus == RESULT) && '
+                    '(e->key == 37 || e->key == 39)) {'),
+    'Home, End': ('Show the start or the end of such a number',
+                  '!e->mods && (e->key == 36 || e->key == 35)) {\n            '
+                  'a->scroll = e->key == 36 ? a->overflow : 0'),
+    'Menu key, Shift+F10': ('Opens the menu of the result once it is chosen; Esc closes it',
+                            'im_menu_context_key(&input);\n    if (key && a->focus != RESULT) return false'),
+    'Alt+H': ('Will open the history, which is still being built',
+              "if (e->key != 'H' || !calculator_enabled(a, HISTORY)) return false")}
 SECTIONS = {'Standard': 11, 'History': 15, 'Scientific': 16, 'Programmer': 17, 'Converter': 18, 'Date calculation': 19,
             'Settings': 20, 'Keep on top': 21}  # of the plan that builds the pages
 
@@ -46,11 +62,22 @@ def read(name):
     return (ROOT / name).read_text(encoding='utf-8')
 
 
+def git(folder, *command):
+    return subprocess.run(['git', '-C', folder, *command], capture_output=True, timeout=30)
+
+
+def links(text):
+    """Where a page leads: Markdown with or without a title, references, and HTML in either quotes."""
+    found = re.findall(r'\]\(\s*<?([^)\s>]+)', text) + re.findall(r'^ {0,3}\[[^\]]+\]: *<?([^\s>]+)', text, re.M)
+    found += re.findall(r'<([a-z][a-z0-9+.-]*:[^\s>]+)>', text, re.I)
+    for name, _, value in re.findall(r'\b(src|srcset|href)\s*=\s*(["\'])(.*?)\2', text, re.I | re.S):
+        found += [part.split()[0] for part in value.split(',')] if name.lower() == 'srcset' else [value.strip()]
+    return found
+
+
 def broken(text, folder, files):
     """The links to files that Git does not keep in this project under exactly that name, as GitHub looks for them."""
-    links = re.findall(r'\]\(([^)\s]+)\)', text) + re.findall(r'(?:src|srcset|href)="([^"]+)"', text)
-    links += re.findall(r'^\[[^\]]+\]: *<?([^\s>]+)', text, re.M)
-    local = [link for link in links if not re.match(r'https?:|#', link)]
+    local = [link for link in links(text) if not re.match(r'https?:|#', link)]
     return [link for link in local if posixpath.normpath(posixpath.join(folder, link.split('#')[0])) not in files]
 
 
@@ -58,8 +85,10 @@ def wrong_pages(text, plan):
     """The pages without a row or a section, and those whose state is not that of their section in the plan."""
     rows = dict(re.findall(r'^\| ([A-Z][\w ]+) \| (\S+) \|', text, re.M))
     done = {int(n) for n in re.findall(r'^\| \d+ \| §(\d+) \|.*\| \[x\] \|', plan, re.M)}
+    words = dict(re.findall(r'^\| ([A-Z][\w ]+) \| \S+ \| (.+) \|$', text, re.M))
     return sorted(page for page in rows.keys() | SECTIONS.keys()
-                  if page not in rows or page not in SECTIONS or (rows[page] == '✅') != (SECTIONS[page] in done))
+                  if page not in rows or page not in SECTIONS or (rows[page] == '✅') != (SECTIONS[page] in done)
+                  or bool(re.search(r'(?i)\bnot\b.* yet\b', words[page])) != (SECTIONS[page] not in done))
 
 
 def unfinished(text, plan):
@@ -73,23 +102,31 @@ def unfinished(text, plan):
 
 class Public(unittest.TestCase):
     def test_every_link_is_a_file_that_git_keeps(self):
-        listed = subprocess.run(['git', '-C', str(ROOT), 'ls-files', '--cached', '--others', '--exclude-standard'],
+        listed = subprocess.run(['git', '-C', str(ROOT), 'ls-files'],
                                 capture_output=True, text=True, encoding='utf-8', timeout=30, check=True)
-        files = set(listed.stdout.splitlines())
+        files = {name for name in listed.stdout.splitlines() if (ROOT / name).exists()}  # git add a new page first
         for page in PAGES:
             with self.subTest(page):
                 self.assertEqual(broken(read(page), posixpath.dirname(page), files), [])
                 self.assertEqual(broken(read(page).replace('\n', '\r\n'), posixpath.dirname(page), files), [])
         bad = ('[](docs/none.md) [](../SDK/README.md) [](Docs/building.md) [](docs/building.md#x) '
-               '<img src="none.png">\n[one]: ../../outside.md\n')
-        self.assertEqual(broken(bad, '', files), ['docs/none.md', '../SDK/README.md', 'Docs/building.md', 'none.png',
-                                                  '../../outside.md'])
+               '<img src="none.png">\n[one]: ../../outside.md\n[](docs/title.md "title") <a href=\'../quote.md\'>')
+        self.assertEqual({*broken(bad, '', files)}, {'docs/none.md', '../SDK/README.md', 'Docs/building.md', 'none.png',
+                                                  '../../outside.md', 'docs/title.md', '../quote.md'})
+
+    def test_the_guide_stays_inside_the_project(self):
+        self.assertEqual([link for page in GUIDE for link in links(read(page)) if ':' in link], [])
+        for text in ('[x](https://example.org)', '<https://example.org>', "<a href='https://example.org'>",
+                     '[x]: https://example.org'):
+            self.assertEqual(links(text), ['https://example.org'])
 
     def test_the_build_badge_follows_a_workflow_on_main(self):
         name = re.search(r'actions/workflows/([\w-]+\.yml)/badge\.svg\?branch=main', read('README.md')).group(1)
         workflow = read(f'.github/workflows/{name}')
         self.assertIn('\non:\n  push:\n  pull_request:\n', workflow)  # each branch, not main alone
         self.assertIn('run: python SDK/tools/app_build.py Calculator', workflow)
+        # Every step runs on every push.
+        self.assertNotRegex(workflow, r'\n[ -]+(if|continue-on-error|branches|paths)[\w-]*:')
         self.assertIn(f'`.github/workflows/{name}`', read('docs/building.md'))
 
     def test_every_page_that_works_has_a_picture(self):
@@ -137,15 +174,19 @@ class Public(unittest.TestCase):
         self.assertEqual(wrong_pages(text.replace('| History |', '| Past |'), plan), ['History', 'Past'])
         later = re.sub(r'(\| 16 \| §16 \|.*\|) \[ \] \|', r'\1 [x] |', plan)
         self.assertEqual(wrong_pages(text, later), ['Scientific'])  # The page falls behind when a section is done.
-        shown = re.findall(r'_PAGE\] = \{"[^"]+", "([^"]+)"', read('src/window.c'))
-        self.assertLessEqual({*shown}, SECTIONS.keys())
+        boast = text.replace('Opens and takes typed sums. Its keys are not there yet.', 'Fully working.')
+        self.assertEqual(wrong_pages(boast, plan), ['Scientific'])
+        pages = re.findall(r'_PAGE\] = \{"([^"]+)", (?:"([^"]+)"|NULL)', read('src/window.c'))
+        self.assertEqual(len(pages), read('src/window.c').count('_PAGE] = {'))
+        shown = {title or name.replace('-', ' ').capitalize() for name, title in pages}
+        self.assertLessEqual(shown, SECTIONS.keys())
 
     def test_the_guide_names_every_key(self):
         """tests/engine_tests.c presses every key of the buttons. Here are those of the window."""
         text, source = read('docs/guide/keys.md'), read('src/standard.c') + read('src/clipboard.c')
-        named = {key for key, _ in FIXTURE.tables(text)[0]['Keyboard', 'What it does']}
-        self.assertEqual(named, WINDOW.keys() | {'Alt+2', 'Alt+3', 'Alt+4'})
-        self.assertEqual([key for key, words in WINDOW.items() if words not in source], [])
+        named = {key: does for key, does in FIXTURE.tables(text)[0]['Keyboard', 'What it does']}
+        self.assertEqual(named, {key: does for key, (does, _) in WINDOW.items()})
+        self.assertEqual([key for key, (_, words) in WINDOW.items() if words not in source], [])
         pressed = source.split('    case IM_KEY_DOWN:\n')[1].split('    case IM_TEXT_INPUT:\n')[0]
         self.assertEqual({*re.findall(r"e->key [=!<>]= ('.'|\d+)", pressed)},  # a new one belongs in the guide
                          {*"'1' '4' 'C' 'H' 'V' 8 9 13 27 32 35 36 37 38 39 40 256".split()})
@@ -159,8 +200,18 @@ class Public(unittest.TestCase):
             self.assertIn(right, text)
             with self.subTest(wrong), self.assertRaises(ValueError):
                 FIXTURE.examples(text.replace(right, wrong))
-        with self.assertRaisesRegex(ValueError, 'no such key: F99'):
-            FIXTURE.bindings(read('docs/guide/keys.md').replace('| F9 |', '| F99 |'))
+        for words in ('Press `9` `√x` to get 4.', 'And √9 is 4.', 'So 10 % of 50 is 6.', 'And 1/4 is 0.2.',
+                      'So 3² is 6.'):
+            with self.subTest(words), self.assertRaisesRegex(ValueError, 'outside the tables'):
+                FIXTURE.examples(f'{text}\n{words}\n')
+        keys = read('docs/guide/keys.md')
+        for right, wrong, fault in (('| F9 |', '| F99 |', 'no such key: F99'),
+                                    ('| F9 | `±` |', '| F9 | `CE` |\n| F9 | `±` |', 'a key with two buttons'),
+                                    ('| 0 to 9 | `0` to `9` |\n', '', 'each need their row'),
+                                    (' or your decimal sign', '', 'each need their row')):
+            self.assertIn(right, keys)
+            with self.subTest(fault), self.assertRaisesRegex(ValueError, fault):
+                FIXTURE.bindings(keys.replace(right, wrong))
         with tempfile.TemporaryDirectory() as empty, self.assertRaisesRegex(ValueError, 'standard.md: cannot be read'):
             FIXTURE.main(empty, Path(empty) / 'out.h')
 
@@ -185,7 +236,10 @@ class Public(unittest.TestCase):
             calls = r'im_(?:write|publish|file|move|delete|make|app_data|settings)\w*|store_file_\w+|Reg\w+'
             return re.findall(rf'\b(?:{calls})\(', source)
         self.assertIn('Calculator writes no file and no setting today', read('docs/guide/files.md'))
-        program = re.search(r'set\(STANDARD ([^"]+)', read('CMakeLists.txt'))[1].split()
+        build = read('CMakeLists.txt')
+        self.assertIn('(Calculator WINDOW TIER 2 SOURCES src/main.c ${STANDARD} ${ENGINE})', build)
+        program = [name for kind in ('STANDARD', 'ENGINE')
+                   for name in re.search(rf'set\({kind} ([^")]+)', build)[1].split()]
         self.assertIn('src/store_file.c', program)  # built and tested, and called by nothing yet
         for name in ['src/main.c', *program]:
             if name != 'src/store_file.c':
@@ -193,22 +247,37 @@ class Public(unittest.TestCase):
         self.assertEqual(writes('store_file_open(&file); im_write('), ['store_file_open(', 'im_write('])
 
     def test_a_person_can_build_it(self):
+        def missing(text):
+            words = ('](docs/building.md)', 'Pillow and NumPy', 'before the last command',
+                     '`python -m pip install -r Calculator/tools/ci-requirements.txt`', 'no release yet',
+                     'no download yet', 'stand beside each other',
+                     '\ngit clone https://github.com/rizonesoft/ImpossibleSDK.git SDK\n'
+                     'git clone https://github.com/rizonesoft/Calculator.git Calculator\n'
+                     'python SDK/tools/bootstrap.py\npython SDK/tools/app_build.py Calculator\n')
+            return [word for word in words if word not in text]
         text = read('README.md')
-        for words in ('](docs/building.md)', 'Pillow', 'NumPy'):
-            self.assertIn(words, text)
+        self.assertEqual(missing(text), [])
+        self.assertTrue((ROOT / 'tools/ci-requirements.txt').is_file())
+        for right, wrong in (('app_build.py Calculator', 'missing.py Calculator'), ('no release yet', 'available now'),
+                             ('stand beside each other', 'are there')):
+            self.assertEqual(len(missing(text.replace(right, wrong))), 1)
+        pin, sdk = json.loads(read('sdk.json'))['commit'], str(ROOT.parent / 'SDK')
+        if git(sdk, 'cat-file', '-e', pin).returncode == 0:  # only where the SDK is beside this folder
+            for tool in ('bootstrap', 'app_build'):
+                self.assertEqual(git(sdk, 'cat-file', '-e', f'{pin}:tools/{tool}.py').returncode, 0, tool)
 
     def test_the_pictures_are_those_of_brand(self):
         text = read('identity/README.md')
         commit = re.search(r'Impossible Brand at commit ([0-9a-f]{40})', text).group(1)
         sums = dict(re.findall(r'^\| `identity/([\w-]+\.png)` \| `([0-9a-f]{64})` \|', text, re.M))
-        pictures = {path.name for path in (ROOT / 'identity').glob('*.png')}
+        pictures, brand = {path.name for path in (ROOT / 'identity').glob('*.png')}, str(ROOT.parent / 'Brand')
         self.assertEqual(sums.keys(), pictures - {'icon-64.png', 'icon-256.png'})
         for name, digest in sums.items():
             picture = (ROOT / 'identity' / name).read_bytes()
             self.assertEqual(hashlib.sha256(picture).hexdigest(), digest, name)
-            found = subprocess.run(['git', '-C', str(ROOT.parent / 'Brand'), 'show',
-                                    f'{commit}:identity/programs/calculator/{name}'], capture_output=True, timeout=30)
-            if found.returncode == 0:  # Only where Brand is beside this folder.
+            if git(brand, 'rev-parse', 'HEAD').returncode == 0:  # only where Brand is beside this folder
+                found = git(brand, 'show', f'{commit}:identity/programs/calculator/{name}')
+                self.assertEqual(found.returncode, 0, f'Brand has no such picture, or has not fetched {commit}')
                 self.assertEqual(found.stdout, picture, name)
 
 

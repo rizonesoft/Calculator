@@ -27,7 +27,7 @@ Everything on the Standard page can be done with the keyboard, and the numbers n
 | Ctrl+Q or Ctrl+- | `M−` |
 | Ctrl+L | `MC` |
 
-Hold a digit or Backspace to repeat it.
+Hold Backspace to repeat it.
 
 ## Which keys work in the whole window?
 

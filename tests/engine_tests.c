@@ -330,7 +330,14 @@ static void test_guide(void) {
             for (int k = 0; k < pad_count(PAD_STD); k++)
                 if (txt_eq(pad_key(PAD_STD, k)->label, label)) key = k;
             CHECK_TEXT(key < 0 ? "no such key" : label, label);
-            pad_standard(&s, key);
+            if (key < 0) break;
+            /* A pale key does nothing in the window, as calculator_enabled() of src/standard.c has it. */
+            int does = pad_key(PAD_STD, key)->action;
+            bool pale = does == STD_KEY_MC || does == STD_KEY_MR ? !std_has_memory(&s) : false;
+            if (s.error && does != STD_KEY_MC)
+                pale = does > STD_KEY_POINT && does != STD_KEY_BACKSPACE && does != STD_KEY_CE && does != STD_KEY_C;
+            CHECK_TEXT(pale ? "a pale key" : label, label);
+            CHECK(pad_standard(&s, key));
         }
         CHECK_TEXT(std_display(&s), examples[i].shown);
         std_free(&s);

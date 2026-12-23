@@ -31,7 +31,7 @@ def tables(text):
 def examples(text):
     """The labels of the keys and what the display shows. A sum that no test would press is refused."""
     found, rest = tables(text)
-    loose = re.search(r'\d`? *`?[+−×÷]`? *`?\d.*', rest)
+    loose = re.search(r'(\d`? *`?[+−×÷]`? *`?\d|`[^`]+` +`[^`]+`|√ ?`?\d|\d`? *(²|%|percent)|\b1/\d).*', rest)
     if loose:
         raise ValueError(f'an example outside the tables: {loose[0]}')
     rows = found.pop(('You press', 'It shows'), [])
@@ -58,12 +58,17 @@ def codes(key):
 
 def bindings(text):
     """Every input that docs/guide/keys.md names for a button, with the label of that button."""
-    rows = [(key, '`%d`' % digit) for digit in range(10) for key in str(digit)]
-    for key, label in tables(text)[0][('Keyboard', 'Button')]:
-        if (key, label) == ('0 to 9', '`0` to `9`'):
-            continue
-        rows += [(one, label) for one in key.split(' or ')]
-    return [(*code, label.strip('`')) for key, label in rows for code in codes(key)]
+    rows = tables(text)[0][('Keyboard', 'Button')]
+    digits = ['0 to 9', '`0` to `9`']
+    if rows.count(digits) != 1 or not any('your decimal sign' in key and label == '`.`' for key, label in rows):
+        raise ValueError('the digits and your decimal sign each need their row')
+    pairs = [(one, label) for key, label in rows if [key, label] != digits for one in key.split(' or ')]
+    pairs += [(digit, f'`{digit}`') for digit in '0123456789']
+    found = [(*code, label.strip('`')) for key, label in pairs for code in codes(key)]
+    twice = {code[:3] for code in found if sum(one[:3] == code[:3] for one in found) > 1}
+    if twice:
+        raise ValueError(f'a key with two buttons: {sorted(twice)[0]}')
+    return found
 
 
 def text_of(folder, name):

@@ -61,7 +61,7 @@ The Standard page works. The others are being built, in the order of [the plan](
 | Standard | ✅ | Sums, percent, reciprocal, square, root and memory, by mouse, touch, pen and keyboard. |
 | Scientific | 🚧 | Opens and takes typed sums. Its keys are not there yet. |
 | Programmer | 🚧 | Opens and takes typed decimal digits. Its keys, bases and bits are not there yet. |
-| Date calculation | 🚧 | Opens with its heading only. The arithmetic is done and tested. |
+| Date calculation | 🚧 | Opens with its heading only. Its fields are not there yet; the arithmetic is done and tested. |
 | Converter | 📋 | Not in the window yet. The units are done and tested. |
 | Settings | 📋 | Not in the window yet. |
 | History | 📋 | Not in the window yet. |
@@ -78,6 +78,8 @@ The Standard page works. The others are being built, in the order of [the plan](
 
 ## How do I get Calculator?
 
+The icon and the tests need Pillow and NumPy. Install them once, before the last command below: `python -m pip install -r Calculator/tools/ci-requirements.txt`.
+
 <!-- page:get -->
 
 There is no download yet. Build it on Windows or in WSL, with Python 3.12 or newer (in WSL the command is `python3`):
@@ -93,7 +95,7 @@ The two folders stand beside each other. The build uses the commit of Impossible
 
 <!-- /page:get -->
 
-The tests also need Pillow and NumPy: `python -m pip install -r tools/ci-requirements.txt`. [Building Calculator](docs/building.md) has the rest: the folders, the design and how pictures are compared.
+[Building Calculator](docs/building.md) has the rest: the folders, the design and how pictures are compared.
 
 ## License
 

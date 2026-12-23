@@ -69,11 +69,11 @@ After an error the operators are pale. Type a number or press `C`, and go on.
 
 Click it, press Ctrl+C, or press the right mouse button on it and choose Copy. A finger held on it opens the same menu. Esc, or a click beside it, closes the menu and copies nothing. You get the whole number, also when the display is too narrow to show it. A result that no decimal number can write exactly, such as a third, is copied as a fraction.
 
-Ctrl+V pastes a number, written as you write it in your region or with a plain point.
+Ctrl+V pastes a number as you write it in your region. A point is a decimal point too, unless your region groups digits with points: there `1.234` is one thousand two hundred and thirty-four.
 
 ## What if it does not copy or paste?
 
-- **Copied** stands above the result for a moment when it worked. **Copy failed. Try again.** means that another program held the clipboard; the result is still there.
+- **Copied** stands above the result for a moment when it worked. **Copy failed. Try again.** means that Windows did not take it, often because another program was using the clipboard; the result is still there.
 - While an error is shown there is nothing to copy, so the menu shows Copy pale.
 - **Paste unavailable** means that the clipboard could not be read or holds no text. The number on the display stays.
 - A text that is no number, such as two numbers or a word, is refused with a message, and your sum stays as it was.
