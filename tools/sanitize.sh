@@ -11,6 +11,7 @@ cd "$root"
 engine="$(sed -n '/^set(ENGINE /,/)/p' CMakeLists.txt | tr -d '\n' | sed 's/^set(ENGINE //; s/)$//')"
 [ -n "$engine" ] || { echo "CMakeLists.txt has no set(ENGINE ...)" >&2; exit 1; }
 python3 tests/keypad_fixture.py design/layout.json "$out/keypad_fixture.h"
+python3 tests/guide_fixture.py docs/guide/standard.md "$out/guide_fixture.h"
 # shellcheck disable=SC2086  # the list is one word for each file
 "${CC:-cc}" -std=gnu23 -O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=all \
     -Iengine -I"$sdk/include" -I"$out" -o "$out/engine-tests" tests/engine_tests.c tests/linux_host.c $engine -lpthread

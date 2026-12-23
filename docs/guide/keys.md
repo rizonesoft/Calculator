@@ -1,0 +1,48 @@
+# Keys
+
+Everything on the Standard page can be done with the keyboard, and the numbers next to it work as well.
+
+## Which key presses which button?
+
+| Keyboard | Button |
+| --- | --- |
+| 0 to 9 | `0` to `9` |
+| . or your decimal sign | `.` |
+| + | `+` |
+| - | `−` |
+| * | `×` |
+| / | `÷` |
+| Enter or = | `=` |
+| % | `%` |
+| R | `1/x` |
+| Q | `x²` |
+| @ | `√x` |
+| F9 | `±` |
+| Backspace | `⌫` |
+| Delete | `CE` |
+| Esc | `C` |
+| Ctrl+M | `MS` |
+| Ctrl+R | `MR` |
+| Ctrl+P | `M+` |
+| Ctrl+Q | `M−` |
+| Ctrl+L | `MC` |
+
+Hold a digit or Backspace to repeat it.
+
+## Which keys work in the whole window?
+
+| Keyboard | What it does |
+| --- | --- |
+| Alt+1 | Opens Standard |
+| Alt+2 | Opens Scientific |
+| Alt+3 | Opens Programmer |
+| Alt+4 | Opens Date calculation |
+| Tab, Shift+Tab | Goes to the next button, or back |
+| Arrow keys | Go from button to button once one is chosen |
+| Enter, Space | Press the chosen button |
+| Ctrl+C | Copies the result |
+| Ctrl+V | Pastes a number |
+| Left, Right | Move a number that is too long for the display |
+| Home, End | Show the start or the end of such a number |
+
+Only Standard has its buttons so far. The other pages open, and are [being built](../../README.md).

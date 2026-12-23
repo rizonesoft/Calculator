@@ -34,11 +34,11 @@ title: "TODO-03 -- Public Pages"
 | Order | Section | Deliverable | Depends On | Status |
 | ----- | ------- | ----------- | ---------- | ------ |
 | 1 | §1 | Family README and banner | T02 §11 | [ ] |
-| 2 | §2 | Screenshots of the real program | T02 §29 | [ ] |
+| 2 | §2 | Screenshots of the real program | T02 §31 | [ ] |
 | 3 | §3 | User documentation | §1 | [ ] |
 | 4 | §4 | Repository facts and links | §1 | [ ] |
 | 5 | §5 | Drift check and automatic repair | §2, §3, §4 | [ ] |
-| 6 | §6 | Website | §5 | [ ] |
+| 6 | §6 | Website | §2, §3, §4 | [ ] |
 
 ## 1. Family README and banner
 
@@ -46,7 +46,7 @@ title: "TODO-03 -- Public Pages"
 
 The first thing a person sees. The prose is the program's own; the layout follows `../SDK/README.md`.
 
-**Corrected 2026-12-23:** Impossible Brand has drawn the banners and a social preview (its commit 56f92653eeea5dfea6bc304ca1e73db1418d3d8c, `identity/programs/calculator/`), so the README does not wait with `identity/icon-256.png`. The social preview of a GitHub repository can only be uploaded by its owner in the settings, so its file is kept in `brand/` and the upload is an owner item in the run file, open until the owner has done it and the preview address of the repository serves the picture. The test is new in this section.
+**Corrected 2026-12-23:** Impossible Brand has drawn the banners and a social preview (its commit 56f92653eeea5dfea6bc304ca1e73db1418d3d8c, `identity/programs/calculator/`), so the README does not wait with `identity/icon-256.png`. The social preview of a GitHub repository can only be uploaded by its owner in the settings, so its file is kept in `identity/` and the upload is an owner item in the run file, open until the owner has done it and the preview address of the repository serves the picture. The test is new in this section. The SDK now writes the head, status, highlights, pictures, build and licence of a README from `page` in `app.json` (`tools/program_pages.py`, since 8a4589b7) and takes the banners from `identity/`, as Sudoku has them. The banners move there, the rows of `site/family.json` in the SDK move with them, and the words between the parts stay this program's own.
 
 **Phase:** 2
 **Needs:** none
@@ -55,13 +55,13 @@ The first thing a person sees. The prose is the program's own; the layout follow
 
 **Build order:**
 
-1. Put the pictures in `brand/` and their origin in `identity/README.md`. Done when: the commit, the paths in Impossible Brand and three SHA-256 sums are there.
+1. Put the pictures in `identity/` and their origin in `identity/README.md`. Done when: the commit, the paths in Impossible Brand and three SHA-256 sums are there.
 2. Write `README.md` and `docs/building.md`. Done when: every claim in them has a test or a file behind it.
 3. Hold both in `tests/test_public.py`. Done when: each planted mistake is refused.
 
-- [ ] Copy the light and dark banner and the social preview from Impossible Brand into `brand/`. Done when: `identity/README.md` names Brand's commit, the path and the SHA-256 of each; `tests/test_public.py` compares each with its sum in every checkout and with Brand's commit where that can be read; and a changed picture fails with and without Brand's folder. Cheaper substitute: a picture made here.
-- [ ] Open `README.md` with the banner by theme, the name and one sentence. Done when: the test fails if either theme or the fallback names the wrong file, the alternative text says what is in the picture, and pictures of the pushed page on GitHub in a headless browser, in light and dark at 390 and 1280 pixels wide, show the right banner whole and nothing wider than the page. The findings file records the four. Cheaper substitute: one picture for both.
-- [ ] Add badges for the build, licence, C, Windows x64 and Impossible OS to `README.md`. Done when: each links to its proof, and the test fails unless the build badge follows a workflow of this repository that runs on `main` and builds the program. Cheaper substitute: a badge with typed text.
+- [ ] Copy the light and dark banner and the social preview from Impossible Brand into `identity/`. Done when: `identity/README.md` names Brand's commit, the path and the SHA-256 of each; `tests/test_public.py` compares each with its sum in every checkout and with Brand's commit where that can be read; and a changed picture fails with and without Brand's folder. Cheaper substitute: a picture made here.
+- [ ] Open `README.md` with the banner by theme, the name and one sentence. Done when: `program_pages.py readme --check` of the SDK fails if a theme or the fallback names the wrong file, the alternative text says what the program does, and pictures of the pushed page on GitHub in a headless browser, in light and dark at 390 and 1280 pixels wide, show the right banner whole and nothing wider than the page. The findings file records the four. Cheaper substitute: one picture for both.
+- [ ] Add badges for the build, licence, Windows x64 and Impossible OS to `README.md` through the SDK's part. Done when: each links to its proof, and the test fails unless the build badge follows a workflow of this repository that runs on `main` and builds the program. Cheaper substitute: a badge with typed text.
 - [ ] Link the family in `README.md`: Impossible OS, SDK, Fonts and Brand. Done when: `https://impossibleos.co/`, `https://sdk.impossibleos.co/`, `https://fonts.impossibleos.co/` and `https://brand.impossibleos.co/` are linked and every web address of the page answers 200 on the day of the commit, as recorded in the findings file. Cheaper substitute: names without links.
 - [ ] Say what works today, what is in progress and that there is no release in `README.md`. Done when: the test takes each page's state from its section in the plan, so a page said to work before its section is verified fails, and so does one still called unfinished after it; a page of the program without a row fails, and so does a README that stops saying that there is no release; a page that only shows a number is called unfinished in words; what Standard does is named with the code or test behind each claim in the findings file. Cheaper substitute: the list of the design.
 - [ ] Move the notes for builders about the design, captures and fonts from `README.md` to `docs/building.md`. Done when: the README names what has to be installed and the SDK folder beside this one, links `docs/building.md` and builds with one command; the test fails without any of these or if the command names no program of the pinned SDK; the command built a fresh clone, as recorded in the findings file; and each paragraph that leaves it is in `docs/building.md` or named with its reason in the findings file. Cheaper substitute: deleting them.
@@ -72,7 +72,7 @@ The first thing a person sees. The prose is the program's own; the layout follow
 
 ## 2. Screenshots of the real program
 
-Pictures of the program, never of the design's frames.
+Pictures of the program, never of the design's frames. The SDK's `tools/program_pages.py screenshots` takes them from `Calculator-capture.exe` and refuses one that is old, empty, cut or the same in both themes.
 
 **Phase:** 2
 **Needs:** display-session
@@ -80,15 +80,14 @@ Pictures of the program, never of the design's frames.
 
 **Build order:**
 
-1. Make the pictures with `tools/screenshots.py`. Done when: two runs give the same bytes.
+1. Name the pictures in `app.json`. Done when: the SDK takes each.
 2. Show them in `README.md`. Done when: each has alternative text.
 
-- [ ] Draw each working page at 200 percent in both themes with `Calculator-capture.exe` through `tools/screenshots.py`. Done when: `docs/images/` holds them, two runs give the same bytes and a page that does not work yet is refused by name. Cheaper substitute: `design/frames/`.
-- [ ] List each picture with its state, theme and alternative text in `docs/images/pictures.json`. Done when: a picture without an entry or an entry without a picture fails. Cheaper substitute: names in the script.
-- [ ] Show Standard in light and dark in `README.md`. Done when: the picture follows the reader's theme. Cheaper substitute: one theme.
+- [ ] Name the working page with its alternative text under `page.screenshots` in `app.json`, and take it at 200 percent in both themes. Done when: `docs/screenshots/` holds both, and the SDK's check fails after a pixel of one is changed. Cheaper substitute: `design/frames/`.
+- [ ] Show Standard in light and dark in `README.md`. Done when: the picture follows the reader's theme and is not wider than the page on GitHub at 390 pixels. Cheaper substitute: one theme.
 - [ ] Commit: `docs: pictures of the real program`
 
-**Test checkpoint:** `python3 tools/screenshots.py --check` exits 0 after a build, and fails when one pixel of a picture is changed.
+**Test checkpoint:** `python3 ../SDK/tools/program_pages.py screenshots . --check` exits 0 after a build, and fails when one pixel of a picture is changed.
 
 ## 3. User documentation
 
@@ -100,21 +99,21 @@ What a person needs to use Calculator, for the pages that work. A page of the pr
 
 **Build order:**
 
-1. Write the pages in `docs/guide/`. Done when: the index names every one.
+1. Write the pages in `docs/guide/`. Done when: `README.md` names every one.
 2. Tie the key table to the program. Done when: a changed key fails the test.
 
 - [ ] Write what it does and how to sum, repeat, keep and copy in `docs/guide/standard.md`. Done when: each example gives the stated answer in `tests/test_public.py` through the engine. Cheaper substitute: examples nobody ran.
 - [ ] Write every key of the working pages in `docs/guide/keys.md`. Done when: the test compares the table with `engine/keys.c` and `src/standard.c`. Cheaper substitute: a list from memory.
 - [ ] Write settings and where files are in `docs/guide/files.md`. Done when: it names what the program writes today, how to remove it, and what is not there yet. Cheaper substitute: the plan.
 - [ ] Write what works with keyboard, contrast, text size and screen reader in `docs/guide/accessibility.md`. Done when: each gap names the section of `todo/` that closes it. Cheaper substitute: a promise.
-- [ ] Link them from `docs/guide/README.md` and from `README.md`. Done when: no page is without a way to it. Cheaper substitute: a folder.
+- [ ] Link them from `README.md`, and from the website through the SDK. Done when: no page is without a way to it. Cheaper substitute: a folder.
 - [ ] Commit: `docs: guide for the people who use it`
 
 **Test checkpoint:** `python3 -m unittest tests.test_public` exits 0, and fails when a key in `docs/guide/keys.md` is changed.
 
 ## 4. Repository facts and links
 
-What GitHub shows beside the code.
+What GitHub shows beside the code, from the same facts as the README.
 
 **Phase:** 2
 **Needs:** none
@@ -122,18 +121,18 @@ What GitHub shows beside the code.
 
 **Build order:**
 
-1. Write the facts in `app.json`. Done when: every place reads them from there.
+1. Write the facts under `page` in `app.json`. Done when: every place reads them from there.
 2. Set GitHub from them. Done when: reading back gives the same.
 
-- [ ] Add the one-line description, topics, address and highlights to `app.json` as the SDK's `docs/app-json.md` allows, or to `docs/facts.json` until it does. Done when: `app_build.py` accepts it and no version, count or commit is typed. Cheaper substitute: text in each place.
-- [ ] Set the About box, topics and website address from them with `tools/repo_facts.py`. Done when: reading them back with `gh api` gives the same, and `--check` changes nothing. Cheaper substitute: typing them in the browser.
+- [ ] Write the one line, topics, address, repository and highlights under `page` in `app.json`. Done when: `app_build.py` accepts it, each highlight is a claim that the findings file of §1 ties to its code or test, and no version, count or commit is typed. Cheaper substitute: text in each place.
+- [ ] Set the About box, topics and website address of the repository from them with `gh repo edit`. Done when: `program_pages.py check . --live` of the SDK finds them the same. Cheaper substitute: typing other words in the browser.
 - [ ] Commit: `docs: one source for what GitHub says`
 
-**Test checkpoint:** `python3 tools/repo_facts.py --check` exits 0, and exits 1 after a word of the description is changed.
+**Test checkpoint:** `python3 ../SDK/tools/program_pages.py check . --live --no-pictures` exits 0, and exits 1 after a word of the line in `app.json` is changed.
 
 ## 5. Drift check and automatic repair
 
-The operator asked for "drift detection and automatic repair". The SDK will own the shared tool; until it ships, this section keeps the own parts true, and §6 moves them to the kit.
+The operator asked for "drift detection and automatic repair". The SDK owns the tools: `app_build.py` ends with the check of the pages, and `program-repair.yml` puts the generated parts, copies and the pin right once a day and keeps one issue for what a person has to do.
 
 **Phase:** 2
 **Needs:** none
@@ -141,45 +140,41 @@ The operator asked for "drift detection and automatic repair". The SDK will own 
 
 **Build order:**
 
-1. Find drift in the build. Done when: each planted fault fails by name.
-2. Repair it on a schedule. Done when: a planted fault is gone after one run.
+1. Find drift in the build. Done when: a planted fault stops it by name.
+2. Repair it on a schedule. Done when: the hosted run is green.
 
-- [ ] Compare generated README parts, pictures, links and the About box with their sources in `tools/public_check.py`. Done when: a planted fault of each kind fails by name, and a network that is down is reported apart and fails nothing. Cheaper substitute: a list to read.
-- [ ] Run it for each push in `.github/workflows/public.yml`. Done when: the hosted run is green on `main` and red on a branch with a dead link. Cheaper substitute: running it here.
-- [ ] Repair the generated parts on a schedule in `.github/workflows/public.yml`. Done when: it commits only generated files, never prose or code, and a second run finds nothing. Cheaper substitute: a message.
-- [ ] Open one issue for what a machine cannot repair and close it when it is gone, in `tools/public_check.py`. Done when: two runs with the same fault leave one issue. Cheaper substitute: a red run.
+- [ ] Call the SDK's repair once a day from `.github/workflows/site.yml`. Done when: a run started by hand is green, changes nothing when all is in step, and mends an old part of `README.md`. Cheaper substitute: running it here.
+- [ ] Hold what the shared check cannot know in `tests/test_public.py`: the state of each page against its section in the plan, the key table and the examples of the guide. Done when: a planted fault of each fails by name, and nothing in it repeats the SDK's check. Cheaper substitute: a list to read.
 - [ ] Commit: `docs: drift is found and repaired`
 
-**Test checkpoint:** `python3 tools/public_check.py` exits 0, and exits 1 for each planted fault in `tests/test_public.py`.
+**Test checkpoint:** `gh run list --workflow site.yml --limit 1` shows success, and `python3 ../SDK/tools/program_pages.py check . --no-pictures` exits 1 after a link of `README.md` is broken.
 
 ## 6. Website
 
-A home page and the documentation at `calculator.impossibleos.co`, made by the SDK's kit for programs. The Need is met when the SDK's `tools/new_app.py` gives a website to a new program.
+A home page and the documentation at `calculator.impossibleos.co`, made by the SDK's kit for programs. On 2026-12-23 the name already led to GitHub Pages and answered 404.
 
 **Phase:** 2
-**Needs:** site-kit
+**Needs:** none
 **Surface:** yes
-**Fidelity:** the SDK's program site template at the pinned commit, `design/SPEC.md` "Acceptance" for the colours of the pictures.
+**Fidelity:** the SDK's `tools/program_site.py` at the pinned commit, which the operator approved for every program; `design/SPEC.md` "Acceptance" for the pictures.
 **Job:** learn what Calculator is, see it, and get to the guide or the code.
-**Treatment:** the kit's template and family header; the hero is this program's own.
+**Treatment:** the kit's template and family header; colour from `identity/icon-256.png`.
 **Chrome:** none; it is a web page.
 
 **Build order:**
 
-1. Build it with the kit. Done when: it passes the kit's checks locally.
-2. Publish it. Done when: the live copy equals the built one byte for byte.
+1. Build it with the kit. Done when: it passes the kit's checks.
+2. Publish it. Done when: the live copy equals the built one.
 
-- [ ] Build the home page and `docs/guide/` with the pinned SDK's kit. Done when: light, dark, phone, keyboard and screen reader checks of the kit pass. Cheaper substitute: a page of its own.
-- [ ] Publish it from `.github/workflows/pages.yml` to `calculator.impossibleos.co`. Done when: HTTPS answers with the built bytes and an unknown address gives the 404 page. Cheaper substitute: the address on github.io.
-- [ ] Read the family list from its one published copy in the kit's build. Done when: a list that cannot be read keeps the last good copy, and a program without a public repository is not linked. Cheaper substitute: typed links.
-- [ ] Move `tools/public_check.py` and `.github/workflows/public.yml` to the kit's check and repair. Done when: each planted fault of §5 still fails and the own copies are gone. Cheaper substitute: two checks.
-- [ ] Link the website from `README.md` and the About box. Done when: both answer. Cheaper substitute: the README alone.
+- [ ] Build the home page and `docs/guide/` with `program_pages.py site`. Done when: the kit's audit of every page passes in the hosted run, and pictures of the home page and one guide in light and dark at 390 and 1280 pixels show nothing cut or wider than the page. Cheaper substitute: a page of its own.
+- [ ] Publish it from `.github/workflows/site.yml`. Done when: HTTPS answers with the built bytes and an unknown address gives the 404 page. Cheaper substitute: the address on github.io.
+- [ ] Link the website from `README.md` and the About box through `page.address`. Done when: both answer. Cheaper substitute: the README alone.
 - [ ] Commit: `site: calculator.impossibleos.co`
 
-**Test checkpoint:** the kit's live check exits 0 for `https://calculator.impossibleos.co/`, and fails when one published byte differs.
+**Test checkpoint:** `python3 ../SDK/tools/program_pages.py check . --live --no-pictures` exits 0, and names the page when one published byte differs.
 
 ## Verification
 
-- `python3 -m unittest tests.test_public` and `python3 tools/public_check.py` pass.
+- `python3 -m unittest tests.test_public` and `python3 ../SDK/tools/program_pages.py check . --live` pass.
 - `https://calculator.impossibleos.co/` serves what `main` holds.
 - `python3 scripts/todo-graph.py validate` and `python3 scripts/todo-graph.py plan --check` pass.

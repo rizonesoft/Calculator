@@ -312,6 +312,32 @@ static const char *typed(const char *keys) {
     return out;
 }
 
+/* The examples of docs/guide/standard.md, pressed on the keys that carry these labels. A number is typed digit by digit. */
+static void test_guide(void) {
+    static const struct {
+        const char *keys, *shown;
+    } examples[] = {
+#include "guide_fixture.h"
+    };
+    for (size_t i = 0; i < sizeof examples / sizeof examples[0]; i++) {
+        Standard s;
+        CHECK(std_init(&s, NULL));
+        for (const char *at = examples[i].keys; *at; at += *at == '\n') {
+            char label[16] = {0};
+            size_t length = 0;
+            bool number = *at == '.' || (*at >= '0' && *at <= '9' && at[1] != '/');
+            while (*at && *at != '\n' && length + 1 < sizeof label && !(number && length)) label[length++] = *at++;
+            int key = -1;
+            for (int k = 0; k < pad_count(PAD_STD); k++)
+                if (txt_eq(pad_key(PAD_STD, k)->label, label)) key = k;
+            CHECK_TEXT(key < 0 ? "no such key" : label, label);
+            pad_standard(&s, key);
+        }
+        CHECK_TEXT(std_display(&s), examples[i].shown);
+        std_free(&s);
+    }
+}
+
 static const char *typed_expression(const char *keys) {
     static char out[240];
     Standard s;
@@ -3748,6 +3774,7 @@ int im_main(void) {
     test_big();
     test_numbers();
     test_standard();
+    test_guide();
     test_history();
     test_reference_values();
     test_expressions();

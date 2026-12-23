@@ -17,5 +17,33 @@
     "user_growth": 0,
     "file_kb": 3706,
     "private_kb": 9900
+  },
+  "icon": "identity/icon-256.png",
+  "page": {
+    "line": "A calculator for Windows 11 and Impossible OS: exact sums, one small file, no waiting.",
+    "topics": [
+      "calculator",
+      "windows",
+      "windows-11",
+      "c",
+      "win32",
+      "gplv3",
+      "impossible-os"
+    ],
+    "address": null,
+    "repository": "https://github.com/rizonesoft/Calculator",
+    "highlights": [
+      "Exact numbers: 0.1 plus 0.2 is 0.3, because the engine uses no floating point.",
+      "Light, dark and contrast themes, sharp at any display scale.",
+      "The decimal sign and the groups of digits are those of your Windows settings.",
+      "Click the result to copy the whole exact number, or press Ctrl and C.",
+      "A digit shows within a few milliseconds, and a window that waits uses no processor time."
+    ],
+    "screenshots": [
+      {
+        "name": "standard",
+        "alt": "The Standard page of Calculator: the sum 1248 times 1.15 over its result 1,435.2, a row of memory keys, and the keypad with orange operators."
+      }
+    ]
   }
 }
