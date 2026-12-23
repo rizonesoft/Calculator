@@ -48,3 +48,5 @@ The kept background costs about 1 MB of memory. That is the price of the faster 
 ## Changing a limit
 
 A limit is the operator's to raise. When a change makes the program slower or larger, find the cause first and write the new numbers here with their commit.
+
+`file_kb` is 3706, the 3369 KB of the day the limit was set (0c3ea52) plus a tenth. The program has 3372 KB since, and the limit was not raised with it. `private_kb` is 9452, the highest of the runs at 150 percent, 8592 KB, plus a tenth.
