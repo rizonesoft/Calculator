@@ -7,6 +7,7 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 sdk="$(cd "${1:?the folder of Impossible SDK}" && pwd)"
 out="${2:-$root/build/sanitize}"
 mkdir -p "$out"
+out="$(cd "$out" && pwd)"
 cd "$root"
 engine="$(sed -n '/^set(ENGINE /,/)/p' CMakeLists.txt | tr -d '\n' | sed 's/^set(ENGINE //; s/)$//')"
 [ -n "$engine" ] || { echo "CMakeLists.txt has no set(ENGINE ...)" >&2; exit 1; }

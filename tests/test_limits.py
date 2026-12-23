@@ -114,6 +114,37 @@ class Limits(unittest.TestCase):
         with mock.patch('limits_probe.time.perf_counter', lambda: clock[0]):
             self.assertAlmostEqual(probe.timed('digit', 0, 0, 0, 'readout'), 120)
 
+    def test_an_operator_counts_with_its_ring_and_its_sum(self):
+        """The ring may lie on a key with or without the pointer, but a sum that is not there yet is not seen."""
+        for looks, right in (((9, 5), True), ((8, 5), True), ((9, 4), False), ((7, 5), False)):
+            probe = Probe.__new__(Probe)
+            probe.window, probe.user = None, mock.Mock(**{'GetUpdateRect.return_value': 0})
+            probe.settle, probe.send = mock.Mock(), mock.Mock()
+            before = iter([1])
+            shown = {'ring': looks[0], 'sum': looks[1]}
+            probe.look = lambda part, before=before, shown=shown: shown.get(part) or next(before, 2)
+            clock = iter(range(1000))
+            with self.subTest(looks), mock.patch('limits_probe.time.perf_counter', lambda clock=clock: next(clock)):
+                run = lambda: probe.timed('operator', 0, 0, 0, 'readout', [('ring', {8, 9}), ('sum', {5})])
+                if right:
+                    self.assertLess(run(), 5000)
+                else:
+                    self.assertRaisesRegex(AssertionError, 'the operator did not show', run)
+
+    def test_a_watch_that_is_held_up_ends_no_program_that_answers(self):
+        def ends(asked_then, asked_now):
+            probe = Probe.__new__(Probe)
+            probe.asked, probe.stopped = asked_then, None
+            probe.app = mock.Mock(**{'poll.side_effect': [None, 0]})
+            probe.lock = mock.MagicMock()  # Windows runs the watch again only after the probe has gone on.
+            probe.lock.__enter__.side_effect = lambda: setattr(probe, 'asked', asked_now)
+            with mock.patch('limits_probe.time.perf_counter', lambda: 20), mock.patch('limits_probe.time.sleep'):
+                probe.watch()
+            return probe.app.kill.called
+        self.assertFalse(ends(1, 40))  # another request, asked while the watch stood still
+        self.assertFalse(ends(1, None))
+        self.assertTrue(ends(1, 1))
+
     def test_a_result_cut_short_is_refused(self):
         numbers = {'dpi': 144, 'digit_ms': 1, 'operator_ms': 2}
         whole = json.dumps({**numbers, 'done': 'picture'})
@@ -183,7 +214,7 @@ class Limits(unittest.TestCase):
 
     def test_planted_faults(self):
         faults = BUILD / 'limit-faults.exe'
-        cases = (('readout', 'picture', {'digit_ms'}), ('whole', 'picture', {'digit_ms', 'operator_ms'}),
+        cases = (('readout', 'picture', {'digit_ms', 'operator_ms'}), ('whole', 'picture', {'digit_ms', 'operator_ms'}),
                  ('memory', 'resources', {'private_bytes_growth'}), ('handle', 'resources', {'handles_growth'}),
                  ('objects', 'resources', {'gdi_growth', 'user_growth'}))
         # A fault is far over its limit, so the computer may be busy with two at a time.

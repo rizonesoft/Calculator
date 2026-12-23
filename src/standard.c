@@ -420,7 +420,7 @@ static bool dispatch(im_window *window, const im_event *e) {
         return true;
     case IM_TOUCH_MOVE:
     case IM_POINTER_MOVE:
-        a->hover = target;
+        a->hover = e->kind == IM_TOUCH_MOVE ? NO_CONTROL : target; /* a finger or pen on the glass does not hover */
         if (a->pointer == e->pointer_id && target != a->down) cancel(a);
         return true;
     case IM_TOUCH_UP:

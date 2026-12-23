@@ -8,7 +8,7 @@ Calculator answers a hover in about 1 ms and a clicked digit in about 5 ms at 15
 python ../SDK/tools/program_limits.py build/windows/Calculator.exe
 ```
 
-In WSL the command is `python3` and the folder `build/linux`. It prints each number with its limit. `docs/app-json.md` of the SDK says what each one is. That tool never carries out a button, so `tests/test_limits.py` times what a person waits for: the digit in the readout and the ring around an operator. It also does 1,000 real sums and looks for what they leave behind. Its limits are in `tests/limits.json`.
+In WSL the command is `python3` and the folder `build/linux`. It prints each number with its limit. `docs/app-json.md` of the SDK says what each one is. That tool never carries out a button, so `tests/test_limits.py` times what a person waits for: the digit in the readout and the ring around an operator. An operator counts once the running sum is right too. It also does 1,000 real actions, five for each sum, and looks for what they leave behind. Its limits are in `tests/limits.json`.
 
 ## Before and after
 
@@ -36,9 +36,9 @@ The kept background costs about 1 MB of memory. That is the price of the faster 
 ## What the numbers do not say
 
 - The growth in memory is not a leak: a run of 10,000 actions rose to 11.2 MB at 4,000 and stood at 11.4 MB at the end, with no more handles or objects.
-- The times depend on the computer and on what else it does. A time fails only when it is over its limit in three rounds. A start waits for a processor when others use them all: on the busy computer 40 starts took 476 to 2,664 ms, while the program itself worked 172 to 281 ms in each. So with less than half of the processor spare, the program's own processor time counts for the start. The count of drawn pixels in `tests/standard_tests.c` does not depend on the computer and catches a redraw of too much on any.
+- The times depend on the computer and on what else it does. A time fails only when it is over its limit in three rounds. A start waits for a processor when others use them all: on the busy computer 40 starts took 476 to 2,664 ms, while the program itself worked 172 to 281 ms in each. The shared tool starts the program up to twelve times and takes the fastest, and where a thread that is ready waits too long for a processor it gives no number and stops the build. The count of drawn pixels in `tests/standard_tests.c` does not depend on the computer and catches a redraw of too much on any.
 - a00befb needs longer than the two minutes that a probe may take for 1,000 actions, so its idle time, memory and objects come from an earlier run without that limit. The whole redraw is from that run in all three columns: there the probe asked for the picture itself, 21 times.
-- A start is shown by the program's own processor time when less than half of the processor is spare, as it was here.
+- The starts of the table are the program's own processor time, because less than half of the processor was spare that day. The clock alone counts now.
 - A window that does not show or answer within 15 seconds counts as stopped. A busy computer has held two separate windows at the same moments, for up to 2.7 seconds and once for more than 5, while neither did any work. That is no speed of Calculator, and the times above come from the middle sample.
 - Larger text moves the keys and makes the window higher. The probe finds them there too, and a run at 200 percent text proves it.
 - The shared limits measure memory after the first picture and count growth only when it goes on for 7,200 actions, so their numbers for memory are not those of the table.

@@ -50,6 +50,7 @@ class Probe:
         self.app = subprocess.Popen(command)
         self.handle = w.HANDLE(int(self.app._handle))
         self.asked = self.stopped = self.dpi = None
+        self.lock = threading.Lock()
         threading.Thread(target=self.watch, daemon=True).start()
         try:
             while not self.shown():
@@ -143,16 +144,19 @@ class Probe:
     def watch(self):
         """End a program that takes too long over one message or picture. The call that waits for it then returns."""
         while self.app.poll() is None:
-            asked = self.asked
-            if asked and time.perf_counter() - asked > ANSWER:
-                self.stopped = True
-                self.app.kill()
+            now = time.perf_counter()  # Before the lock: a watch that Windows holds up counts no time of its own.
+            with self.lock:
+                if self.asked and now - self.asked > ANSWER:
+                    self.stopped = True
+                    self.app.kill()
             time.sleep(.25)
 
     def wait(self, call, *args):
-        self.asked = time.perf_counter()
+        with self.lock:
+            self.asked = time.perf_counter()
         answer = call(self.window, *args)
-        self.asked = None
+        with self.lock:
+            self.asked = None
         if self.stopped:
             raise AssertionError('Calculator stopped answering')
         return answer
@@ -180,9 +184,9 @@ class Probe:
         assert self.wait(self.user.UpdateWindow), 'the window could not be drawn'
         self.send(0)
 
-    def timed(self, name, message, key, position, area=None, right=None):
+    def timed(self, name, message, key, position, area=None, right=()):
         """The time until Windows has let the program draw the picture that shows this input. Its area looks different
-        then, and what has to look right does."""
+        then, and each part of `right` has one of the looks named with it."""
         self.settle()
         before = area and self.look(area)
         start = time.perf_counter()
@@ -190,7 +194,7 @@ class Probe:
         while True:
             if not self.user.GetUpdateRect(self.window, None, False):
                 self.send(0)  # The program answers once it has drawn.
-                if (not area or self.look(area) != before) and (not right or self.look(right[0]) == right[1]):
+                if (not area or self.look(area) != before) and all(self.look(part) in looks for part, looks in right):
                     return (time.perf_counter() - start) * 1000  # Only now is it known that a person sees it.
             if time.perf_counter() - start > ANSWER:
                 raise AssertionError(f'the {name} did not show')
@@ -242,18 +246,31 @@ def picture(probe):
     numbers = [probe.typed(digit) for digit in '789456123']
     if len(set(numbers)) != 9:
         raise AssertionError('two numbers look the same')
-    ring = probe.typed('7+', PLUS)
-    assert ring != probe.typed('7', PLUS), 'the waiting operator has no ring'
+    totals = [0]
+    for i in range(ROUND):
+        totals.append(totals[-1] + int('789456123'[i % 9]))
+    sums = [probe.typed(str(total)) for total in totals[1:]]
+    # Windows may leave the pointer on the key after the click, or take it away: the ring counts with either.
+    rings = {probe.typed('7+', PLUS)}
+    flat = {probe.typed('7', PLUS)}
+    probe.send(MOVE, 0, plus)
+    probe.settle()
+    flat.add(probe.look(PLUS))
+    probe.click(plus)
+    probe.settle()
+    rings.add(probe.look(PLUS))
+    assert not rings & flat, 'the waiting operator has no ring'
     probe.clear()
     for i in range(ROUND):
         x, y = DIGITS[i % 9]
         key = probe.at(x, y)
         probe.send(MOVE, 0, key)
         probe.send(DOWN, 1, key)
-        samples['digit'].append(probe.timed('digit', UP, 0, key, READOUT, (RESULT, numbers[i % 9])))
+        samples['digit'].append(probe.timed('digit', UP, 0, key, READOUT, [(RESULT, {numbers[i % 9]})]))
         probe.send(MOVE, 0, plus)
         probe.send(DOWN, 1, plus)
-        samples['operator'].append(probe.timed('operator', UP, 0, plus, READOUT, (PLUS, ring)))
+        samples['operator'].append(probe.timed('operator', UP, 0, plus, READOUT,
+                                               [(PLUS, rings), (RESULT, {sums[i]})]))
     assert all(len(times) == ROUND for times in samples.values())
     return {f'{name}_ms': statistics.median(times) for name, times in samples.items()}
 

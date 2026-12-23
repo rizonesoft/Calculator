@@ -821,11 +821,11 @@ static int redraw(im_window *w, im_canvas *kept, im_canvas *fresh, bool handled)
     return (int)((pixels * 1000 + window - 1) / window);
 }
 
-/* The share in thousandths of the window that an input may draw: a hover or press, the same where it enters or leaves
+/* The share in thousandths of the window that an input may draw: a press on one key, a hover or press, the same where it enters or leaves
    the result, whose box alone is 11 percent, and a release, a typed character and Backspace for the number, and beside
    it the keys that they switch on or off: a digit after an error lights ten of them. Only another page and a menu may
    draw everything. No other line holds a share. */
-enum { KEY_SHARE = 80, RESULT_SHARE = 170, NUMBER_SHARE = 300, WHOLE = 1000 };
+enum { ONE_KEY_SHARE = 40, KEY_SHARE = 80, RESULT_SHARE = 170, NUMBER_SHARE = 300, WHOLE = 1000 };
 
 typedef struct Before {
     int hover, down, focus;
@@ -907,7 +907,8 @@ static void pressed_by(im_window *w, im_canvas *kept, im_canvas *fresh, int inde
     e.kind = mouse ? IM_POINTER_DOWN : IM_TOUCH_DOWN;
     fed(w, kept, fresh, e);
     e.kind = mouse ? IM_POINTER_MOVE : IM_TOUCH_MOVE;
-    fed(w, kept, fresh, e); /* A finger or pen has no hover before it touches. */
+    fed(w, kept, fresh, e);
+    TEST(((Calculator *)w->user)->hover == (mouse ? index : NO_CONTROL)); /* a finger or pen does not hover */
     e.x++;
     TEST(fed(w, kept, fresh, e) == 0);
     e.kind = mouse ? IM_POINTER_UP : IM_TOUCH_UP;
@@ -1022,6 +1023,18 @@ static void resized(im_window *w, const im_canvas *usual) {
             for (int key = 13; key <= 14; key++) aimed(w, &kept, &fresh, key, IM_POINTER_MOVE);
             aimed(w, &kept, &fresh, 14, IM_POINTER_DOWN);
             aimed(w, &kept, &fresh, 14, IM_POINTER_UP);
+            /* The mouse rests on 7 while a finger goes from 9 straight to 1: never three keys in one picture. */
+            aimed(w, &kept, &fresh, 13, IM_POINTER_MOVE);
+            const int steps[] = {15, 21, 21};
+            const im_event_kind kinds[] = {IM_TOUCH_DOWN, IM_TOUCH_MOVE, IM_TOUCH_UP};
+            for (int step = 0; step < 3; step++) {
+                PadRect r;
+                TEST(calculator_bounds(w->user, steps[step], &r));
+                fed(w, &kept, &fresh, (im_event){.kind = kinds[step], .pointer_kind = IM_POINTER_KIND_TOUCH,
+                    .pointer_id = 7, .x = r.x + r.w / 2, .y = r.y + r.h / 2});
+                TEST(((Calculator *)w->user)->hover == (step ? NO_CONTROL : 13));
+            }
+            TEST(((Calculator *)w->user)->down == NO_CONTROL);
         }
         im_free(kept.pixels);
         im_free(fresh.pixels);
@@ -1068,7 +1081,7 @@ static void inputs(im_window *w, im_canvas *kept, im_canvas *fresh, bool plain) 
     /* Neighbouring keys: the keys alone, then a press, and a digit with its number. */
     aimed(w, kept, fresh, 13, IM_POINTER_MOVE);
     aimed(w, kept, fresh, 14, IM_POINTER_MOVE);
-    TEST(aimed(w, kept, fresh, 14, IM_POINTER_DOWN) <= 40);
+    TEST(aimed(w, kept, fresh, 14, IM_POINTER_DOWN) <= ONE_KEY_SHARE);
     aimed(w, kept, fresh, 14, IM_POINTER_UP);
     /* What is described changes with what is drawn. */
     TEST(!txt_eq(a->shown, "0"));

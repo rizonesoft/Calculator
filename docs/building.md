@@ -14,14 +14,12 @@ Every push is built and tested on GitHub by `.github/workflows/build.yml`: `app_
 
 Four tests are skipped on GitHub, each for a reason:
 
-| Test | Why | Where it runs |
-| --- | --- | --- |
-| `test_a_program_that_never_started_is_started_again` | Only WSL starts Windows programs that way | WSL |
-| `test_the_windows_temp_folder_is_asked_for_again` | Only WSL asks for that folder | WSL |
-| `test_it_refuses_here` | It proves that a computer of a person is refused | WSL and Windows at home |
-| `test_native_dpi_change` | It needs two screens of different scale | `native-input.yml`, which changes the scale of a screen that it makes itself |
+- `test_a_program_that_never_started_is_started_again` runs in WSL, because only WSL starts Windows programs that way.
+- `test_the_windows_temp_folder_is_asked_for_again` runs in WSL, because only WSL asks for that folder.
+- `test_it_refuses_here` runs on a computer of your own, because it proves that such a computer is refused.
+- `test_native_dpi_change` needs two screens of different scale. `native-input.yml` changes the scale of a screen that it makes itself instead.
 
-On a computer of your own stay the comparison of WSL and Windows (`../SDK/tools/prove.py`), the times on a real screen, and the test of the part you change:
+`../SDK/tools/prove.py` stays on a computer of your own before every stamp that asks for it: it lets WSL and Windows run the tests on the same programs. So do the times on a real screen, and the test of the part you change:
 
 ```
 IMPOSSIBLE_BUILD=build/linux python3 -m unittest tests.test_public

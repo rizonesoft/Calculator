@@ -26,6 +26,16 @@ WINDOW = {  # keys of docs/guide/keys.md and the words of src/standard.c that ma
 SECTIONS = {'Standard': 11, 'History': 15, 'Scientific': 16, 'Programmer': 17, 'Converter': 18, 'Date calculation': 19,
             'Settings': 20, 'Keep on top': 21}  # of the plan that builds the pages
 
+# The lines of build.yml that take the SDK's commit out of sdk.json. Nothing else may name the commit to check out.
+PINNED = ("""          commit = json.load(open("Calculator/sdk.json", encoding="utf-8"))["commit"]
+          if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40}", commit):
+              sys.exit("sdk.json: the commit is not a full hash")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              print(f"commit={commit}", file=out)
+""", """          commit="$(python3 -c 'import json; print(json.load(open("Calculator/sdk.json", encoding="utf-8"))["commit"])')"
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || { echo "sdk.json: the commit is not a full hash" >&2; exit 1; }
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+""")
 
 def read(name):
     return (ROOT / name).read_text(encoding='utf-8')
@@ -79,7 +89,7 @@ class Public(unittest.TestCase):
     def test_the_build_badge_follows_a_workflow_on_main(self):
         name = re.search(r'actions/workflows/([\w-]+\.yml)/badge\.svg\?branch=main', read('README.md')).group(1)
         workflow = read(f'.github/workflows/{name}')
-        self.assertRegex(workflow, r'\n  push:\n')
+        self.assertIn('\non:\n  push:\n  pull_request:\n', workflow)  # each branch, not main alone
         self.assertIn('run: python SDK/tools/app_build.py Calculator', workflow)
         self.assertIn(f'`.github/workflows/{name}`', read('docs/building.md'))
 
@@ -97,12 +107,16 @@ class Public(unittest.TestCase):
     def test_the_build_on_github_keeps_its_bounds(self):
         def loose(text):
             sdk = re.findall(r'repository: rizonesoft/ImpossibleSDK\n\s+ref: (.*)', text)
+            jobs = re.split(r'\n  (?=[\w-]+:\n)', text.split('\njobs:\n')[1])
+            machines = [re.findall(r'\n    runs-on: (windows|ubuntu)-latest\n', job) for job in jobs]
             wrong = {'writes': len(re.findall(r'\bwrite\b|write-all', text)) > 0, 'a secret': 'secrets.' in text,
-                     'pull_request_target': 'pull_request_target' in text, 'no pull requests': '\n  pull_request:\n' not in text,
+                     'pull_request_target': 'pull_request_target' in text, 
                      'rights': ('\npermissions:\n  contents: read\n' not in text
                                 or text.count('permissions:') != 1),
-                     'machine': set(re.findall(r'runs-on: (.*)', text)) != {'windows-latest', 'ubuntu-latest'},
-                     'another SDK': sdk != ['${{ steps.sdk.outputs.commit }}'] * 2 or text.count('[0-9a-f]{40}') != 2}
+                     'machine': not all(map(len, machines)) or text.count('runs-on') != len(jobs),
+                     'branches': '\non:\n  push:\n  pull_request:\n' not in text,
+                     'another SDK': (sdk != ['${{ steps.sdk.outputs.commit }}'] * 2 or text.count('GITHUB_OUTPUT') != 2
+                                     or any(text.count(line) != 1 for line in PINNED))}
             return [name for name, found in wrong.items() if found]
         text = read('.github/workflows/build.yml')
         self.assertEqual(loose(text), [])
@@ -110,6 +124,10 @@ class Public(unittest.TestCase):
                                    ('fetch-depth: 0', 'token: ${{ secrets.KEY }}', 'a secret'),
                                    ('pull_request:', 'pull_request_target:', 'pull_request_target'),
                                    ('ubuntu-latest', 'self-hosted', 'machine'),
+                                   ('\n  sanitizers:', '\n  own:\n    runs-on:\n      - own\n  sanitizers:', 'machine'),
+                                   ('  push:\n', '  push:\n    branches: [main]\n', 'branches'),
+                                   ('echo "commit=$commit"', f'echo "commit={"0" * 40}"', 'another SDK'),
+                                   ('commit = json.load', 'commit = "0" * 40 or json.load', 'another SDK'),
                                    ('ref: ${{ steps.sdk.outputs.commit }}', 'ref: main', 'another SDK')):
             self.assertIn(name, loose(text.replace(right, wrong)))
 

@@ -101,6 +101,10 @@ def capture_faults(exe, root):
     whole = picture.read_bytes()
     assert subprocess.call([exe, *scaled]) == 2 and picture.read_bytes() == whole  # never written over
     picture.unlink()
+    away = root / "a link"
+    _winapi.CreateJunction(str(out), str(away))
+    assert subprocess.call([exe, *scaled[:-1], away]) == 2 and not list(out.iterdir())
+    away.rmdir()  # the link alone
     out.rmdir()
     assert subprocess.call([exe, "--compete", *args]) == 42
     assert list(root.glob("capture output*")) == [out]
