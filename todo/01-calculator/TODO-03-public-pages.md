@@ -33,7 +33,7 @@ title: "TODO-03 -- Public Pages"
 
 | Order | Section | Deliverable | Depends On | Status |
 | ----- | ------- | ----------- | ---------- | ------ |
-| 1 | §1 | Family README and banner | T02 §11 | [ ] |
+| 1 | §1 | Family README and banner | T02 §11 | [x] |
 | 2 | §2 | Screenshots of the real program | T02 §31 | [ ] |
 | 3 | §3 | User documentation | §1 | [ ] |
 | 4 | §4 | Repository facts and links | §1 | [ ] |
@@ -66,9 +66,12 @@ The first thing a person sees. The prose is the program's own; the layout follow
 - [x] Say what works today, what is in progress and that there is no release in `README.md`. Done when: the test takes each page's state from its section in the plan, so a page said to work before its section is verified fails, and so does one still called unfinished after it; a page of the program without a row fails, and so does a README that stops saying that there is no release; a page that only shows a number is called unfinished in words; what Standard does is named with the code or test behind each claim in the findings file. Cheaper substitute: the list of the design.
 - [x] Move the notes for builders about the design, captures and fonts from `README.md` to `docs/building.md`. Done when: the README names what has to be installed and the SDK folder beside this one, links `docs/building.md` and builds with one command; the test fails without any of these or if the command names no program of the pinned SDK; the command built a fresh clone, as recorded in the findings file; and each paragraph that leaves it is in `docs/building.md` or named with its reason in the findings file. Cheaper substitute: deleting them.
 - [x] Hold the pages in `tests/test_public.py`. Done when: a link of `README.md`, `docs/building.md` or `docs/performance.md` to a file that is not there, to one outside the project, or in other capitals than the file that Git keeps fails by name on Windows and Linux, and text with CRLF line ends gives the same answers. Cheaper substitute: reading the page.
-- [ ] Commit: `docs: README in the style of the family`
+- [x] Commit: `docs: README in the style of the family`
 
 **Test checkpoint:** `python3 -m unittest tests.test_public` exits 0, and fails when a link of `README.md` points to a file that is not there.
+
+> **Verified:** 2026-12-23 | §1 | bf6275cb02869900ceda7b852475532f784ae64e
+> **Review:** `docs/reviews/d01-t03-s1.json`
 
 ## 2. Screenshots of the real program
 
