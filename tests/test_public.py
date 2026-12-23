@@ -109,11 +109,15 @@ def broken(text, folder, files):
     return [link for link in local if posixpath.normpath(posixpath.join(folder, link.split('#')[0])) not in files]
 
 
-def opened():
-    """The pages that the window has."""
-    pages = re.findall(r'_PAGE\] = \{"([^"]+)", (?:"([^"]+)"|NULL)', read('src/window.c'))
+def opened(everything=False):
+    """The pages that a person can open today, by the keys of src/standard.c, or all that the window has a size for."""
+    pages = re.findall(r'\[(\w+_PAGE)\] = \{"([^"]+)", (?:"([^"]+)"|NULL)', read('src/window.c'))
     assert len(pages) == read('src/window.c').count('_PAGE] = {')
-    return {title or name.replace('-', ' ').capitalize() for name, title in pages}
+    keys = re.findall(r"if \(e->key >= '1' && e->key <= '(\d)'\) return calculator_switch\(window, \(Page\)\(e->key - '1'\)\);",
+                      read('src/standard.c'))
+    assert len(keys) == 1, 'the pages open in another way now: say here how'
+    first = re.findall(r'\b\w+_PAGE\b', read('src/window.h'))[:len(pages) if everything else int(keys[0])]
+    return {title or name.replace('-', ' ').capitalize() for page, name, title in pages if page in first}
 
 
 def wrong_pages(text, plan):
@@ -124,9 +128,9 @@ def wrong_pages(text, plan):
     words = dict(re.findall(r'^\| ([A-Z][\w ]+) \| \S+ \| (.+) \|$', text, re.M))
     return sorted(page for page in rows.keys() | SECTIONS.keys()
                   if page not in rows or page not in SECTIONS
-                  or rows[page] != ('✅' if SECTIONS[page] in done else '🚧' if words[page].startswith('Opens') else '📋')
+                  or rows[page] != ('✅' if SECTIONS[page] in done else '🚧' if page in opened() else '📋')
                   or bool(re.search(r'(?i)\bnot\b.* yet\b', words[page])) != (SECTIONS[page] not in done)
-                  or rows[page] == '🚧' and page not in opened()
+                  or rows[page] == '🚧' and not words[page].startswith('Opens')
                   or rows[page] == '📋' and not words[page].startswith('Not in the window yet.'))
 
 
@@ -293,7 +297,12 @@ class Public(unittest.TestCase):
                              ('Opens and takes typed sums. Its', 'Not in the window yet. Its')):
             self.assertEqual(wrong_pages(text.replace(right, wrong), plan), ['Scientific'])
         self.assertEqual(wrong_pages(text.replace('| Settings | 📋', '| Settings | 🚧'), plan), ['Settings'])
-        self.assertLessEqual(opened(), SECTIONS.keys())
+        for page in opened() - {'Standard'}:  # A page that opens is never said to be missing.
+            gone = re.sub(rf'(\| {page} \|) 🚧 \| .+ \|', r'\1 📋 | Not in the window yet. |', text)
+            self.assertNotEqual(gone, text)
+            self.assertEqual(wrong_pages(gone, plan), [page])
+        self.assertEqual(opened(), {'Standard', 'Scientific', 'Programmer', 'Date calculation'})
+        self.assertLessEqual(opened(everything=True), SECTIONS.keys())
 
     def test_the_guide_names_every_key(self):
         """tests/engine_tests.c presses every key there is for the buttons and tests/standard_tests.c for the window.
