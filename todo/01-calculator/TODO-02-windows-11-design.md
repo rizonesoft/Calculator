@@ -784,6 +784,8 @@ Each setting acts at once and is kept.
 
 ## 21. Keep on top
 
+> **Started:** 2026-12-23T11:40Z
+
 A small Standard calculator that stays in front of other windows. The SDK has the window's side of it (`im_window_set_topmost`, `im_window_set_max_size`, placement).
 
 **Phase:** 2
