@@ -94,29 +94,27 @@ def capture_faults(exe, root):
         out.rmdir()
     out.mkdir()
     scaled = [*args[:-2], "--scale", "150", *args[-2:]]
+    lock = out / "standard-dark.png.lock"  # empty, and all that ever stays beside a picture
     for option in ("--full", "--refused"):
-        assert subprocess.call([exe, option, *scaled]) == 42 and not list(out.iterdir()), option
+        assert subprocess.call([exe, option, *scaled]) == 42 and list(out.iterdir()) == [lock], option
+        assert not lock.read_bytes()
     assert subprocess.call([exe, "--cut-off", *scaled]) == 42
-    assert [file.suffix for file in out.iterdir()] == [".part"]
+    assert sorted(file.suffix for file in out.iterdir()) == [".lock", ".part"]
     subprocess.check_call([exe, *scaled])  # and the next run takes away what was left
     picture = out / "standard-dark.png"
-    assert list(out.iterdir()) == [picture]
+    assert set(out.iterdir()) == {picture, lock}
     whole = picture.read_bytes()
     assert subprocess.call([exe, *scaled]) == 2 and picture.read_bytes() == whole  # never written over
     picture.unlink()
     assert subprocess.call([exe, "--swap", *scaled]) == 42
-    assert list(out.iterdir()) == [picture] and picture.read_bytes() == whole
+    assert set(out.iterdir()) == {picture, lock} and picture.read_bytes() == whole
     picture.unlink()
-    lock = out / "standard-dark.png.lock"
-    assert subprocess.call([exe, "--held", *scaled]) == 42 and list(out.iterdir()) == [lock]
-    subprocess.check_call([exe, *scaled])  # and the empty lock file goes with the next run
-    assert list(out.iterdir()) == [picture]
-    lock.write_bytes(b"somebody else")
-    assert subprocess.call([exe, *scaled]) == 2  # refused, as the picture is there
+    with lock.open("wb") as other:  # another program has the lock
+        assert subprocess.call([exe, *scaled]) == 2 and list(out.iterdir()) == [lock]
+        other.write(b"somebody else")
+    subprocess.check_call([exe, *scaled])  # and lets go
     assert picture.read_bytes() == whole and lock.read_bytes() == b"somebody else"
-    picture.unlink()
-    subprocess.check_call([exe, *scaled])
-    assert picture.read_bytes() == whole and lock.read_bytes() == b"somebody else"
+    assert subprocess.call([exe, *scaled]) == 2 and lock.read_bytes() == b"somebody else"
     picture.unlink()
     lock.unlink()
     drive = [*scaled[:-1], str(out)[:2]]

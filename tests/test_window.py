@@ -97,7 +97,7 @@ class Window(unittest.TestCase):
                 folder.mkdir()
                 take(folder, 'standard', theme, scale)
                 picture = folder / f'standard-{theme}.png'
-                self.assertEqual(list(folder.iterdir()), [picture])
+                self.assertEqual(set(folder.iterdir()), {picture, folder / f'standard-{theme}.png.lock'})
                 with Image.open(picture) as image:
                     self.assertEqual(image.size, size)
                     looks[scale, theme] = image.convert('L')

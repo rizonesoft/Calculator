@@ -134,49 +134,21 @@ static im_host_result fixed_style(void *ctx, im_appearance *style) {
     return IM_HOST_OK;
 }
 
-#ifdef CALCULATOR_FILE_FAULTS
-static bool hold_lock; /* another program takes the lock file before it can be put away */
-#endif
-
-/* A lock file with something in it is somebody else's. An empty one is new, or what an interrupted capture left. */
-static bool lock_is_ours(const char *sidecar) {
-    char *data = NULL;
-    size_t length = 0;
-    bool ours = !im_exists(sidecar) || (im_read(sidecar, 0, &data, &length) == IM_OK && !length);
-    im_free(data);
-    return ours;
-}
-
 /* A picture of any size goes alone into a folder that is there: no layout but that of 100 percent is compared.
    The lock refuses a link on the whole way, and while it is open in the folder nobody can put another in its place.
-   What cannot be put away takes the picture with it, so that the same command works again later. */
+   Its empty file stays, as everywhere in the SDK: nobody could tell for sure whose file it would delete. */
 static bool save_picture(const char *dir, const char *name, const uint8_t *bytes, size_t length) {
-    im_text path = {0}, sidecar = {0};
+    im_text path = {0};
     im_add(&path, dir);
     im_add(&path, "/");
     im_add(&path, name);
-    im_add(&sidecar, path.data);
-    im_add(&sidecar, ".lock");
     im_file_lock *lock = NULL;
-    bool ours = !path.failed && !sidecar.failed && lock_is_ours(sidecar.data);
-    bool ok = !path.failed && !sidecar.failed && im_file_lock_acquire(path.data, 0, &lock) == IM_OK;
+    bool ok = !path.failed && im_file_lock_acquire(path.data, 0, &lock) == IM_OK;
     if (ok) {
         (void)im_file_lock_clean_abandoned(lock, NULL); /* what an interrupted capture left */
         ok = im_file_lock_write(lock, bytes, length, false) == IM_OK;
         im_file_lock_release(lock);
-#ifdef CALCULATOR_FILE_FAULTS
-        im_file_lock *other = NULL;
-        if (hold_lock) (void)im_file_lock_acquire(path.data, 0, &other);
-#endif
-        if (ours && im_delete(sidecar.data) != IM_OK) {
-            if (ok) (void)im_delete(path.data);
-            ok = false;
-        }
-#ifdef CALCULATOR_FILE_FAULTS
-        im_file_lock_release(other);
-#endif
     }
-    im_text_free(&sidecar);
     im_text_free(&path);
     return ok;
 }
@@ -327,12 +299,6 @@ int im_main(void) {
         bool saved = capture(count - 1, args + 1);
         im_args_free(args);
         return !saved && icon_failed ? 42 : 1;
-    }
-    if (args && count == 10 && im_equal(args[1], "--held")) {
-        hold_lock = true;
-        bool saved = capture(count - 1, args + 1);
-        im_args_free(args);
-        return saved ? 1 : 42;
     }
     /* A picture that goes alone into a folder: the disk is full, it cannot be given its name, or the run is cut off. */
     if (args && count == 10 &&
