@@ -821,10 +821,10 @@ static int redraw(im_window *w, im_canvas *kept, im_canvas *fresh, bool handled)
     return (int)((pixels * 1000 + window - 1) / window);
 }
 
-/* The share in thousandths of the window that an input may draw: a press on one key, a hover or press, the same where it enters or leaves
-   the result, whose box alone is 11 percent, and a release, a typed character and Backspace for the number, and beside
-   it the keys that they switch on or off: a digit after an error lights ten of them. Only another page and a menu may
-   draw everything. No other line holds a share. */
+/* The share in thousandths of the window that an input may draw: a press on one key, a hover or press, the same where
+   it enters or leaves the result, whose box alone is 11 percent, and a release, a typed character and Backspace for the
+   number, and beside it the keys that they switch on or off: a digit after an error lights ten of them. Only another
+   page and a menu may draw everything. No other line holds a share. */
 enum { ONE_KEY_SHARE = 40, KEY_SHARE = 80, RESULT_SHARE = 170, NUMBER_SHARE = 300, WHOLE = 1000 };
 
 typedef struct Before {
