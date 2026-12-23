@@ -1,15 +1,53 @@
 <!-- page:head -->
+
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="identity/banner-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="identity/banner-light.png">
+  <img alt="Calculator: A calculator for Windows 11 and Impossible OS: exact sums, one small file, no waiting." src="identity/banner-light.png" width="100%">
+</picture>
+
+[![Build](https://github.com/rizonesoft/Calculator/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/rizonesoft/Calculator/actions/workflows/build.yml)
+[![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
+[![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4)](https://github.com/rizonesoft/ImpossibleSDK/blob/main/abi/tiers.json)
+[![For Impossible OS](https://img.shields.io/badge/for-Impossible%20OS-1B6FE0)](https://impossibleos.co/)
+
+[Impossible OS](https://impossibleos.co/) · [Impossible SDK](https://sdk.impossibleos.co/) · [Impossible Brand](https://brand.impossibleos.co/) · [Impossible Fonts](https://fonts.impossibleos.co/) · [Impossible Iodine](https://iodine.impossibleos.co/)
+
+</div>
+
+A calculator for Windows 11 and Impossible OS: exact sums, one small file, no waiting.
+
 <!-- /page:head -->
 
 <!-- page:status -->
+
+> [!NOTE]
+> **Status: no release yet.** It is being built, and parts of it are missing.
+
 <!-- /page:status -->
 
 ## What does it do?
 
 <!-- page:what -->
+
+- Exact numbers: 0.1 plus 0.2 is 0.3, because the engine uses no floating point.
+- Light, dark and contrast themes, sharp at any display scale.
+- The decimal sign and the groups of digits are those of your Windows settings.
+- Click the result to copy the whole exact number, or press Ctrl and C.
+- A digit shows within a few milliseconds, and a window that waits uses no processor time.
+
 <!-- /page:what -->
 
 <!-- page:screenshots -->
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/standard-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/standard-light.png">
+  <img alt="The Standard page of Calculator: the sum 1248 times 1.15 over its result 1,435.2, a row of memory keys, and the keypad with orange operators." src="docs/screenshots/standard-light.png" width="100%">
+</picture>
+
 <!-- /page:screenshots -->
 
 ## What works today?
@@ -41,6 +79,18 @@ The Standard page works. The others are being built, in the order of [the plan](
 ## How do I get Calculator?
 
 <!-- page:get -->
+
+There is no download yet. Build it on Windows or in WSL, with Python 3.12 or newer (in WSL the command is `python3`):
+
+```
+git clone https://github.com/rizonesoft/ImpossibleSDK.git SDK
+git clone https://github.com/rizonesoft/Calculator.git Calculator
+python SDK/tools/bootstrap.py
+python SDK/tools/app_build.py Calculator
+```
+
+The two folders stand beside each other. The build uses the commit of Impossible SDK that `sdk.json` names.
+
 <!-- /page:get -->
 
 The tests also need Pillow and NumPy: `python -m pip install pillow numpy`. [Building Calculator](docs/building.md) has the rest: the folders, the design and how pictures are compared.
@@ -48,6 +98,9 @@ The tests also need Pillow and NumPy: `python -m pip install pillow numpy`. [Bui
 ## License
 
 <!-- page:licence -->
+
+GPL-3.0-only. See [LICENSE](LICENSE).
+
 <!-- /page:licence -->
 
 The fonts are under the [SIL Open Font License](assets/fonts/OFL.txt).
