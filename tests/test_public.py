@@ -20,8 +20,9 @@ ROOT = Path(__file__).resolve().parents[1]
 GUIDE = [f'docs/guide/{name}.md' for name in ('standard', 'keys', 'files', 'accessibility')]
 PAGES = ['README.md', 'docs/building.md', 'docs/performance.md', *GUIDE]
 PAGE_KEY = "if (e->mods == IM_MOD_ALT) {\n            if (e->key >= '1' && e->key <= '4') {\n" \
-    "                if (a->page == SMALL_PAGE && !calculator_small(window, false)) return true;\n" \
-    "                return calculator_switch(window, (Page)(e->key - '1'))"
+    "                Page page = (Page)(e->key - '1');\n                if (a->page == SMALL_PAGE) {\n" \
+    "                    calculator_leave_small(window, page);\n                    return true;\n" \
+    "                }\n                return calculator_switch(window, page);"
 CLIPBOARD = "if (e->mods == IM_MOD_CTRL && (e->key == 'C' || e->key == 'V')) {\n            " \
     "calculator_clipboard(window, e->key == 'V')"
 WINDOW = {  # keys of docs/guide/keys.md, what they do, and the words of src/ that make them do it
@@ -56,7 +57,7 @@ HEADS = {'docs/guide/standard.md': [('You press', 'It shows')],
          'docs/guide/files.md': [], 'docs/guide/accessibility.md': []}
 READ = {'docs/guide/standard.md': '1a4ac6ec2057113a', 'docs/guide/keys.md': 'e9f4033814a6c7bb',
         'docs/guide/files.md': '41b510a1596b80c3', 'docs/guide/accessibility.md': 'a56da86ac5427690'}
-TAKES = {'dispatch': '96dc753e9c09c736', 'calculator_event': '0007453ea2edcf44',
+TAKES = {'dispatch': '9d4e298104d73d5f', 'calculator_event': '0007453ea2edcf44',
          'page_input': 'e553bc3b281e361d', 'result_menu_input': 'ade976a727d8fad7'}
 # All that build.yml asks GitHub for.
 ASKED = {'${{ steps.sdk.outputs.commit }}', "${{ hashFiles('SDK/toolchain.json') }}",

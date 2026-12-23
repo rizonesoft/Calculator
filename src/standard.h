@@ -97,6 +97,7 @@ bool calculator_enabled(const Calculator *app, int control);
 bool calculator_switch(im_window *w, Page page);
 void small_row(FirstRow *row);
 bool calculator_small(im_window *w, bool small);
+bool calculator_leave_small(im_window *w, Page page);
 bool calculator_row(Calculator *app, Page page, int width, uint32_t scale, FirstRow *row);
 void calculator_cancel(Calculator *app);
 void calculator_present_value(Calculator *app);

@@ -201,13 +201,14 @@ bool calculator_switch(im_window *w, Page page) {
     calculator_cancel(a);
     a->focus = a->command = NO_CONTROL;
     a->notice = NULL;
+    bool same = a->page == SMALL_PAGE; /* what the small window shows is Standard's already */
     a->page = page;
     a->row = next;
     if (!maximized) {
         a->width = (spec->width * a->dpi + 48) / 96;
         a->height = (spec->height * a->dpi + 48) / 96;
     }
-    if (page == STANDARD_PAGE) calculator_present_value(a);
+    if (page == STANDARD_PAGE && !same) calculator_present_value(a);
     if (w->state) im_window_invalidate(w, 0, 0, a->width, a->height);
     return true;
 }

@@ -26,10 +26,10 @@ class Engine(unittest.TestCase):
         self.run_program("Calculator.exe", "--one-frame")
 
     def test_redraw(self):
-        """Every partial picture against a whole one: about 6,500 for each theme, two themes at a time."""
+        """Every partial picture against a whole one: about 6,500 for each theme and window, two runs at a time."""
         with ThreadPoolExecutor(2) as pool:
             runs = {theme: pool.submit(self.run_program, "standard-tests.exe", f"--redraw-{theme}", seconds=900)
-                    for theme in ("light", "dark", "contrast")}
+                    for theme in ("light", "dark", "contrast", "small-light", "small-dark", "small-contrast")}
             for theme, run in runs.items():
                 with self.subTest(theme=theme):
                     run.result()

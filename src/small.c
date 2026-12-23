@@ -30,6 +30,16 @@ static bool hold(im_window *w, bool small) {
            a->set_topmost(w, small);
 }
 
+/* Another page opens from the small window as from the full one. Where it cannot, the small window stays. */
+bool calculator_leave_small(im_window *w, Page page) {
+    if (calculator_small(w, false)) {
+        if (calculator_switch(w, page)) return true;
+        calculator_small(w, true);
+    }
+    calculator_notify(w, "Page change failed");
+    return false;
+}
+
 bool calculator_small(im_window *w, bool small) {
     Calculator *a = w->user;
     Page from = a->page, to = small ? SMALL_PAGE : STANDARD_PAGE;
@@ -46,8 +56,8 @@ bool calculator_small(im_window *w, bool small) {
         return true;
     }
     /* Back to the window that was there. */
-    if (small) hold(w, false);
-    bool back = calculator_switch(w, from) && (small || hold(w, true)) && a->set_place(w, &here);
+    bool back = (!small || hold(w, false)) && calculator_switch(w, from) && (small || hold(w, true)) &&
+                a->set_place(w, &here);
     if (!back) {
         a->failed = true;
         im_window_close(w);

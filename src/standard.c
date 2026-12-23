@@ -53,6 +53,11 @@ Area calculator_extent(const Calculator *a, int control) {
         if (!calculator_bounds(a, RESULT, &r)) return (Area){0};
         /* The expression above scrolls with the result. Tall scripts pass their line, so leave room. */
         int spare = scale(a, 8);
+        /* The small window has no room above it, and its keys begin right below. */
+        if (a->page == SMALL_PAGE) {
+            int ring = scale(a, 3) + 1;
+            return (Area){r.x - ring, scale(a, standard_top(a)), r.x + r.w + ring, r.y + r.h + ring};
+        }
         return (Area){0, scale(a, standard_top(a)) - spare, a->width, r.y + r.h + spare};
     }
     return ringed(a, control);
@@ -390,6 +395,13 @@ static Change ask(im_window *w, const Look *old) {
         if (now.control[i] == old->control[i] && !(i == RESULT && readout)) continue;
         /* A hover or a press on the result leaves the text above it as it is. */
         Area part = i == RESULT && !readout ? ringed(a, i) : calculator_extent(a, i);
+        PadRect box;
+        if (i == RESULT && a->page == SMALL_PAGE && now.control[i] == old->control[i] &&
+            calculator_bounds(a, i, &box)) {
+            /* Only a change of the focus reaches the sides of a new number. */
+            part.left = box.x;
+            part.right = box.x + box.w;
+        }
         if (part.left >= part.right) continue;
         if (!a->invalidate(w, part.left, part.top, part.right, part.bottom)) return ALL;
         change = PARTS;
@@ -511,8 +523,12 @@ static bool dispatch(im_window *window, const im_event *e) {
         if (a->skip_text) return false;
         if (e->mods == IM_MOD_ALT) {
             if (e->key >= '1' && e->key <= '4') {
-                if (a->page == SMALL_PAGE && !calculator_small(window, false)) return true;
-                return calculator_switch(window, (Page)(e->key - '1'));
+                Page page = (Page)(e->key - '1');
+                if (a->page == SMALL_PAGE) {
+                    calculator_leave_small(window, page);
+                    return true;
+                }
+                return calculator_switch(window, page);
             }
             if (e->key != 'H' || !calculator_enabled(a, HISTORY)) return false;
             activate(window, HISTORY);

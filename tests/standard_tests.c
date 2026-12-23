@@ -875,6 +875,15 @@ static int fed(im_window *w, im_canvas *kept, im_canvas *fresh, im_event e) {
     int share = redraw(w, kept, fresh, handled);
     must_match = false;
     TEST(share <= most);
+    if (share > most) {
+        im_text out = {0};
+        im_add_number(&out, (unsigned)share, 1);
+        im_add(&out, " thousandths of the window instead of ");
+        im_add_number(&out, (unsigned)most, 1);
+        im_add(&out, "\n");
+        im_print(out.data);
+        im_text_free(&out);
+    }
     return share;
 }
 
@@ -1210,9 +1219,11 @@ static void small_inputs(im_window *w, im_canvas *kept, im_canvas *fresh) {
     }
     /* A number that is too long gets smaller, and then it moves. */
     a->focus = NO_CONTROL;
-    typed(w, kept, fresh, "1/3=");
-    TEST(a->overflow > 0 && !a->scroll);
-    const struct { int key; bool start, end; } moves[] = {{37, false, false}, {36, true, false}, {39, false, false},
+    part_count = 0;
+    redraw(w, kept, fresh, true);
+    typed(w, kept, fresh, "\0331/3=");
+    TEST(a->overflow > 0 && a->scroll == a->overflow); /* a result shows its first digits */
+    const struct { int key; bool start, end; } moves[] = {{39, false, false}, {36, true, false}, {37, true, false},
                                                           {35, false, true}};
     for (size_t i = 0; i < sizeof moves / sizeof *moves; i++) {
         fed(w, kept, fresh, (im_event){.kind = IM_KEY_DOWN, .key = moves[i].key});
@@ -1323,6 +1334,26 @@ static void partial_redraw(int theme) {
         im_free(kept.pixels);
         im_free(fresh.pixels);
     }
+    calculator_free(&a);
+    TEST(calc_live_bytes() == 0);
+}
+
+/* The same for the small window. */
+static void partial_small(int theme) {
+    Calculator a;
+    im_window w;
+    if (!calculator_init(&a, &w)) {
+        TEST(false);
+        return;
+    }
+    a.host.appearance = appearance;
+    a.host.now_ms = test_time;
+    a.schedule = schedule;
+    a.invalidate = collect;
+    a.set_minimum = a.set_client = take_size;
+    a.host.clipboard_set_utf8 = write_text;
+    const int scales[] = {100, 125, 150, 200, 300};
+    int before = failures;
     TEST(calculator_switch(&w, SMALL_PAGE));
     for (int look = 0; look < 5 && failures == before; look++) {
         int scale = scales[look];
@@ -2465,6 +2496,7 @@ static void live_pages(void) {
 /* One refusal by Windows. What puts the old window back then succeeds. */
 static int refusals;
 
+static int allowed_sizes;
 static bool refuse_topmost_once(im_window *w, bool on) {
     return !refusals++ ? false : im_window_set_topmost(w, on);
 }
@@ -2495,6 +2527,10 @@ static void refuse_step(Calculator *a, int step) {
     a->set_maximum = step == 1 ? refuse_largest_once : im_window_set_max_size;
     a->set_topmost = step == 2 ? refuse_topmost_once : im_window_set_topmost;
     a->set_place = step == 3 ? refuse_place_once : im_window_set_placement;
+}
+
+static bool refuse_later(im_window *w, int width, int height) {
+    return allowed_sizes-- == 0 ? false : im_window_set_client_size(w, width, height);
 }
 
 static bool in_front;
@@ -2561,18 +2597,30 @@ static void small_goes_on(void) {
     /* A button or a key that is held through the change does nothing in the other window. */
     std_key(&one.calc, STD_KEY_C);
     type(&w, "4");
-    for (int i = 0; i < 2; i++) {
-        point(&w, i ? 8 : 4, IM_POINTER_DOWN);
-        w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 8});
-        TEST(calculator_small(&w, i) && one.down == NO_CONTROL);
-        one.repeat_at = im_host_now_ms(&one.host);
+    for (int i = 0; i < 4; i++) {
+        bool held = i & 2; /* a key of the keyboard, or a button of the window */
+        if (held) w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 8});
+        else point(&w, one.page == SMALL_PAGE ? 4 : 19, IM_POINTER_DOWN);
+        TEST(held || (one.down != NO_CONTROL && one.repeat_at));
+        TEST(calculator_small(&w, i & 1) && one.down == NO_CONTROL && !one.repeat_at);
         txt_set(was, sizeof was, one.shown);
         calculator_tick(&w);
-        w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 8, .key_repeat = true});
-        w.event(&w, &(im_event){.kind = IM_KEY_UP, .key = 8});
-        point(&w, 6, IM_POINTER_UP);
+        if (held) {
+            w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 8, .key_repeat = true});
+            w.event(&w, &(im_event){.kind = IM_KEY_UP, .key = 8});
+        } else point(&w, one.page == SMALL_PAGE ? 4 : 19, IM_POINTER_UP);
         TEST(txt_eq(one.shown, was));
+        type(&w, "56");
     }
+    /* So does what is shown in place of a number that cannot be kept yet. */
+    std_key(&one.calc, STD_KEY_C);
+    type(&w, "5+");
+    key(&w, 'M', IM_MOD_CTRL);
+    txt_set(was, sizeof was, one.shown);
+    TEST(one.unfinished && !calculator_enabled(&one, RESULT));
+    for (int i = 0; i < 2; i++)
+        TEST(calculator_small(&w, one.page == STANDARD_PAGE) && one.unfinished && txt_eq(one.shown, was) &&
+             !calculator_enabled(&one, RESULT));
     calculator_free(&one);
     calculator_free(&two);
     TEST(calc_live_bytes() == 0);
@@ -2662,6 +2710,14 @@ static void small_keys(void) {
         key(&w, i ? 32 : 13, 0);
         TEST(a.page == SMALL_PAGE && a.focus == PAGE_ACTION);
     }
+    /* The caption around it has the measures of the SDK's title bar. */
+    im_palette *p = &system_style.palette;
+    im_fixed icon = 2 * im_value(p, IM_VALUE_TitleBarIconMargin)[2] + im_value(p, IM_VALUE_TitleBarIconMaxWidth)[0];
+    im_fixed drag = im_value(p, IM_VALUE_TitleBarMinDragRegionWidth)[0];
+    FirstRow wide = {.width = 400};
+    small_row(&wide);
+    TEST(wide.items[0].x == (400 - 138 - 40) * IM_ONE && wide.items[0].width == 40 * IM_ONE);
+    TEST(a.row.items[0].x == icon + drag);
     /* It takes a press on the whole height of the title bar, and none below or beside it. */
     PadRect back;
     TEST(calculator_bounds(&a, PAGE_ACTION, &back) && back.y == 2 && back.h == 28);
@@ -2751,6 +2807,42 @@ static void small_keys(void) {
     TEST(calc_live_bytes() == 0);
 }
 
+static bool paint_at(im_window *w, int percent) {
+    const PageSpec *spec = &pages[((Calculator *)w->user)->page];
+    im_canvas c = {.width = spec->width * percent / 100, .height = (spec->height * percent + 50) / 100,
+                   .scale = (float)percent / 100};
+    c.pixels = im_alloc((size_t)c.width * c.height * sizeof(uint32_t));
+    if (!c.pixels) return false;
+    w->paint(w, &c);
+    im_free(c.pixels);
+    return true;
+}
+
+static bool stay_in_front(im_window *w, bool on) {
+    return on && im_window_set_topmost(w, on);
+}
+
+/* Where Windows refuses the way back too, the window closes and the program ends with an error. */
+static void small_ends(void) {
+    for (int i = 0; i < 2; i++) {
+        Calculator a;
+        im_window w;
+        im_window_placement place;
+        if (!calculator_init(&a, &w)) {
+            TEST(false);
+            return;
+        }
+        TEST(im_window_open(&w, false) && calculator_small(&w, true) && calculator_small(&w, false));
+        refusals = 0;
+        a.set_place = i ? refuse_place_once : refuse_place;
+        if (i) a.set_topmost = stay_in_front; /* it would stay in front for ever */
+        click(&w, PAGE_ACTION);
+        TEST(refusals == 2 - i && a.failed && !im_window_get_placement(&w, &place));
+        calculator_free(&a);
+        TEST(calc_live_bytes() == 0 && im_window_open_count() == 0);
+    }
+}
+
 static void small_tests(void) {
     Calculator a;
     im_window w;
@@ -2766,6 +2858,7 @@ static void small_tests(void) {
         return;
     }
     im_window_placement full, small;
+    TEST(paint_at(&w, 100)); /* the first picture brings the title bar */
     TEST(im_window_get_placement(&w, &full));
     full.left = full.top = 20; /* every size below fits a screen of 1024 by 768 from here */
     TEST(im_window_set_placement(&w, &full) && im_window_get_placement(&w, &full));
@@ -2888,11 +2981,25 @@ static void small_tests(void) {
     }
     TEST(same_place(&w, &back) && !im_window_set_client_size(&w, 401, 305));
     /* Another scale keeps both windows whole. */
-    w.event(&w, &(im_event){.kind = IM_DPI_CHANGED, .dpi = 144});
-    w.event(&w, &(im_event){.kind = IM_DPI_CHANGED, .dpi = (int)back.dpi});
-    TEST(a.page == SMALL_PAGE && txt_eq(a.shown, "91"));
+    for (int i = 0; i < 4; i++) {
+        bool small_one = !(i & 1); /* out of each of the two at 150 percent, and once more at 100 */
+        TEST(paint_at(&w, i < 2 ? 150 : 100) && a.dpi == (i < 2 ? 144 : 96) && !a.failed);
+        TEST((a.page == SMALL_PAGE) == small_one && txt_eq(a.shown, "91"));
+        click(&w, PAGE_ACTION);
+        TEST(same_place(&w, small_one ? &full : &back));
+    }
     click(&w, PAGE_ACTION);
-    TEST(same_place(&w, &full));
+    /* A page that Windows refuses leaves the small window as it was, and says so. */
+    for (int i = 0; i < 2; i++) {
+        TEST(a.page == STANDARD_PAGE && calculator_small(&w, true));
+        allowed_sizes = i; /* the full window is refused, or the page after it */
+        a.set_client = refuse_later;
+        key(&w, '2', IM_MOD_ALT);
+        a.set_client = im_window_set_client_size;
+        TEST(a.page == SMALL_PAGE && same_place(&w, &back) && a.notice && txt_eq(a.notice, "Page change failed"));
+        TEST(!im_window_set_client_size(&w, 401, 305) && txt_eq(a.shown, "91") && !a.failed);
+        TEST(calculator_small(&w, false) && same_place(&w, &full));
+    }
     /* Each page opens from the small window at its own size and not in front, with the number Standard hands over. */
     a.set_topmost = order;
     for (int page = STANDARD_PAGE; page <= DATE_PAGE; page++) {
@@ -2907,12 +3014,7 @@ static void small_tests(void) {
         TEST((int)a.page == page && !in_front && im_window_set_client_size(&w, 600, 600));
         if (page == SCIENTIFIC_PAGE) TEST(txt_eq(a.sci.display, "91"));
     }
-    /* Where Windows refuses the way back too, the program ends as after any window that it cannot make. */
-    TEST(calculator_switch(&w, STANDARD_PAGE));
-    refusals = 0;
-    a.set_place = refuse_place;
-    click(&w, PAGE_ACTION);
-    TEST(refusals == 2 && a.failed && !im_window_get_placement(&w, &back));
+    TEST(im_window_close(&w));
     calculator_free(&a);
     TEST(calc_live_bytes() == 0 && im_window_open_count() == 0);
 }
@@ -3141,13 +3243,15 @@ int im_main(void) {
     bool fit_dark = args && count == 2 && im_equal(args[1], "--fit-dark");
     bool fit_light = args && count == 2 && im_equal(args[1], "--fit-light");
     bool controls = args && count == 2 && im_equal(args[1], "--controls");
-    const char *themes[] = {"--redraw-light", "--redraw-dark", "--redraw-contrast"};
+    const char *themes[] = {"--redraw-light", "--redraw-dark", "--redraw-contrast", "--redraw-small-light",
+                            "--redraw-small-dark", "--redraw-small-contrast"};
     int redrawn = -1;
-    for (int i = 0; i < 3; i++)
+    for (int i = 0; i < 6; i++)
         if (args && count == 2 && im_equal(args[1], themes[i])) redrawn = i;
     im_args_free(args);
     if (redrawn >= 0) {
-        partial_redraw(redrawn);
+        if (redrawn < 3) partial_redraw(redrawn);
+        else partial_small(redrawn - 3);
         TEST(im_window_open_count() == 0);
         return failures ? 1 : 0;
     }
@@ -3161,6 +3265,7 @@ int im_main(void) {
     live_erase();
     small_keys();
     small_goes_on();
+    small_ends();
     small_tests();
     clipboard_tests();
     erase_tests();
