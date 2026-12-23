@@ -134,13 +134,24 @@ static im_host_result fixed_style(void *ctx, im_appearance *style) {
     return IM_HOST_OK;
 }
 
-/* A picture of any size goes alone into a folder that is there: no layout but that of 100 percent is compared. */
+/* A picture of any size goes alone into a folder that is there: no layout but that of 100 percent is compared.
+   The lock refuses a link on the whole way, and while it is open in the folder nobody can put another in its place. */
 static bool save_picture(const char *dir, const char *name, const uint8_t *bytes, size_t length) {
-    im_text path = {0};
+    im_text path = {0}, sidecar = {0};
     im_add(&path, dir);
     im_add(&path, "/");
     im_add(&path, name);
-    bool ok = !path.failed && im_write(path.data, bytes, length, false, "picture") == IM_OK;
+    im_file_lock *lock = NULL;
+    bool ok = !path.failed && im_file_lock_acquire(path.data, 0, &lock) == IM_OK;
+    if (ok) {
+        (void)im_file_lock_clean_abandoned(lock, NULL); /* what an interrupted capture left */
+        ok = im_file_lock_write(lock, bytes, length, false) == IM_OK;
+        im_add(&sidecar, im_file_lock_path(lock));
+        im_add(&sidecar, ".lock");
+        im_file_lock_release(lock);
+        if (!sidecar.failed) (void)im_delete(sidecar.data);
+    }
+    im_text_free(&sidecar);
     im_text_free(&path);
     return ok;
 }
@@ -149,7 +160,7 @@ static bool save(Calculator *a, im_canvas *canvas, const char *dir, bool alone) 
     im_text png = {0}, data = {0};
     im_add(&png, state_name(a));
     im_add(&png, a->light ? "-light.png" : "-dark.png");
-    layout(&data, a);
+    if (!alone) layout(&data, a);
     im_image image = {.width = a->width,
                       .height = a->height,
                       .stride = a->width * 4,
@@ -193,12 +204,12 @@ static im_host_result capture_copy(void *ctx, const char *text, size_t n) {
     return n == 6 && im_equal(text, "1435.2") ? IM_HOST_OK : IM_HOST_FAILED;
 }
 
-/* 100 to 500, as Windows has them, or 0. */
+/* 100 to 500 in steps of 25, as Windows offers them and each a whole number of dots for an inch, or 0. */
 static int percent(const char *text) {
     int value = 0;
     if (*text == '0') return 0;
     for (; *text >= '0' && *text <= '9' && value <= 500; text++) value = value * 10 + *text - '0';
-    return !*text && value >= 100 && value <= 500 ? value : 0;
+    return !*text && value >= 100 && value <= 500 && value % 25 == 0 ? value : 0;
 }
 
 /* --design-state <state> --theme light|dark [--scale <percent>] --out <folder> */
@@ -207,7 +218,7 @@ static bool capture(int count, char **args) {
     int scale = alone ? percent(args[6]) : 100;
     const char *out = count == 7 || alone ? args[count - 1] : "";
     if (!*out || !scale || !im_equal(args[1], "--design-state") || !im_equal(args[3], "--theme") ||
-        !im_equal(args[count - 2], "--out") || im_is_link(out))
+        !im_equal(args[count - 2], "--out") || im_is_link(out) || out[im_length(out) - 1] == ':')
         return false;
     Page page = STANDARD_PAGE;
     bool inactive = im_equal(args[2], "inactive-window");
@@ -226,7 +237,7 @@ static bool capture(int count, char **args) {
     a.host.appearance = fixed_style;
     a.host.number_format = NULL; /* Keep SDK defaults even on a settings notification. */
     a.theme = light ? FORCE_LIGHT : FORCE_DARK;
-    a.dpi = (96 * scale + 50) / 100;
+    a.dpi = 96 * scale / 100;
     a.width = (a.width * a.dpi + 48) / 96;
     a.height = (a.height * a.dpi + 48) / 96;
     w.active = !inactive;
@@ -257,6 +268,24 @@ static bool capture(int count, char **args) {
 }
 
 #ifdef CALCULATOR_FILE_FAULTS
+/* Another program that wants the folder away after it was looked at, to put a link in its place. */
+typedef struct Swap {
+    const char *folder;
+    bool tried, moved;
+} Swap;
+
+static void take_away(im_file_tx_stage stage, const char *target, const char *path, void *user) {
+    (void)target, (void)path;
+    Swap *swap = user;
+    if (stage != IM_FILE_TX_AFTER_FLUSH_BEFORE_REPLACE) return;
+    im_text away = {0};
+    im_add(&away, swap->folder);
+    im_add(&away, " away");
+    swap->tried = true;
+    swap->moved = !away.failed && im_move(swap->folder, away.data) == IM_OK;
+    im_text_free(&away);
+}
+
 static void compete(im_file_tx_stage stage, const char *target, const char *path, void *user) {
     (void)path;
     if (stage == IM_FILE_TX_AFTER_FLUSH_BEFORE_REPLACE)
@@ -274,13 +303,25 @@ int im_main(void) {
         im_args_free(args);
         return !saved && icon_failed ? 42 : 1;
     }
-    /* A picture that goes alone into a folder: the disk is full, or it cannot be given its name. */
-    if (args && count == 10 && (im_equal(args[1], "--full") || im_equal(args[1], "--refused"))) {
+    /* A picture that goes alone into a folder: the disk is full, it cannot be given its name, or the run is cut off. */
+    if (args && count == 10 &&
+        (im_equal(args[1], "--full") || im_equal(args[1], "--refused") || im_equal(args[1], "--cut-off"))) {
         im_file_test_reset();
-        im_file_test_fail_next(im_equal(args[1], "--full") ? IM_FILE_FAULT_DISK_FULL : IM_FILE_FAULT_REPLACE, 0);
+        im_file_test_fail_next(im_equal(args[1], "--full")      ? IM_FILE_FAULT_DISK_FULL
+                               : im_equal(args[1], "--refused") ? IM_FILE_FAULT_REPLACE
+                                                                : IM_FILE_FAULT_ABANDON_BEFORE_REPLACE, 0);
         bool saved = capture(count - 1, args + 1);
         im_args_free(args);
         return saved ? 1 : 42;
+    }
+    if (args && count == 10 && im_equal(args[1], "--swap")) {
+        Swap swap = {.folder = args[9]};
+        im_file_test_reset();
+        im_file_test_set_observer(take_away, &swap);
+        bool saved = capture(count - 1, args + 1);
+        im_file_test_reset();
+        im_args_free(args);
+        return swap.tried && !swap.moved && saved ? 42 : 1;
     }
     if (args && count == 8 && (im_equal(args[1], "--short-png") || im_equal(args[1], "--short-layout"))) {
         unsigned index = im_equal(args[1], "--short-layout") ? 1 : 0;

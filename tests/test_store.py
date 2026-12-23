@@ -70,6 +70,7 @@ def save(exe, path, value):
 
 
 def capture_faults(exe, root):
+    import _winapi  # only Windows has it, and only Windows comes here
     out = root / "capture output"
     args = ["--design-state", "standard", "--theme", "dark", "--out", out]
     reference = None
@@ -95,15 +96,26 @@ def capture_faults(exe, root):
     scaled = [*args[:-2], "--scale", "150", *args[-2:]]
     for option in ("--full", "--refused"):
         assert subprocess.call([exe, option, *scaled]) == 42 and not list(out.iterdir()), option
-    subprocess.check_call([exe, *scaled])
+    assert subprocess.call([exe, "--cut-off", *scaled]) == 42
+    assert [file.suffix for file in out.iterdir()] == [".part"]
+    subprocess.check_call([exe, *scaled])  # and the next run takes away what was left
     picture = out / "standard-dark.png"
     assert list(out.iterdir()) == [picture]
     whole = picture.read_bytes()
     assert subprocess.call([exe, *scaled]) == 2 and picture.read_bytes() == whole  # never written over
     picture.unlink()
+    assert subprocess.call([exe, "--swap", *scaled]) == 42
+    assert list(out.iterdir()) == [picture] and picture.read_bytes() == whole
+    picture.unlink()
+    drive = [*scaled[:-1], str(out)[:2]]
+    assert subprocess.call([exe, *drive], cwd=out) == 2 and not list(out.iterdir())
     away = root / "a link"
     _winapi.CreateJunction(str(out), str(away))
     assert subprocess.call([exe, *scaled[:-1], away]) == 2 and not list(out.iterdir())
+    inside = out / "inside"
+    inside.mkdir()
+    assert subprocess.call([exe, *scaled[:-1], away / "inside"]) == 2 and not list(inside.iterdir())
+    inside.rmdir()
     away.rmdir()  # the link alone
     out.rmdir()
     assert subprocess.call([exe, "--compete", *args]) == 42

@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageChops
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
@@ -55,18 +55,30 @@ class Window(unittest.TestCase):
                     self.assertFalse(np.array_equal(frames[state][72:96], base[72:96]))
                 self.assertFalse(np.array_equal(frames['copied'], frames['copy-failed']))
 
-    def sharp(self, small, large):
-        """Drawn at its scale: every key stands where the design has it, and the digits are no stretched ones."""
-        with Image.open(small) as a, Image.open(large) as b:
-            one, two = np.array(a.convert('L')).astype(int), np.array(b.convert('L')).astype(int)
-        halved = two.reshape(481, 2, 320, 2).mean((1, 3))
-        self.assertLess(np.abs(halved - one).mean(), 4)
-        stretched = one.repeat(2, 0).repeat(2, 1)
-        for item in REFERENCE['standard']['items']:
-            if item.get('text') in list('0123456789'):
-                x, y, width, height = (round(2 * n) for n in item['box'])
-                unlike = np.abs(two - stretched)[y:y + height, x:x + width]
-                self.assertGreater(unlike.max(), 60, item['text'])
+    KEYS = [item for item in REFERENCE['standard']['items'] if (item.get('text') or '-') in '0123456789CE%']
+
+    def in_place(self, usual, other):
+        """Made as small as the usual one, a picture fits best where each key stands, not two pixels beside it."""
+        one = np.array(usual).astype(float)
+        small = np.array(other.resize(usual.size, Image.BOX)).astype(float)
+        for item in self.KEYS:
+            left, top, width, height = map(int, item['box'])
+            key = one[top:top + height, left:left + width]
+            far = {(x, y): np.abs(small[top + y:top + y + height, left + x:left + x + width] - key).mean()
+                   for x in range(-4, 5) for y in range(-4, 5)}
+            x, y = min(far, key=far.get)
+            self.assertLessEqual(max(abs(x), abs(y)), 1, (item['text'], other.size))
+
+    def sharp(self, usual, large):
+        """Drawn at its scale: inside each digit it is not the usual picture made larger, in blocks or soft."""
+        two = np.array(large).astype(float)
+        for way in (Image.NEAREST, Image.BILINEAR):
+            enlarged = np.array(usual.resize(large.size, way)).astype(float)
+            for item in self.KEYS:
+                left, top, width, height = item['box']
+                inside = (slice(int(2 * top + height / 2), int(2 * top + height * 1.5)),
+                          slice(int(2 * left + width * .7), int(2 * left + width * 1.3)))
+                self.assertGreater(np.abs(two - enlarged)[inside].mean(), 5, item['text'])
 
     def test_a_picture_of_another_scale(self):
         """tools/program_pages.py of the SDK takes the pictures of the README this way, in a folder that is there."""
@@ -74,9 +86,9 @@ class Window(unittest.TestCase):
             native.launch([native.windows_path(CAPTURE), '--design-state', state, '--theme', theme, '--scale', scale,
                            '--out', native.windows_path(folder)], True, 12)
         with tempfile.TemporaryDirectory(prefix='scaled ', dir=native.capture_temp()) as temp:
-            seen = set()
-            for scale, theme, size in (('100', 'light', (320, 481)), ('125', 'dark', (400, 601)),
-                                       ('150', 'dark', (480, 722)),
+            seen, looks = set(), {}
+            for scale, theme, size in (('100', 'light', (320, 481)), ('100', 'dark', (320, 481)),
+                                       ('125', 'dark', (400, 601)), ('150', 'dark', (480, 722)),
                                        ('200', 'light', (640, 962)), ('200', 'dark', (640, 962)),
                                        ('500', 'light', (1600, 2405))):
                 folder = Path(temp) / f'{scale}-{theme}'
@@ -86,16 +98,25 @@ class Window(unittest.TestCase):
                 self.assertEqual(list(folder.iterdir()), [picture])
                 with Image.open(picture) as image:
                     self.assertEqual(image.size, size)
+                    looks[scale, theme] = image.convert('L')
+                self.in_place(looks['100', theme], looks[scale, theme])
                 seen.add(picture.read_bytes())
                 with self.assertRaises(ValueError):  # it never writes over a file
                     take(folder, 'standard', theme, scale)
-            self.assertEqual(len(seen), 6)
-            self.sharp(*(Path(temp) / f'{scale}-light/standard-light.png' for scale in (100, 200)))
+            self.assertEqual(len(seen), 7)
+            for theme in DESIGN.THEMES:
+                self.sharp(looks['100', theme], looks['200', theme])
+                for way in (Image.NEAREST, Image.BILINEAR):
+                    with self.assertRaises(AssertionError):
+                        self.sharp(looks['100', theme], looks['100', theme].resize((640, 962), way))
+                beside = ImageChops.offset(looks['200', theme], 4, 0)
+                with self.assertRaises(AssertionError):
+                    self.in_place(looks['100', theme], beside)
             invoke(Path(temp) / 'usual', 'standard', 'light')
             self.assertIn((Path(temp) / 'usual' / 'standard-light.png').read_bytes(), seen)
             empty = Path(temp) / 'empty'
             empty.mkdir()
-            for scale in ('', '0', '99', '501', '0200', '200%', '2e2', '99999999999'):
+            for scale in ('', '0', '99', '112', '501', '0200', '200%', '2e2', '99999999999'):
                 with self.subTest(scale=scale), self.assertRaises(ValueError):
                     take(empty, 'standard', 'light', scale)
             self.assertFalse(list(empty.iterdir()))
