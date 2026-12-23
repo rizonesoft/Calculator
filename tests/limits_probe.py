@@ -46,6 +46,7 @@ class Probe:
         self.user.FindWindowW.restype = w.HWND
         self.user.SendMessageW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
         self.user.SendMessageW.restype = ct.c_ssize_t
+        self.user.SendMessageTimeoutW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM, w.UINT, w.UINT, ct.c_void_p]
         self.user.GetDC.argtypes, self.user.GetDC.restype = [w.HWND], w.HDC
         self.user.ReleaseDC.argtypes = [w.HWND, w.HDC]
         gdi = self.gdi = ct.windll.gdi32
@@ -98,7 +99,12 @@ class Probe:
         if not self.dpi:  # Windows may open it partly below the screen, where nothing can be read.
             self.user.SetWindowPos(self.window, None, 0, 0, 0, 0, 0x4015)  # and do not wait for it
         self.dpi = self.user.GetDpiForWindow(self.window)
-        return self.inked()
+        # Before its first picture a window shows whatever stood there, perhaps the keys of another one. Once nothing
+        # waits to be drawn and the program answers, the picture is its own.
+        if self.user.GetUpdateRect(self.window, None, False):
+            return False
+        answers = self.user.SendMessageTimeoutW(self.window, 0, 0, 0, 0, 1000, ct.byref(ct.c_size_t()))
+        return bool(answers) and self.inked()
 
     def inked(self):
         top, bottom = ROWS[0] - 20, ROWS[-1] + 20
