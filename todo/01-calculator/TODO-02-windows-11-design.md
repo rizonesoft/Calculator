@@ -63,6 +63,7 @@ title: "TODO-02 -- Calculator on Windows 11"
 | 27 | §27 | Endurance, notices and the archive | §23, §26 | [ ] |
 | 28 | §28 | The operator's look | §27 | [ ] |
 | 29 | §29 | Speed and resource limits | §10, §11 | [ ] |
+| 30 | §30 | Build and test on GitHub | §29 | [ ] |
 
 ## 1. Keypads of the approved design
 
@@ -1028,6 +1029,27 @@ On 2026-12-22 20:44 the operator decided: "Speed tests and low resource usage te
 - [ ] Commit: `calculator: speed and resource limits`
 
 **Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit, the drawn-pixel test fails when partial redraw is reverted, the input-to-picture test fails with the planted delay, and `python3 tools/check_native.py Standard inactive-window` passes.
+
+## 30. Build and test on GitHub
+
+The whole build and suite run on this computer only, where a proof waits up to two hours for its turn. The repository is public, so GitHub's Windows machines do the same work for nothing, for every push and beside each other. Found by the search on 2026-12-23: only `native-input.yml` and `pre-commit-commits.yml` exist, and no open section owns a build there.
+
+**Phase:** 2
+**Needs:** none
+**Surface:** no
+**Threat model:** GitHub-hosted runners with read-only access to the contents and no secret; a push to any branch of this repository; a pull request from a stranger runs their code there and nowhere else; the SDK and the tools come from the commits and sums that this repository names; a slow or shared machine.
+
+**Build order:**
+
+1. Build and test with the pinned SDK in `.github/workflows/build.yml`. Done when: a push to a branch gives a green run of the whole suite.
+2. Say what stays on this computer. Done when: `AGENTS.md` and `docs/building.md` name both.
+
+- [ ] Run `app_build.py` with every test for each push on `windows-latest` in `.github/workflows/build.yml`, with the SDK of `sdk.json`. Done when: the run of a branch is green, its log shows `tests/test_engine.py`, `tests/test_limits.py` and `tests/test_window.py` run and not skipped, and a push with a planted wrong sum in `engine/standard.c` is red. Cheaper substitute: a build without tests.
+- [ ] Run the engine's tests with AddressSanitizer and UndefinedBehaviorSanitizer on `ubuntu-latest` in the same file. Done when: a planted read past the end of a buffer fails the job. Cheaper substitute: the Windows run alone.
+- [ ] Say in `AGENTS.md` and `docs/building.md` that a whole build is proved on a branch `waiting/<name>` and what stays here: `prove.py` before a stamp that asks for it, the comparison of WSL and Windows, frame times on a real screen and targeted tests. Done when: `tests/test_public.py` finds the workflow under the name that `docs/building.md` gives. Cheaper substitute: a chat message.
+- [ ] Commit: `ci: build and test every push`
+
+**Test checkpoint:** `gh run list --workflow build.yml --branch main --limit 1` shows success for the commit of this section, and `python3 -m unittest tests.test_public` exits 0.
 
 ## Verification
 

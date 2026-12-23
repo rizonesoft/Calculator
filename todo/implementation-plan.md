@@ -31,7 +31,7 @@ Sections: 8 | Checklist items: 41
 
 ### Phase 2: Window
 
-Sections: 33 | Checklist items: 205
+Sections: 34 | Checklist items: 209
 
 | Status | Reference   | Deliverable                                 | Needs                             | Items |
 | ------ | ----------- | ------------------------------------------- | --------------------------------- | ----- |
@@ -62,6 +62,7 @@ Sections: 33 | Checklist items: 205
 | [ ]    | D01 T02 §22 | What waits for the next start               | display-session                   | 5     |
 | [ ]    | D01 T02 §24 | Resize and maximise                         | display-session                   | 4     |
 | [ ]    | D01 T02 §25 | Every scale, contrast and size              | display-session                   | 7     |
+| [ ]    | D01 T02 §30 | Build and test on GitHub                    | none                              | 4     |
 | [ ]    | D01 T03 §1  | Family README and banner                    | none                              | 8     |
 | [ ]    | D01 T03 §2  | Screenshots of the real program             | display-session                   | 4     |
 | [ ]    | D01 T03 §3  | User documentation                          | none                              | 6     |
@@ -86,6 +87,6 @@ Sections: 1 | Checklist items: 3
 | ------ | ----------- | ------------------- | -------- | ----- |
 | [ ]    | D01 T02 §28 | The operator's look | operator | 3     |
 
-Progress: 14/45 verified sections, 8 withdrawn, 5 ready to run now.
+Progress: 14/46 verified sections, 8 withdrawn, 5 ready to run now.
 
-Checklist: 91/268 items completed (includes Commit items).
+Checklist: 91/272 items completed (includes Commit items).
