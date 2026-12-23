@@ -10,6 +10,10 @@ import sys
 SHIFT, CTRL = 1, 2  # PAD_SHIFT_MOD and PAD_CTRL_MOD of engine/layout.h
 KEYS = {'Enter': 13, 'Backspace': 8, 'Delete': 46, 'Esc': 27, 'F9': 120}  # the codes of Windows
 
+# Words about an answer of a table, and about test_grouping of the engine's tests.
+NUMBERS = ('The third one is 20 and not 14, because `×` first finishes the sum before it. The last one is 1 again,',
+           'there `1.234` is one thousand two hundred and thirty-four.')
+
 
 def tables(text):
     """The rows of each table by its first heading, and the text outside them."""
@@ -31,9 +35,10 @@ def tables(text):
 def examples(text):
     """The labels of the keys and what the display shows. A sum that no test would press is refused."""
     found, rest = tables(text)
-    loose = re.search(r'(\d`? *`?[+−×÷]`? *`?\d|`[^`]+` +`[^`]+`|√ ?`?\d|\d`? *(²|%|percent)|\b1/\d).*', rest)
-    if loose:
-        raise ValueError(f'an example outside the tables: {loose[0]}')
+    for words in NUMBERS:
+        rest = rest.replace(words, '', 1)
+    if loose := re.search(r'.*(\d|[²³½¼¾]|`[^`]+`[^\S\n]*`).*', rest):
+        raise ValueError(f'a number or keys outside the tables: {loose[0]}')
     rows = found.pop(('You press', 'It shows'), [])
     bad = [' | '.join(row) for row in rows
            if len(row) != 2 or not row[1] or not re.fullmatch(r'`[^`]+`( `[^`]+`)*', row[0])]

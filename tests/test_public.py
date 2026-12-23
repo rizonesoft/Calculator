@@ -67,7 +67,9 @@ def git(folder, *command):
 
 
 def links(text):
-    """Where a page leads: Markdown with or without a title, references, and HTML in either quotes."""
+    """Where a page leads: Markdown with or without a title, references, and HTML in either quotes. Code and comments
+    are shown or left out as they are, so nothing in them leads anywhere."""
+    text = re.sub(r'<!--.*?-->|^(```|~~~).*?^\1|(`+)(?!`).*?(?<!`)\2(?!`)', '', text, flags=re.M | re.S)
     found = re.findall(r'\]\(\s*<?([^)\s>]+)', text) + re.findall(r'^ {0,3}\[[^\]]+\]: *<?([^\s>]+)', text, re.M)
     found += re.findall(r'<([a-z][a-z0-9+.-]*:[^\s>]+)>', text, re.I)
     for name, _, value in re.findall(r'\b(src|srcset|href)\s*=\s*(["\'])(.*?)\2', text, re.I | re.S):
@@ -129,10 +131,13 @@ class Public(unittest.TestCase):
         self.assertEqual(json.loads(read('app.json'))['page']['address'], 'https://calculator.impossibleos.co/')
 
     def test_the_guide_stays_inside_the_project(self):
-        self.assertEqual([link for page in GUIDE for link in links(read(page)) if ':' in link], [])
-        for text in ('[x](https://example.org)', '<https://example.org>', "<a href='https://example.org'>",
-                     '[x]: https://example.org'):
-            self.assertEqual(links(text), ['https://example.org'])
+        def leaves(text):
+            """No address and no HTML at all, so no form of either has to be known."""
+            return re.findall(r'(?i)[a-z][a-z0-9+.-]*://|//[\w[]|\bwww\.|\bmailto:|<[a-z!/]|&#|\\', text)
+        self.assertEqual([(page, found) for page in GUIDE if (found := leaves(read(page)))], [])
+        for text in ('[x](https://example.org)', '<https://example.org>', '<a href=//example.org>',
+                     '[x](//example.org)', '[x]: HTTPS://example.org', 'See www.example.org', '<img src=x>', '[x](mailto:a@example.org)'):
+            self.assertTrue(leaves(text), text)
 
     def test_the_build_badge_follows_a_workflow_on_main(self):
         name = re.search(r'actions/workflows/([\w-]+\.yml)/badge\.svg\?branch=main', read('README.md')).group(1)
@@ -239,8 +244,14 @@ class Public(unittest.TestCase):
         self.assertEqual(named, {key: does for key, (does, _) in WINDOW.items()})
         self.assertEqual([key for key, (_, words) in WINDOW.items() if words not in source], [])
         pressed = source.split('    case IM_KEY_DOWN:\n')[1].split('    case IM_TEXT_INPUT:\n')[0]
-        self.assertEqual({*re.findall(r"e->key [=!<>]= ('.'|\d+)", pressed)},  # a new one belongs in the guide
+        self.assertEqual({*re.findall(r"e->key [=!<>]= ('.'|\d+)", pressed)},
                          {*"'1' '4' 'C' 'H' 'V' 8 9 13 27 32 35 36 37 38 39 40 256".split()})
+        # Every place that looks at a key, however it is written. A new one goes into the guide before it counts here.
+        build = read('CMakeLists.txt')
+        places = {name: len(re.findall(r'(?:->|\.)\s*key\b', read(name)))
+                  for name in ['src/main.c', *re.search(r'set\(STANDARD ([^")]+)', build)[1].split()]}
+        self.assertEqual({name: count for name, count in places.items() if count},
+                         {'src/standard.c': 34, 'src/clipboard.c': 2, 'src/window.c': 1})
 
     def test_an_example_that_nobody_presses_is_refused(self):
         text = read('docs/guide/standard.md')
@@ -252,7 +263,7 @@ class Public(unittest.TestCase):
             with self.subTest(wrong), self.assertRaises(ValueError):
                 FIXTURE.examples(text.replace(right, wrong))
         for words in ('Press `9` `√x` to get 4.', 'And √9 is 4.', 'So 10 % of 50 is 6.', 'And 1/4 is 0.2.',
-                      'So 3² is 6.'):
+                      'So 3² is 6.', '2 * 3 = 7.', 'Half of it is ½.', 'Press `MS`\u00a0`MR`.', 'It shows 12.'):
             with self.subTest(words), self.assertRaisesRegex(ValueError, 'outside the tables'):
                 FIXTURE.examples(f'{text}\n{words}\n')
         keys = read('docs/guide/keys.md')
@@ -268,7 +279,16 @@ class Public(unittest.TestCase):
 
     def test_every_guide_can_be_reached(self):
         self.assertEqual(sorted(GUIDE), sorted(f'docs/guide/{path.name}' for path in (ROOT / 'docs/guide').iterdir()))
-        self.assertEqual([page for page in GUIDE if f']({page})' not in read('README.md')], [])
+        def without_link(text):
+            return [page for page in GUIDE if page not in links(text)]
+        text = read('README.md')
+        self.assertEqual(without_link(text), [])
+        for right, wrong in (('[Keys](docs/guide/keys.md)', '`[Keys](docs/guide/keys.md)`'),
+                             ('[Keys](docs/guide/keys.md)', '<!-- [Keys](docs/guide/keys.md) -->'),
+                             ('[Keys](docs/guide/keys.md)', '\n```\n[Keys](docs/guide/keys.md)\n```\n'),
+                             ('[Keys](docs/guide/keys.md)', 'Keys')):
+            self.assertIn(right, text)
+            self.assertEqual(without_link(text.replace(right, wrong)), ['docs/guide/keys.md'])
 
     def test_the_guide_calls_nothing_unfinished_that_is_done(self):
         plan = read('todo/01-calculator/TODO-02-windows-11-design.md')
@@ -284,8 +304,8 @@ class Public(unittest.TestCase):
 
     def test_the_program_writes_no_file_as_the_guide_says(self):
         def writes(source):
-            calls = r'im_(?:write|publish|file|move|delete|make|app_data|settings)\w*|store_file_\w+|Reg\w+'
-            return re.findall(rf'\b(?:{calls})\(', source)
+            names = r'im_(?:write|publish|file|move|delete|make|app_data|settings)\w*|store_file_\w+|Reg[A-Z]\w+'
+            return re.findall(rf'\b(?:{names})\b', source)  # a call, a pointer to it or a type of it
         self.assertIn('Calculator writes no file and no setting today', read('docs/guide/files.md'))
         build = read('CMakeLists.txt')
         self.assertIn('(Calculator WINDOW TIER 2 SOURCES src/main.c ${STANDARD} ${ENGINE})', build)
@@ -295,7 +315,8 @@ class Public(unittest.TestCase):
         for name in ['src/main.c', *program]:
             if name != 'src/store_file.c':
                 self.assertEqual(writes(read(name)), [], name)
-        self.assertEqual(writes('store_file_open(&file); im_write('), ['store_file_open(', 'im_write('])
+        self.assertEqual(writes('store_file_open(&file); im_write('), ['store_file_open', 'im_write'])
+        self.assertEqual(writes('store_file_save (&file, state); x = &im_write;'), ['store_file_save', 'im_write'])
 
     def test_a_person_can_build_it(self):
         def missing(text):

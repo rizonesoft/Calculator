@@ -1467,6 +1467,49 @@ static unsigned readout_pixels(im_canvas *c, int dpi, bool light) {
     return fingerprint;
 }
 
+/* The picture across the middle of the upper and the left edge of a control, where its ring is. */
+static void edges(const Calculator *a, const im_canvas *c, int index, unsigned out[18]) {
+    PadRect r = {0};
+    TEST(calculator_bounds(a, index, &r));
+    for (int i = 0; i < 9; i++) {
+        int x = r.x + i - 4, y = r.y + i - 4;
+        out[i] = y < 0 ? 0 : c->pixels[y * c->width + r.x + r.w / 2];
+        out[i + 9] = x < 0 ? 0 : c->pixels[(r.y + r.h / 2) * c->width + x];
+    }
+}
+
+/* Tab chooses every control that can be pressed once, and each has a ring while it is chosen. */
+static void tab_walk(im_window *w, im_canvas *c) {
+    Calculator *a = w->user;
+    unsigned before[HISTORY + 1][18] = {0}, now[18];
+    bool seen[HISTORY + 1] = {false};
+    int count = 0;
+    a->focus = NO_CONTROL;
+    w->paint(w, c);
+    for (int i = 0; i <= HISTORY; i++) {
+        if (!calculator_enabled(a, i)) continue;
+        edges(a, c, i, before[i]);
+        count++;
+    }
+    TEST(count > 20);
+    for (int i = 0; i < count; i++) {
+        key(w, 9, 0);
+        int at = a->focus;
+        TEST(at >= 0 && at <= HISTORY && calculator_enabled(a, at) && !seen[at]);
+        if (at < 0 || at > HISTORY) return;
+        seen[at] = true;
+        w->paint(w, c);
+        edges(a, c, at, now);
+        int upper = 0, left = 0;
+        for (int p = 0; p < 9; p++) {
+            upper += now[p] != before[at][p];
+            left += now[p + 9] != before[at][p + 9];
+        }
+        TEST(upper && left);
+    }
+    a->focus = NO_CONTROL;
+}
+
 static void fitting(bool light) {
     Calculator a;
     im_window w;
@@ -1536,6 +1579,7 @@ static void fitting(bool light) {
         key(&w, 8, 0);
         TEST(!a.scroll);
         key(&w, 27, 0);
+        tab_walk(&w, &c);
         type(&w, "2");
         PadRect plus, times;
         TEST(calculator_bounds(&a, 24, &plus) && calculator_bounds(&a, 16, &times));
