@@ -93,7 +93,7 @@ The two folders stand beside each other. The build uses the commit of Impossible
 
 <!-- /page:get -->
 
-The tests also need Pillow and NumPy: `python -m pip install pillow numpy`. [Building Calculator](docs/building.md) has the rest: the folders, the design and how pictures are compared.
+The tests also need Pillow and NumPy: `python -m pip install -r tools/ci-requirements.txt`. [Building Calculator](docs/building.md) has the rest: the folders, the design and how pictures are compared.
 
 ## License
 

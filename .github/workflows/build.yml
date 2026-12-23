@@ -51,7 +51,7 @@ jobs:
           key: tools-windows-latest-${{ hashFiles('SDK/toolchain.json') }}
       - name: The packages that the design and frame tests use
         run: |
-          python -m pip install --disable-pip-version-check "numpy==2.3.5" "pillow==13.0.0" "playwright==1.65.2"
+          python -m pip install --disable-pip-version-check -r Calculator/tools/ci-requirements.txt
           python -m playwright install --with-deps chromium
       - name: The pinned toolchain
         run: python SDK/tools/bootstrap.py
