@@ -77,6 +77,7 @@ Pictures of the program, never of the design's frames. The SDK's `tools/program_
 **Phase:** 2
 **Needs:** display-session
 **Surface:** no
+**Threat model:** Windows 11 through the pinned SDK, from Windows or WSL; the capture program is the only writer and writes into a temporary folder on a private desktop, from where the SDK's tool puts whole files into `docs/screenshots/`; a picture that is old, empty, cut, the same in both themes or changed by hand is refused by name; no person's data is in a picture, because the sum is fixed.
 
 **Build order:**
 
@@ -96,6 +97,7 @@ What a person needs to use Calculator, for the pages that work. A page of the pr
 **Phase:** 2
 **Needs:** none
 **Surface:** no
+**Threat model:** text for people on any platform, in checkouts with either line ending; no program writes these pages and one writer changes them; the test reads them and `src/`, runs no text of theirs as a command, and refuses a link out of the project; a key or an answer that changes in the program makes the page wrong, so both are compared.
 
 **Build order:**
 
@@ -118,6 +120,7 @@ What GitHub shows beside the code, from the same facts as the README.
 **Phase:** 2
 **Needs:** none
 **Surface:** no
+**Threat model:** GitHub is asked over HTTPS with the operator's own signed-in `gh`, whose token is never printed; one writer sets the facts and they are read back; an address or a topic that GitHub refuses leaves the old ones, and the live check names each difference; the text comes from this repository only.
 
 **Build order:**
 
@@ -137,6 +140,7 @@ The operator asked for "drift detection and automatic repair". The SDK owns the 
 **Phase:** 2
 **Needs:** none
 **Surface:** no
+**Threat model:** GitHub-hosted runners; the shared workflows are those of Impossible SDK, a repository of the same owner; only the repair job may write contents and issues, and only the site job may publish; a pull request starts neither; a repair and a push at the same time end with the repair refused and tried again the next day; no secret is named.
 
 **Build order:**
 
@@ -160,6 +164,7 @@ A home page and the documentation at `calculator.impossibleos.co`, made by the S
 **Job:** learn what Calculator is, see it, and get to the guide or the code.
 **Treatment:** the kit's template and family header; colour from `identity/icon-256.png`.
 **Chrome:** none; it is a web page.
+**Threat model:** a public website of files without script input, form, cookie or tracker, published only from `main` by GitHub Pages over HTTPS; the files come from this repository and the SDK; an interrupted publish keeps the old site; an old copy at the edge is told apart by the live check, which asks for each file anew.
 
 **Build order:**
 

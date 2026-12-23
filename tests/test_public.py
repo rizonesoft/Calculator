@@ -5,6 +5,7 @@ The SDK's tools/program_pages.py holds the parts that it writes itself.
 import hashlib
 from pathlib import Path
 import posixpath
+import json
 import re
 import subprocess
 import unittest
@@ -81,6 +82,17 @@ class Public(unittest.TestCase):
         self.assertRegex(workflow, r'\n  push:\n')
         self.assertIn('run: python SDK/tools/app_build.py Calculator', workflow)
         self.assertIn(f'`.github/workflows/{name}`', read('docs/building.md'))
+
+    def test_every_page_that_works_has_a_picture(self):
+        def missing(text, page):
+            works = re.findall(r'^\| ([^|]+) \| ✅ \|', text, re.M)
+            self.assertTrue(works)
+            named = [shot['name'] for shot in page['screenshots']]
+            return [name for name in works if name.lower().replace(' ', '-') not in named]
+        text, page = read('README.md'), json.loads(read('app.json'))['page']
+        self.assertEqual(missing(text, page), [])
+        self.assertEqual(missing(text.replace('| Scientific | 🚧 |', '| Scientific | ✅ |'), page), ['Scientific'])
+        self.assertEqual(missing(text, {'screenshots': []}), ['Standard'])
 
     def test_the_build_on_github_keeps_its_bounds(self):
         def loose(text):
