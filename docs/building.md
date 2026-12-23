@@ -25,6 +25,20 @@ Four tests are skipped on GitHub, each for a reason:
 IMPOSSIBLE_BUILD=build/linux python3 -m unittest tests.test_public
 ```
 
+## The public pages
+
+`app.json` has the facts once: the line, the topics, the address, the highlights and the pictures. The SDK writes them into the README and the website, and `tests/test_public.py` holds what the words between say to the files behind them.
+
+GitHub's own page follows by hand, because no workflow may change it. Run this after a change of the line, the topics or the address, and also after a commit that takes such a change back:
+
+```
+python3 tools/about.py
+```
+
+It asks first that `app.json`, `origin` and GitHub mean the same repository, sets the line, the address and exactly the listed topics, reads them back, and puts the old ones back if GitHub refuses a part.
+
+Once a day `.github/workflows/site.yml` calls the SDK's repair. It writes old parts of the README again, takes newer copies of the banners and icons, and takes the newest SDK whose build is green, each only if every test of Calculator passes with it. If somebody pushed in between, it tries again at once on the new `main`; what was cut off is done the next day. What it cannot put right stands in an issue of its own for each kind (the pages, the copies, the SDK), which it closes itself when the matter is settled. The day's run also starts `tests/test_public.py` and looks at the website, so a page that has become wrong turns the run red even when there is nothing to repair.
+
 ## The design
 
 [design/SPEC.md](../design/SPEC.md) is the contract and `design/calculator.html` the working design. `python3 design/check_design.py` compares the page with its frames; it needs Playwright with Chromium, Pillow and NumPy.

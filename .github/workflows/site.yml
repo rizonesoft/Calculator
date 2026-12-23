@@ -11,7 +11,8 @@ permissions:
   contents: read
 
 # Once a day the generated parts of README.md are put right, and an issue says what a person has to do.
-# Impossible SDK builds the website from app.json, identity/ and docs/guide. It publishes once page.address is set.
+# Impossible SDK builds the website from app.json, identity/ and docs/guide. It publishes once page.address is set, and
+# only what passed: the text of this program (tests/test_public.py) and what is its own on the site (tests/site_check.py).
 jobs:
   repair:
     if: github.event_name != 'push'
@@ -19,9 +20,44 @@ jobs:
     permissions:
       contents: write
       issues: write
-  site:
+  look:
     needs: repair
-    if: always()
+    if: "!cancelled()" # a repair that failed has its issue, and the pages are looked at all the same
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main # with what the repair changed
+          path: Calculator
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: What the pages say is so
+        working-directory: Calculator
+        run: python -m unittest tests.test_public
+      - name: The commit of Impossible SDK
+        id: sdk
+        run: |
+          commit="$(python3 -c 'import json; print(json.load(open("Calculator/sdk.json", encoding="utf-8"))["commit"])')"
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || { echo "sdk.json: the commit is not a full hash" >&2; exit 1; }
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        with:
+          repository: rizonesoft/ImpossibleSDK
+          ref: ${{ steps.sdk.outputs.commit }}
+          path: SDK
+          persist-credentials: false
+      - name: What is Calculator's own on the website
+        run: |
+          python -m pip install --disable-pip-version-check -r Calculator/tools/ci-requirements.txt
+          python -m playwright install --with-deps chromium
+          python SDK/tools/program_pages.py site Calculator --out _site
+          python Calculator/tests/site_check.py _site
+  site:
+    needs: look
+    if: "!cancelled() && needs.look.result == 'success'"
     uses: rizonesoft/ImpossibleSDK/.github/workflows/program-site.yml@main
     permissions:
       contents: read
