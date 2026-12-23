@@ -55,6 +55,19 @@ class Window(unittest.TestCase):
                     self.assertFalse(np.array_equal(frames[state][72:96], base[72:96]))
                 self.assertFalse(np.array_equal(frames['copied'], frames['copy-failed']))
 
+    def sharp(self, small, large):
+        """Drawn at its scale: every key stands where the design has it, and the digits are no stretched ones."""
+        with Image.open(small) as a, Image.open(large) as b:
+            one, two = np.array(a.convert('L')).astype(int), np.array(b.convert('L')).astype(int)
+        halved = two.reshape(481, 2, 320, 2).mean((1, 3))
+        self.assertLess(np.abs(halved - one).mean(), 4)
+        stretched = one.repeat(2, 0).repeat(2, 1)
+        for item in REFERENCE['standard']['items']:
+            if item.get('text') in list('0123456789'):
+                x, y, width, height = (round(2 * n) for n in item['box'])
+                unlike = np.abs(two - stretched)[y:y + height, x:x + width]
+                self.assertGreater(unlike.max(), 60, item['text'])
+
     def test_a_picture_of_another_scale(self):
         """tools/program_pages.py of the SDK takes the pictures of the README this way, in a folder that is there."""
         def take(folder, state, theme, scale):
@@ -62,8 +75,10 @@ class Window(unittest.TestCase):
                            '--out', native.windows_path(folder)], True, 12)
         with tempfile.TemporaryDirectory(prefix='scaled ', dir=native.capture_temp()) as temp:
             seen = set()
-            for scale, theme, size in (('100', 'light', (320, 481)), ('150', 'dark', (480, 722)),
-                                       ('200', 'light', (640, 962)), ('200', 'dark', (640, 962))):
+            for scale, theme, size in (('100', 'light', (320, 481)), ('125', 'dark', (400, 601)),
+                                       ('150', 'dark', (480, 722)),
+                                       ('200', 'light', (640, 962)), ('200', 'dark', (640, 962)),
+                                       ('500', 'light', (1600, 2405))):
                 folder = Path(temp) / f'{scale}-{theme}'
                 folder.mkdir()
                 take(folder, 'standard', theme, scale)
@@ -74,7 +89,8 @@ class Window(unittest.TestCase):
                 seen.add(picture.read_bytes())
                 with self.assertRaises(ValueError):  # it never writes over a file
                     take(folder, 'standard', theme, scale)
-            self.assertEqual(len(seen), 4)
+            self.assertEqual(len(seen), 6)
+            self.sharp(*(Path(temp) / f'{scale}-light/standard-light.png' for scale in (100, 200)))
             invoke(Path(temp) / 'usual', 'standard', 'light')
             self.assertIn((Path(temp) / 'usual' / 'standard-light.png').read_bytes(), seen)
             empty = Path(temp) / 'empty'

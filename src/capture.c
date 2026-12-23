@@ -274,6 +274,14 @@ int im_main(void) {
         im_args_free(args);
         return !saved && icon_failed ? 42 : 1;
     }
+    /* A picture that goes alone into a folder: the disk is full, or it cannot be given its name. */
+    if (args && count == 10 && (im_equal(args[1], "--full") || im_equal(args[1], "--refused"))) {
+        im_file_test_reset();
+        im_file_test_fail_next(im_equal(args[1], "--full") ? IM_FILE_FAULT_DISK_FULL : IM_FILE_FAULT_REPLACE, 0);
+        bool saved = capture(count - 1, args + 1);
+        im_args_free(args);
+        return saved ? 1 : 42;
+    }
     if (args && count == 8 && (im_equal(args[1], "--short-png") || im_equal(args[1], "--short-layout"))) {
         unsigned index = im_equal(args[1], "--short-layout") ? 1 : 0;
         im_file_test_reset();

@@ -1032,7 +1032,7 @@ On 2026-12-22 20:44 the operator decided: "Speed tests and low resource usage te
 
 ## 30. Build and test on GitHub
 
-The whole build and suite run on this computer only, where a proof waits up to two hours for its turn. The repository is public, so GitHub's Windows machines do the same work for nothing, for every push and beside each other. Found by the search on 2026-12-23: only `native-input.yml` and `pre-commit-commits.yml` exist, and no open section owns a build there.
+The whole build and suite run on this computer only, where a proof waits up to two hours for its turn. The repository is public, so GitHub's Windows machines do the same work for nothing, for every push and beside each other. Found by the search on 2026-12-23: only `native-input.yml` and `pre-commit-commits.yml` exist, and no open section owned a build there. A first try stands in `build.yml` since the day it was filed, so that the plan names what a machine there really does.
 
 **Phase:** 2
 **Needs:** none
@@ -1044,36 +1044,38 @@ The whole build and suite run on this computer only, where a proof waits up to t
 1. Build and test with the pinned SDK in `.github/workflows/build.yml`. Done when: a push to a branch gives a green run of the whole suite.
 2. Say what stays on this computer. Done when: `AGENTS.md` and `docs/building.md` name both.
 
-- [ ] Run `app_build.py` with every test for each push on `windows-latest` in `.github/workflows/build.yml`, with the SDK of `sdk.json`. Done when: the run of a branch is green, its log shows `tests/test_engine.py`, `tests/test_limits.py` and `tests/test_window.py` run and not skipped, and a push with a planted wrong sum in `engine/standard.c` is red. Cheaper substitute: a build without tests.
-- [ ] Run the engine's tests with AddressSanitizer and UndefinedBehaviorSanitizer through `tools/sanitize.sh` on `ubuntu-latest` in the same file. Done when: a planted read past the end of a buffer fails the job. Cheaper substitute: the Windows run alone.
+- [ ] Run `app_build.py` with every test for each push on `windows-latest` in `.github/workflows/build.yml`, with the SDK of `sdk.json`. Done when: the run of a branch is green, its log names every `tests/test_*.py` of that commit and skips only what `docs/building.md` lists with its reason and the place that proves it, the limits print their numbers, and a push with a planted wrong sum in `engine/standard.c` is red. Cheaper substitute: a build without tests.
+- [ ] Give each push a run of its own in `.github/workflows/build.yml`. Done when: the same commit on two branches has two runs that both end, and a new push to a pull request replaces its older run. Cheaper substitute: one run for each commit.
+- [ ] Hold the workflow's limits in `tests/test_public.py`. Done when: the test fails if `build.yml` may write, names a secret, runs on a machine of ours, takes `pull_request_target`, or checks out another SDK than the full hash of `sdk.json`. Cheaper substitute: reading it.
+- [ ] Run the engine's tests with AddressSanitizer and UndefinedBehaviorSanitizer through `tools/sanitize.sh` on `ubuntu-latest` in the same file. Done when: a planted read past the end of a buffer fails the job, and a planted signed overflow alone does too, with UndefinedBehaviorSanitizer's own message. Cheaper substitute: the Windows run alone.
 - [ ] Say in `AGENTS.md` and `docs/building.md` that a whole build is proved on a branch `waiting/<name>` and what stays here: `prove.py` before a stamp that asks for it, the comparison of WSL and Windows, frame times on a real screen and targeted tests. Done when: `tests/test_public.py` finds the workflow under the name that `docs/building.md` gives. Cheaper substitute: a chat message.
 - [ ] Commit: `ci: build and test every push`
 
-**Test checkpoint:** `gh run list --workflow build.yml --branch main --limit 1` shows success for the commit of this section, and `python3 -m unittest tests.test_public` exits 0.
+**Test checkpoint:** `gh run list --workflow build.yml --event push --commit <the full hash of this section's last commit on main>` shows a run in which both jobs succeeded, and `python3 -m unittest tests.test_public` exits 0.
 
 ## 31. The SDK's shared limits
 
-The SDK measures speed and resources of every program itself since 8a4589b7, on the real window after the tests, with the limits in `app.json`. Two probes for one thing would drift apart, so Calculator takes the shared one and its own of §29 goes. That commit also draws faster and has the redrawn symbols that Heliograph request 1797993871006967-a0a522 names. This is request 1798015428731101-ea4f84.
+The SDK measures speed and resources of every program itself since 8a4589b7, on the real window after the tests, with the limits in `app.json`. Two probes for one thing would drift apart, so Calculator takes the shared one for what every program has: hover, press, start, idle time, size and private memory. The shared probe never carries out a button, so the time until a digit stands in the readout or an operator has its ring, and what 1,000 real sums leave behind, stay in the project's own test. That commit also draws faster and has the redrawn symbols that Heliograph request 1797993871006967-a0a522 names. This is request 1798015428731101-ea4f84.
 
 **Phase:** 2
 **Needs:** display-session
 **Surface:** no
-**Threat model:** Windows 11 on x64 through the pinned SDK; other programs that keep the processor busy; a program that never ships and is built beside the one that does; the capture program writes only into the folder it is given, never over a file and never through a link.
+**Threat model:** Windows 11 on x64 through the pinned SDK; other programs that keep the processor busy; a program that never ships and is built beside the one that does; the capture program writes only into the folder that its caller names, never over a file, and refuses a folder that is itself a link; where the folders above it lead is the caller's choice; the disk may be full or the file held by another program.
 
 **Build order:**
 
 1. Pin the SDK and mark what never ships. Done when: the build passes with it.
 2. Hold the shared limits. Done when: a build over a limit stops.
-3. Take away the own probe. Done when: nothing names it.
+3. Take away what the own probe measures twice. Done when: each number has one owner.
 
 - [ ] Pin SDK 8a4589b7 or a newer commit with a green Build in `sdk.json`. Done when: every test passes with it and `python3 tools/check_native.py Standard inactive-window` finds no difference from the design. Cheaper substitute: the old commit.
 - [ ] Mark `Calculator-capture` and `standard-tests` as `NOT_SHIPPED` in `CMakeLists.txt`. Done when: `Calculator.exe` is the only window that `app.json` has to describe. Cheaper substitute: limits for the test programs.
-- [ ] Write all limits in `app.json`, none above what every program holds. Done when: `app_build.py` prints the measured numbers, and a program with a planted wait of 80 ms in `calculator_paint` stops it with the number and the limit. Cheaper substitute: numbers nobody measures.
-- [ ] Remove `tests/test_limits.py`, `tests/limits_probe.py`, `tests/limits.json` and `tests/limit_faults.c`. Done when: `docs/performance.md` names the shared limits and how to measure, keeps the numbers of §29 with their commits, and no file but the records names the old ones. Cheaper substitute: both probes.
-- [ ] Take a picture at any scale in `src/capture.c` with `--scale`, alone and into a folder that is there, as the SDK's `tools/program_pages.py` asks. Done when: `tests/test_window.py` finds 640 by 962 pixels at 200 percent, the same bytes as before at 100, and a file that is there, a scale below 100, above 500 or not a number is refused. Cheaper substitute: the design's pictures.
+- [ ] Write all limits in `app.json`, none above what every program holds. Done when: `app_build.py` prints the measured numbers, a program with a planted wait of 80 ms in `calculator_paint` stops it with the number and the limit, `file_kb` and `private_kb` are the measured number plus a tenth, and each set one below the measured number stops it too. Cheaper substitute: numbers nobody measures.
+- [ ] Keep only digits, operators and what sums leave behind in `tests/test_limits.py`, `tests/limits_probe.py`, `tests/limits.json` and `tests/limit_faults.c`. Done when: no number has a limit in both places, a late readout, an operator without its ring, a wrong sum, a leak of each kind, a program that never shows its keys and one that stops answering still fail, and `docs/performance.md` names both and keeps the numbers of §29 with their commits. Cheaper substitute: both probes whole.
+- [ ] Take a picture at any scale in `src/capture.c` with `--scale`, alone and into a folder that is there, as the SDK's `tools/program_pages.py` asks. Done when: `tests/test_window.py` finds the size at 100, 125, 150, 200 and 500 percent, keys in their place and digits that are drawn and not stretched at 200, and the same bytes as before at 100; a scale below 100, above 500 or not a number is refused, and so is a file that is there, which keeps its bytes; and `tests/test_store.py` finds nothing left after a full disk or a refused name and a whole picture at the next try. Cheaper substitute: the design's pictures.
 - [ ] Commit: `calculator: the SDK's shared limits`
 
-**Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and prints every limit's number, and `python3 -m unittest tests.test_window` exits 0.
+**Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and prints every limit's number, and `IMPOSSIBLE_BUILD=$PWD/build/linux python3 -m unittest tests.test_window tests.test_limits` exits 0.
 
 ## Verification
 

@@ -91,6 +91,17 @@ def capture_faults(exe, root):
         for file in out.iterdir():
             file.unlink()
         out.rmdir()
+    out.mkdir()
+    scaled = [*args[:-2], "--scale", "150", *args[-2:]]
+    for option in ("--full", "--refused"):
+        assert subprocess.call([exe, option, *scaled]) == 42 and not list(out.iterdir()), option
+    subprocess.check_call([exe, *scaled])
+    picture = out / "standard-dark.png"
+    assert list(out.iterdir()) == [picture]
+    whole = picture.read_bytes()
+    assert subprocess.call([exe, *scaled]) == 2 and picture.read_bytes() == whole  # never written over
+    picture.unlink()
+    out.rmdir()
     assert subprocess.call([exe, "--compete", *args]) == 42
     assert list(root.glob("capture output*")) == [out]
     assert subprocess.call([exe, "--fail-icon", *args]) == 42

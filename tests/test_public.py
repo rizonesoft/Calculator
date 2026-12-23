@@ -82,6 +82,25 @@ class Public(unittest.TestCase):
         self.assertIn('run: python SDK/tools/app_build.py Calculator', workflow)
         self.assertIn(f'`.github/workflows/{name}`', read('docs/building.md'))
 
+    def test_the_build_on_github_keeps_its_bounds(self):
+        def loose(text):
+            sdk = re.findall(r'repository: rizonesoft/ImpossibleSDK\n\s+ref: (.*)', text)
+            wrong = {'writes': len(re.findall(r'\bwrite\b|write-all', text)) > 0, 'a secret': 'secrets.' in text,
+                     'pull_request_target': 'pull_request_target' in text, 'no pull requests': '\n  pull_request:\n' not in text,
+                     'rights': ('\npermissions:\n  contents: read\n' not in text
+                                or text.count('permissions:') != 1),
+                     'machine': set(re.findall(r'runs-on: (.*)', text)) != {'windows-latest', 'ubuntu-latest'},
+                     'another SDK': sdk != ['${{ steps.sdk.outputs.commit }}'] * 2 or text.count('[0-9a-f]{40}') != 2}
+            return [name for name, found in wrong.items() if found]
+        text = read('.github/workflows/build.yml')
+        self.assertEqual(loose(text), [])
+        for right, wrong, name in (('contents: read', 'contents: write', 'writes'),
+                                   ('fetch-depth: 0', 'token: ${{ secrets.KEY }}', 'a secret'),
+                                   ('pull_request:', 'pull_request_target:', 'pull_request_target'),
+                                   ('ubuntu-latest', 'self-hosted', 'machine'),
+                                   ('ref: ${{ steps.sdk.outputs.commit }}', 'ref: main', 'another SDK')):
+            self.assertIn(name, loose(text.replace(right, wrong)))
+
     def test_every_page_has_the_state_of_its_section(self):
         text, plan = read('README.md'), read('todo/01-calculator/TODO-02-windows-11-design.md')
         self.assertEqual(wrong_pages(text, plan), [])

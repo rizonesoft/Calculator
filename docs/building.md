@@ -12,6 +12,15 @@ Windows or WSL on 64-bit x86, Python 3.12 or newer, and Pillow and NumPy to prep
 
 Every push is built and tested on GitHub by `.github/workflows/build.yml`: `app_build.py` with every test on Windows, and the engine's tests on Linux through `tools/sanitize.sh`, which finds a read or write outside its memory. To prove a change before it is on `main`, push it to a branch `waiting/<name>` and delete the branch afterwards. `native-input.yml` starts Windows' own Move and Size, which take the real pointer, and runs only there.
 
+Four tests are skipped on GitHub, each for a reason:
+
+| Test | Why | Where it runs |
+| --- | --- | --- |
+| `test_a_program_that_never_started_is_started_again` | Only WSL starts Windows programs that way | WSL |
+| `test_the_windows_temp_folder_is_asked_for_again` | Only WSL asks for that folder | WSL |
+| `test_it_refuses_here` | It proves that a computer of a person is refused | WSL and Windows at home |
+| `test_native_dpi_change` | It needs two screens of different scale | `native-input.yml`, which changes the scale of a screen that it makes itself |
+
 On a computer of your own stay the comparison of WSL and Windows (`../SDK/tools/prove.py`), the times on a real screen, and the test of the part you change:
 
 ```

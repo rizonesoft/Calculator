@@ -1,0 +1,8 @@
+{
+  "digit_ms": 50,
+  "operator_ms": 50,
+  "private_bytes_growth": 1048576,
+  "handles_growth": 0,
+  "gdi_growth": 0,
+  "user_growth": 0
+}

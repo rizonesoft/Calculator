@@ -8,11 +8,11 @@ Calculator answers a hover in about 1 ms and a clicked digit in about 5 ms at 15
 python ../SDK/tools/program_limits.py build/windows/Calculator.exe
 ```
 
-In WSL the command is `python3` and the folder `build/linux`. It prints each number with its limit. `docs/app-json.md` of the SDK says what each one is.
+In WSL the command is `python3` and the folder `build/linux`. It prints each number with its limit. `docs/app-json.md` of the SDK says what each one is. That tool never carries out a button, so `tests/test_limits.py` times what a person waits for: the digit in the readout and the ring around an operator. It also does 1,000 real sums and looks for what they leave behind. Its limits are in `tests/limits.json`.
 
 ## Before and after
 
-Measured on 2026-12-23 in turn with the same probe, Calculator's own of that day (`tests/limits_probe.py` at b53d487): Windows 11, Intel Core i5-11600K, 144 DPI (150 percent), a Standard window on a private desktop, every processor of the computer in use. A time runs until Windows has let the program draw and the right pixels were read. Times are the middle of three rounds, each the median of 27 inputs or of five starts.
+Measured on 2026-12-23 in turn with the same probe, Calculator's own as it was at b53d487 (`tests/limits_probe.py`): Windows 11, Intel Core i5-11600K, 144 DPI (150 percent), a Standard window on a private desktop, every processor of the computer in use. A time runs until Windows has let the program draw and the right pixels were read. Times are the middle of three rounds, each the median of 27 inputs or of five starts.
 
 | | Before | The SDK's cheaper corners alone | Now | Limit that day |
 | --- | --- | --- | --- | --- |

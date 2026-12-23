@@ -16,5 +16,5 @@ if __name__ == '__main__':
         raise SystemExit(f'{sys.argv[1]}: has no examples')
     with Path(sys.argv[2]).open('w', encoding='utf-8') as output:
         for keys, shown in found:
-            print(f"    {{{json.dumps(chr(10).join(keys), ensure_ascii=False)}, {json.dumps(shown, ensure_ascii=False)}}},",
-                  file=output)
+            pair = [json.dumps(text, ensure_ascii=False) for text in ('\n'.join(keys), shown)]
+            print(f"    {{{', '.join(pair)}}},", file=output)
