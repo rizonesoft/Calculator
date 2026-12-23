@@ -1136,8 +1136,8 @@ static void partial_redraw(int theme) {
     a.host.clipboard_set_utf8 = write_text;
     const int scales[] = {100, 125, 200, 300, 150};
     int before = failures;
-    /* On Mica, opaque and inactive, each at every scale. */
-    for (int look = 0; look < 15 && failures == before; look++) {
+    /* With and without the backdrop, active and inactive, each at every scale. */
+    for (int look = 0; look < 20 && failures == before; look++) {
         int scale = scales[look % 5];
         im_canvas kept = {.width = 320 * scale / 100, .height = (481 * scale + 50) / 100, .scale = (float)scale / 100};
         size_t size = (size_t)kept.width * kept.height * sizeof(uint32_t);
@@ -1147,8 +1147,8 @@ static void partial_redraw(int theme) {
         TEST(kept.pixels && fresh.pixels);
         if (kept.pixels && fresh.pixels) {
             dress(&w, theme);
-            w.backdrop_active = look / 5 != 1;
-            w.active = look / 5 != 2;
+            w.backdrop_active = !(look / 5 & 1);
+            w.active = look / 5 < 2;
             if (look) change(&w, &kept, &fresh, look % 5 ? IM_DPI_CHANGED : IM_THEME_CHANGED);
             else redraw(&w, &kept, &fresh, true);
             inputs(&w, &kept, &fresh, theme == 2);
