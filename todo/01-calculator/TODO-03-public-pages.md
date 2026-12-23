@@ -42,23 +42,30 @@ title: "TODO-03 -- Public Pages"
 
 ## 1. Family README and banner
 
+> **Started:** 2026-12-23T05:08Z
+
 The first thing a person sees. The prose is the program's own; the layout follows `../SDK/README.md`.
+
+**Corrected 2026-12-23:** Impossible Brand has drawn the banners and a social preview (its commit 56f92653eeea5dfea6bc304ca1e73db1418d3d8c, `identity/programs/calculator/`), so the README does not wait with `identity/icon-256.png`. The social preview of a GitHub repository can only be uploaded by its owner in the settings, so its file is kept in `brand/` and the upload is an owner item in the run file. The test is new in this section.
 
 **Phase:** 2
 **Needs:** none
 **Surface:** no
+**Threat model:** GitHub shows the page in light and dark, on a phone and on a desktop, and the files may be checked out on Windows or Linux with either line ending. A file that is renamed or a page that starts to work later makes the text wrong, so the test reads the files behind it. The text is written by hand in this project; the pictures come from one named commit of a repository of the family, are compared with it byte for byte and are never run. No program reads these pages, and one writer changes them.
 
 **Build order:**
 
 1. Put the banner in place. Done when: `brand/banner-dark.png` and `brand/banner-light.png` exist.
-2. Write `README.md`. Done when: every claim in it has a test or a file behind it.
+2. Write `README.md` and `docs/building.md`. Done when: every claim in them has a test or a file behind it.
+3. Hold both in `tests/test_public.py`. Done when: each planted mistake is refused.
 
-- [ ] Get a light and a dark banner drawn from the program's own identity from Impossible Brand into `brand/`. Done when: both files equal Brand's, with its commit in `identity/README.md`; until Brand has them the README shows `identity/icon-256.png`, and the request to Brand is named in the run file. Cheaper substitute: a picture made here.
-- [ ] Open `README.md` with the banner by theme, the name and one sentence. Done when: GitHub shows the right one in light and dark, and its alternative text says what is in it. Cheaper substitute: one picture for both.
-- [ ] Add badges for the build, licence, C, Windows x64 and Impossible OS to `README.md`. Done when: each links to its proof and the build badge follows a real workflow on `main`. Cheaper substitute: a badge with typed text.
-- [ ] Link the family in `README.md`: Impossible OS, SDK, Fonts and Brand at `https://brand.impossibleos.co/`. Done when: every link answers. Cheaper substitute: names without links.
-- [ ] Say what works today, what is in progress and that there is no release in `README.md`. Done when: each page that does not work yet is named as such and no feature is claimed that the program lacks. Cheaper substitute: the list of the design.
-- [ ] Move the notes for builders about captures from `README.md` to `docs/building.md`. Done when: building takes one command in the README and nothing is lost. Cheaper substitute: deleting them.
+- [ ] Copy the light and dark banner and the social preview from Impossible Brand into `brand/`. Done when: `tests/test_public.py` finds each equal to the file at the commit that `identity/README.md` names, and where that commit cannot be read a changed file still fails by its SHA-256 there. Cheaper substitute: a picture made here.
+- [ ] Open `README.md` with the banner by theme, the name and one sentence. Done when: the test fails if either theme names the wrong file, and the alternative text says what is in the picture. Cheaper substitute: one picture for both.
+- [ ] Add badges for the build, licence, C, Windows x64 and Impossible OS to `README.md`. Done when: each links to its proof, and the test fails unless the build badge follows a workflow of this repository that runs on `main` and builds the program. Cheaper substitute: a badge with typed text.
+- [ ] Link the family in `README.md`: Impossible OS, SDK, Fonts and Brand. Done when: `https://impossibleos.co/`, `https://sdk.impossibleos.co/`, `https://fonts.impossibleos.co/` and `https://brand.impossibleos.co/` are linked and every web address of the page answers 200 on the day of the commit, as recorded in the findings file. Cheaper substitute: names without links.
+- [ ] Say what works today, what is in progress and that there is no release in `README.md`. Done when: the test fails if a page of the program has no row, if a page without a body in the window is said to work, and if the page stops saying that there is no release; what Standard does is named with the code or test behind each claim in the findings file. Cheaper substitute: the list of the design.
+- [ ] Move the notes for builders about the design, captures and fonts from `README.md` to `docs/building.md`. Done when: building takes one command in the README, and each paragraph that leaves it is in `docs/building.md` or named with its reason in the findings file. Cheaper substitute: deleting them.
+- [ ] Hold the pages in `tests/test_public.py`. Done when: a link of `README.md`, `docs/building.md` or `docs/performance.md` to a file that is not there, or to one outside the project, fails by name. Cheaper substitute: reading the page.
 - [ ] Commit: `docs: README in the style of the family`
 
 **Test checkpoint:** `python3 -m unittest tests.test_public` exits 0, and fails when a link of `README.md` points to a file that is not there.
