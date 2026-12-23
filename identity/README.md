@@ -1,8 +1,8 @@
 # Identity
 
-The program's icon, copied from Impossible Brand (`calculator.png`, the approved `app_calculator`). Change it there, never here; the desktop shortcuts are made from these copies.
+The program's icon, `icon-256.png` and `icon-64.png`, copied from [Impossible Icons](https://github.com/rizonesoft/ImpossibleIcons) (`icons/color/256/calculator.png` and `icons/color/64/calculator.png`). Change it there, never here; the desktop shortcuts are made from these copies.
 
-The banners and `social-preview.png` are copied the same way from `identity/programs/calculator/` of Impossible Brand at commit 56f92653eeea5dfea6bc304ca1e73db1418d3d8c, under the same names. Its `docs/program-banners.md` says how they are drawn. The owner uploads `social-preview.png` by hand in the settings of the GitHub repository.
+The banners and `social-preview.png` are copied from `identity/programs/calculator/` of Impossible Brand at commit 56f92653eeea5dfea6bc304ca1e73db1418d3d8c, under the same names. Its `docs/program-banners.md` says how they are drawn. The owner uploads `social-preview.png` by hand in the settings of the GitHub repository.
 
 | Picture | SHA-256 |
 | --- | --- |
