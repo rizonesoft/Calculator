@@ -55,6 +55,35 @@ class Window(unittest.TestCase):
                     self.assertFalse(np.array_equal(frames[state][72:96], base[72:96]))
                 self.assertFalse(np.array_equal(frames['copied'], frames['copy-failed']))
 
+    def test_a_picture_of_another_scale(self):
+        """tools/program_pages.py of the SDK takes the pictures of the README this way, in a folder that is there."""
+        def take(folder, state, theme, scale):
+            native.launch([native.windows_path(CAPTURE), '--design-state', state, '--theme', theme, '--scale', scale,
+                           '--out', native.windows_path(folder)], True, 12)
+        with tempfile.TemporaryDirectory(prefix='scaled ', dir=native.capture_temp()) as temp:
+            seen = set()
+            for scale, theme, size in (('100', 'light', (320, 481)), ('150', 'dark', (480, 722)),
+                                       ('200', 'light', (640, 962)), ('200', 'dark', (640, 962))):
+                folder = Path(temp) / f'{scale}-{theme}'
+                folder.mkdir()
+                take(folder, 'standard', theme, scale)
+                picture = folder / f'standard-{theme}.png'
+                self.assertEqual(list(folder.iterdir()), [picture])
+                with Image.open(picture) as image:
+                    self.assertEqual(image.size, size)
+                seen.add(picture.read_bytes())
+                with self.assertRaises(ValueError):  # it never writes over a file
+                    take(folder, 'standard', theme, scale)
+            self.assertEqual(len(seen), 4)
+            invoke(Path(temp) / 'usual', 'standard', 'light')
+            self.assertIn((Path(temp) / 'usual' / 'standard-light.png').read_bytes(), seen)
+            empty = Path(temp) / 'empty'
+            empty.mkdir()
+            for scale in ('', '0', '99', '501', '0200', '200%', '2e2', '99999999999'):
+                with self.subTest(scale=scale), self.assertRaises(ValueError):
+                    take(empty, 'standard', 'light', scale)
+            self.assertFalse(list(empty.iterdir()))
+
     def test_backspace(self):
         ref = REFERENCE['standard']
         index = next(i for i, item in enumerate(ref['items']) if item['name'] == 'Backspace')

@@ -134,7 +134,18 @@ static im_host_result fixed_style(void *ctx, im_appearance *style) {
     return IM_HOST_OK;
 }
 
-static bool save(Calculator *a, im_canvas *canvas, const char *dir) {
+/* A picture of any size goes alone into a folder that is there: no layout but that of 100 percent is compared. */
+static bool save_picture(const char *dir, const char *name, const uint8_t *bytes, size_t length) {
+    im_text path = {0};
+    im_add(&path, dir);
+    im_add(&path, "/");
+    im_add(&path, name);
+    bool ok = !path.failed && im_write(path.data, bytes, length, false, "picture") == IM_OK;
+    im_text_free(&path);
+    return ok;
+}
+
+static bool save(Calculator *a, im_canvas *canvas, const char *dir, bool alone) {
     im_text png = {0}, data = {0};
     im_add(&png, state_name(a));
     im_add(&png, a->light ? "-light.png" : "-dark.png");
@@ -155,7 +166,7 @@ static bool save(Calculator *a, im_canvas *canvas, const char *dir) {
     if (!data.failed && !png.failed &&
         im_png_encode(&image, &options, &alloc, &bytes, &length) == IM_IMAGE_OK) {
         im_publish_entry pair[] = {{png.data, bytes, length}, {"layout.json", data.data, data.length}};
-        ok = im_publish_dir(dir, pair, 2) == IM_OK;
+        ok = alone ? save_picture(dir, png.data, bytes, length) : im_publish_dir(dir, pair, 2) == IM_OK;
     }
     if (bytes) alloc.free(alloc.ctx, bytes, length);
     im_text_free(&data);
@@ -182,9 +193,21 @@ static im_host_result capture_copy(void *ctx, const char *text, size_t n) {
     return n == 6 && im_equal(text, "1435.2") ? IM_HOST_OK : IM_HOST_FAILED;
 }
 
+/* 100 to 500, as Windows has them, or 0. */
+static int percent(const char *text) {
+    int value = 0;
+    if (*text == '0') return 0;
+    for (; *text >= '0' && *text <= '9' && value <= 500; text++) value = value * 10 + *text - '0';
+    return !*text && value >= 100 && value <= 500 ? value : 0;
+}
+
+/* --design-state <state> --theme light|dark [--scale <percent>] --out <folder> */
 static bool capture(int count, char **args) {
-    if (count != 7 || !im_equal(args[1], "--design-state") || !im_equal(args[3], "--theme") ||
-        !im_equal(args[5], "--out") || !*args[6] || im_is_link(args[6]))
+    bool alone = count == 9 && im_equal(args[5], "--scale");
+    int scale = alone ? percent(args[6]) : 100;
+    const char *out = count == 7 || alone ? args[count - 1] : "";
+    if (!*out || !scale || !im_equal(args[1], "--design-state") || !im_equal(args[3], "--theme") ||
+        !im_equal(args[count - 2], "--out") || im_is_link(out))
         return false;
     Page page = STANDARD_PAGE;
     bool inactive = im_equal(args[2], "inactive-window");
@@ -203,6 +226,7 @@ static bool capture(int count, char **args) {
     a.host.appearance = fixed_style;
     a.host.number_format = NULL; /* Keep SDK defaults even on a settings notification. */
     a.theme = light ? FORCE_LIGHT : FORCE_DARK;
+    a.dpi = (96 * scale + 50) / 100;
     w.active = !inactive;
     bool ok = false;
     if (calculator_switch(&w, page) && (page != STANDARD_PAGE || example(&w))) {
@@ -215,14 +239,14 @@ static bool capture(int count, char **args) {
         }
         im_canvas canvas = {.width = a.width,
                             .height = a.height,
-                            .scale = 1,
+                            .scale = (float)a.dpi / 96.0f,
                             .pixels = im_alloc((size_t)a.width * a.height * 4)};
         if (canvas.pixels) {
             w.paint(&w, &canvas);
 #ifdef CALCULATOR_FILE_FAULTS
             icon_failed = a.key_failed;
 #endif
-            ok = !a.failed && !a.key_failed && im_equal(state_name(&a), args[2]) && save(&a, &canvas, args[6]);
+            ok = !a.failed && !a.key_failed && im_equal(state_name(&a), args[2]) && save(&a, &canvas, out, alone);
             im_free(canvas.pixels);
         }
     }

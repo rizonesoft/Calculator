@@ -1,12 +1,20 @@
 # Speed and resources
 
-Calculator answers a hover in about 1 ms and a clicked digit in about 5 ms at 150 percent. The build of 2026-12-22 16:06 needed over 200 ms for each. `tests/limits.json` holds the limits and `tests/test_limits.py` measures the real program against them, so a slow or wasteful build fails.
+Calculator answers a hover in about 1 ms and a clicked digit in about 5 ms at 150 percent. The build of 2026-12-22 16:06 needed over 200 ms for each. `app.json` holds the limits, and `app_build.py` of the SDK measures the real program against them after the tests, so a slow or wasteful build stops there.
+
+## Measure it
+
+```
+python ../SDK/tools/program_limits.py build/windows/Calculator.exe
+```
+
+In WSL the command is `python3` and the folder `build/linux`. It prints each number with its limit. `docs/app-json.md` of the SDK says what each one is.
 
 ## Before and after
 
-Measured on 2026-12-23 in turn with the same probe: Windows 11, Intel Core i5-11600K, 144 DPI (150 percent), a Standard window on a private desktop, every processor of the computer in use. A time runs until Windows has let the program draw and the right pixels were read. Times are the middle of three rounds, each the median of 27 inputs or of five starts.
+Measured on 2026-12-23 in turn with the same probe, Calculator's own of that day (`tests/limits_probe.py` at b53d487): Windows 11, Intel Core i5-11600K, 144 DPI (150 percent), a Standard window on a private desktop, every processor of the computer in use. A time runs until Windows has let the program draw and the right pixels were read. Times are the middle of three rounds, each the median of 27 inputs or of five starts.
 
-| | Before | The SDK's cheaper corners alone | Now | Limit |
+| | Before | The SDK's cheaper corners alone | Now | Limit that day |
 | --- | --- | --- | --- | --- |
 | Calculator commit | a00befb | c89eec8 | b73f052 | |
 | SDK commit | 73a19242 | 5d562437 | 5d562437 | |
@@ -33,7 +41,7 @@ The kept background costs about 1 MB of memory. That is the price of the faster 
 - A start is shown by the program's own processor time when less than half of the processor is spare, as it was here.
 - A window that does not show or answer within 15 seconds counts as stopped. A busy computer has held two separate windows at the same moments, for up to 2.7 seconds and once for more than 5, while neither did any work. That is no speed of Calculator, and the times above come from the middle sample.
 - Larger text moves the keys and makes the window higher. The probe finds them there too, and a run at 200 percent text proves it.
-- The limit for memory is the highest of the first runs, 9,465,856, plus a tenth, the one for size is the program plus a tenth.
+- The shared limits measure memory after the first picture and count growth only when it goes on for 7,200 actions, so their numbers for memory are not those of the table.
 - On a private desktop Windows takes the hover away before it is drawn. The hover time is therefore the time of the drawing, and the look of a hover is proved in `tests/standard_tests.c`.
 - The page looks as it did. Next to c89eec8, 121 to 157 of its 153,920 pixels differ, all in and beside the column of operators, on the edges of its symbols, each by one step of 255, because the SDK now draws through a clip.
 

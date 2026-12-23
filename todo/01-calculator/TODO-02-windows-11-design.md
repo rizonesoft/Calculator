@@ -64,6 +64,7 @@ title: "TODO-02 -- Calculator on Windows 11"
 | 28 | §28 | The operator's look | §27 | [ ] |
 | 29 | §29 | Speed and resource limits | §10, §11 | [ ] |
 | 30 | §30 | Build and test on GitHub | §29 | [ ] |
+| 31 | §31 | The SDK's shared limits | §29 | [ ] |
 
 ## 1. Keypads of the approved design
 
@@ -952,7 +953,6 @@ What a person downloads, proved over time.
 - [ ] Drive the program with random input for 20 real minutes in `tools/soak.py`, apart from `prove.py`. Done when: memory, handles and frame time at the end are within 2 percent of those after five minutes, and a planted leak is found. Cheaper substitute: a minute.
 - [ ] Start it in under 300 ms and use under 40 MB, measured by `tools/measure.py`. Done when: both are in `docs/performance.md` with commit and machine. Cheaper substitute: a guess.
 - [ ] Take the title bar away before the window first shows, through a caption that the SDK sets when it opens a window; today `calculator_caption` in `src/window.c` does it inside the first picture. Done when: the first picture is the only one that a start draws, and in 1,000 starts under load no window shows its page a title bar's height (30) too low, as 3 of about 2,700 did on 2026-12-23. Cheaper substitute: a second picture after the first.
-- [ ] Move the limits of §29 from `tests/limits.json` to the SDK's shared check and `app.json` when the pinned SDK has it. Done when: the shared check fails on each planted fault of §29 and the own copy is gone, or the SDK commit without the check is named in the run file. Cheaper substitute: two checks.
 - [ ] Pack program, licence and the notices of Selenium UI and Impossible Symbols in `tools/package.py`. Done when: two runs give the same bytes, and leaving out a notice fails. Cheaper substitute: a link.
 - [ ] Install, run and remove it on a clean Windows. Done when: nothing is left but what the person made. Cheaper substitute: the developer's machine.
 - [ ] Tell what Calculator does in `README.md` with pictures made by the program. Done when: each picture equals its state and no feature is named that is not there. Cheaper substitute: pictures of the page.
@@ -1050,6 +1050,30 @@ The whole build and suite run on this computer only, where a proof waits up to t
 - [ ] Commit: `ci: build and test every push`
 
 **Test checkpoint:** `gh run list --workflow build.yml --branch main --limit 1` shows success for the commit of this section, and `python3 -m unittest tests.test_public` exits 0.
+
+## 31. The SDK's shared limits
+
+The SDK measures speed and resources of every program itself since 8a4589b7, on the real window after the tests, with the limits in `app.json`. Two probes for one thing would drift apart, so Calculator takes the shared one and its own of §29 goes. That commit also draws faster and has the redrawn symbols that Heliograph request 1797993871006967-a0a522 names. This is request 1798015428731101-ea4f84.
+
+**Phase:** 2
+**Needs:** display-session
+**Surface:** no
+**Threat model:** Windows 11 on x64 through the pinned SDK; other programs that keep the processor busy; a program that never ships and is built beside the one that does; the capture program writes only into the folder it is given, never over a file and never through a link.
+
+**Build order:**
+
+1. Pin the SDK and mark what never ships. Done when: the build passes with it.
+2. Hold the shared limits. Done when: a build over a limit stops.
+3. Take away the own probe. Done when: nothing names it.
+
+- [ ] Pin SDK 8a4589b7 or a newer commit with a green Build in `sdk.json`. Done when: every test passes with it and `python3 tools/check_native.py Standard inactive-window` finds no difference from the design. Cheaper substitute: the old commit.
+- [ ] Mark `Calculator-capture` and `standard-tests` as `NOT_SHIPPED` in `CMakeLists.txt`. Done when: `Calculator.exe` is the only window that `app.json` has to describe. Cheaper substitute: limits for the test programs.
+- [ ] Write all limits in `app.json`, none above what every program holds. Done when: `app_build.py` prints the measured numbers, and a program with a planted wait of 80 ms in `calculator_paint` stops it with the number and the limit. Cheaper substitute: numbers nobody measures.
+- [ ] Remove `tests/test_limits.py`, `tests/limits_probe.py`, `tests/limits.json` and `tests/limit_faults.c`. Done when: `docs/performance.md` names the shared limits and how to measure, keeps the numbers of §29 with their commits, and no file but the records names the old ones. Cheaper substitute: both probes.
+- [ ] Take a picture at any scale in `src/capture.c` with `--scale`, alone and into a folder that is there, as the SDK's `tools/program_pages.py` asks. Done when: `tests/test_window.py` finds 640 by 962 pixels at 200 percent, the same bytes as before at 100, and a file that is there, a scale below 100, above 500 or not a number is refused. Cheaper substitute: the design's pictures.
+- [ ] Commit: `calculator: the SDK's shared limits`
+
+**Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and prints every limit's number, and `python3 -m unittest tests.test_window` exits 0.
 
 ## Verification
 
