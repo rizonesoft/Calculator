@@ -265,7 +265,7 @@ im_caption_hit calculator_caption_hit(const im_window *window, int x, int y, uns
     if (x >= left && x < left + physical(r.right - r.left, dpi) &&
         y >= top && y < top + physical(r.bottom - r.top, dpi)) return IM_CAPTION_ICON;
     PadRect back;
-    if (a->page == SMALL_PAGE && calculator_bounds(a, PAGE_ACTION, &back) && x >= back.x && x < back.x + back.w &&
+    if (a->page == SMALL_PAGE && calculator_target(a, PAGE_ACTION, &back) && x >= back.x && x < back.x + back.w &&
         y >= back.y && y < back.y + back.h) return IM_CAPTION_CONTROL;
     im_title_part part = im_title_bar_hit(&a->caption, dx, dy, IM_DEVICE_MOUSE);
     if (part == IM_TITLE_NATIVE && dx < a->caption.options.left_inset) return IM_CAPTION_DRAG;

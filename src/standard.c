@@ -75,10 +75,20 @@ bool calculator_enabled(const Calculator *app, int control) {
     return key && key_enabled(app, (StdKey)key->action);
 }
 
+/* Where a control takes a press: its box, and in the title bar of the small window the whole 32 points of the bar. */
+bool calculator_target(const Calculator *app, int control, PadRect *r) {
+    if (!calculator_bounds(app, control, r)) return false;
+    if (app->page == SMALL_PAGE && control == PAGE_ACTION) {
+        r->y = 0;
+        r->h = scale(app, 32);
+    }
+    return true;
+}
+
 static int hit(Calculator *app, int x, int y) {
     for (int i = 0; i <= HISTORY; i++) {
         PadRect r;
-        if (calculator_bounds(app, i, &r) && x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) return i;
+        if (calculator_target(app, i, &r) && x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) return i;
     }
     return NO_CONTROL;
 }

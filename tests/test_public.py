@@ -216,7 +216,13 @@ class Public(unittest.TestCase):
         text, page = read('README.md'), json.loads(read('app.json'))['page']
         self.assertEqual(missing(text, page), [])
         self.assertEqual(missing(text.replace('| Scientific | 🚧 |', '| Scientific | ✅ |'), page), ['Scientific'])
-        self.assertEqual(missing(text, {'screenshots': []}), ['Standard'])
+        shots = page['screenshots']
+        self.assertEqual(missing(text, {'screenshots': []}), [name for name in ('Standard', 'Keep on top')
+                                                              if f'| {name} | ✅ |' in text])
+        works = text.replace('| Keep on top | 📋 |', '| Keep on top | ✅ |')
+        self.assertEqual(missing(works, page), [])
+        without = [shot for shot in shots if shot['name'] != 'keep-on-top']
+        self.assertEqual(missing(works, {'screenshots': without}), ['Keep on top'])
 
     def test_the_build_on_github_keeps_its_bounds(self):
         def loose(text):

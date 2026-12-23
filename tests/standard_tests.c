@@ -2635,7 +2635,11 @@ static void small_keys(void) {
         press_small(&w, PAGE_ACTION, device, true);
         TEST(a.page == SMALL_PAGE);
         press_small(&w, PAGE_ACTION, device, false);
-        TEST(a.page == STANDARD_PAGE && calculator_small(&w, true));
+        TEST(a.page == STANDARD_PAGE);
+        press_small(&w, PAGE_ACTION, device, true);
+        TEST(a.page == STANDARD_PAGE);
+        press_small(&w, PAGE_ACTION, device, false);
+        TEST(a.page == SMALL_PAGE);
     }
     /* A digit repeats only while it is held. */
     std_key(&a.calc, STD_KEY_C);
@@ -2654,8 +2658,77 @@ static void small_keys(void) {
         for (int k = 0; k <= pad_count(PAD_SMALL) + 1 && a.focus != PAGE_ACTION; k++) key(&w, 9, 0);
         TEST(a.focus == PAGE_ACTION);
         key(&w, i ? 32 : 13, 0);
-        TEST(a.page == STANDARD_PAGE && a.focus == PAGE_ACTION && calculator_small(&w, true));
+        TEST(a.page == STANDARD_PAGE && a.focus == PAGE_ACTION);
+        key(&w, i ? 32 : 13, 0);
+        TEST(a.page == SMALL_PAGE && a.focus == PAGE_ACTION);
     }
+    /* It takes a press on the whole height of the title bar, and none below or beside it. */
+    PadRect back;
+    TEST(calculator_bounds(&a, PAGE_ACTION, &back) && back.y == 2 && back.h == 28);
+    const struct { int x, y; bool goes; } presses[] = {
+        {back.x, 0, true}, {back.x + back.w - 1, 31, true}, {back.x, 32, false}, {back.x - 1, 10, false},
+        {back.x + back.w, 10, false}};
+    for (size_t i = 0; i < sizeof presses / sizeof *presses; i++) {
+        im_event e = {.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .x = presses[i].x,
+                      .y = presses[i].y};
+        TEST((calculator_caption_hit(&w, e.x, e.y, 96) == IM_CAPTION_CONTROL) == presses[i].goes);
+        w.event(&w, &e);
+        e.kind = IM_POINTER_UP;
+        w.event(&w, &e);
+        TEST((a.page == STANDARD_PAGE) == presses[i].goes && calculator_small(&w, true));
+    }
+    /* Tab goes the button, the result and the keys, and Shift+Tab the same way back. */
+    std_key(&a.calc, STD_KEY_C);
+    type(&w, "5");
+    a.focus = PAGE_ACTION;
+    for (int i = -1; i < pad_count(PAD_SMALL); i++) {
+        key(&w, 9, 0);
+        TEST(a.focus == (i < 0 ? RESULT : i));
+    }
+    for (int i = pad_count(PAD_SMALL) - 2; i >= -2; i--) {
+        key(&w, 9, IM_MOD_SHIFT);
+        TEST(a.focus == (i == -2 ? PAGE_ACTION : i == -1 ? RESULT : i));
+    }
+    /* The arrows go one key each way, and from an edge to the other end of the row or column, as in Standard. */
+    a.focus = 4;
+    const struct { int key, to; } arrows[] = {{39, 5}, {40, 9}, {37, 8}, {37, 11}, {38, 7}, {38, 3}, {38, 19}};
+    for (size_t i = 0; i < sizeof arrows / sizeof *arrows; i++) {
+        key(&w, arrows[i].key, 0);
+        TEST(a.focus == arrows[i].to);
+    }
+    /* A held Backspace repeats as a digit does. */
+    a.focus = NO_CONTROL;
+    std_key(&a.calc, STD_KEY_C);
+    type(&w, "98765");
+    point(&w, 2, IM_POINTER_DOWN);
+    TEST(requested > 400 && requested <= 450);
+    for (int i = 0; i < 3; i++) {
+        a.repeat_at = im_host_now_ms(&a.host);
+        calculator_tick(&w);
+        TEST(requested > 50 && requested <= 75);
+    }
+    point(&w, 2, IM_POINTER_UP);
+    TEST(txt_eq(a.shown, "98"));
+    /* What the small window leaves out acts from the keyboard. */
+    const struct { const char *typed; int key, mods; const char *shows; } keys[] = {
+        {"200+10%", 0, 0, "20"}, {"4r", 0, 0, "0.25"}, {"5q", 0, 0, "25"}, {"9@", 0, 0, "3"},
+        {"6", 'M', IM_MOD_CTRL, "6"}, {"1", 'P', IM_MOD_CTRL, "1"}, {"", 'R', IM_MOD_CTRL, "7"},
+        {"3", 'Q', IM_MOD_CTRL, "3"}, {"", 'R', IM_MOD_CTRL, "4"}, {"8", 'L', IM_MOD_CTRL, "8"},
+        {"7", 0x78, 0, "−7"}, {"7", 0x2e, 0, "0"}};
+    for (size_t i = 0; i < sizeof keys / sizeof *keys; i++) {
+        std_key(&a.calc, STD_KEY_C);
+        type(&w, keys[i].typed);
+        if (keys[i].key) key(&w, keys[i].key, keys[i].mods);
+        if (!txt_eq(a.shown, keys[i].shows)) {
+            im_print("small key ");
+            im_print(keys[i].typed);
+            im_print(" shows ");
+            im_print(a.shown);
+            im_print("\n");
+        }
+        TEST(txt_eq(a.shown, keys[i].shows));
+    }
+    TEST(!std_has_memory(&a.calc));
     /* An error stands there until the next digit, and a click on the result copies it. */
     std_key(&a.calc, STD_KEY_C);
     type(&w, "1/0=");
@@ -2737,6 +2810,13 @@ static void small_tests(void) {
     key(&w, 'R', IM_MOD_CTRL);
     TEST(txt_eq(a.shown, "307")); /* what = would have shown */
     key(&w, 'L', IM_MOD_CTRL);
+    const char *zeros[] = {"5+0", "5-5="}; /* a 0 is shown, but there is something to clear */
+    for (int i = 0; i < 2; i++) {
+        type(&w, zeros[i]);
+        TEST(txt_eq(a.shown, "0"));
+        key(&w, 27, 0);
+        TEST(a.page == SMALL_PAGE && !a.calc.expression[0] && !a.calc.pending);
+    }
     std_key(&a.calc, STD_KEY_C);
     type(&w, "1/0=");
     TEST(a.calc.error);
@@ -2799,6 +2879,14 @@ static void small_tests(void) {
     im_window_placement back;
     TEST(a.page == SMALL_PAGE && im_window_get_placement(&w, &back) && back.left < 20000 && back.top < 20000);
     TEST(back.width == small.width && back.height == small.height);
+    /* Minimized, maximized and restored it is still the small one, within its limits. */
+    const im_window_state_kind states[] = {IM_WINDOW_MINIMIZED, IM_WINDOW_NORMAL, IM_WINDOW_MAXIMIZED,
+                                           IM_WINDOW_NORMAL};
+    for (size_t i = 0; i < sizeof states / sizeof *states; i++) {
+        TEST(im_window_set_state(&w, states[i]) && a.page == SMALL_PAGE && txt_eq(a.shown, "91"));
+        if (states[i] != IM_WINDOW_MINIMIZED) TEST(w.width >= 248 && w.width <= 400 && w.height == 305);
+    }
+    TEST(same_place(&w, &back) && !im_window_set_client_size(&w, 401, 305));
     /* Another scale keeps both windows whole. */
     w.event(&w, &(im_event){.kind = IM_DPI_CHANGED, .dpi = 144});
     w.event(&w, &(im_event){.kind = IM_DPI_CHANGED, .dpi = (int)back.dpi});
@@ -2824,8 +2912,7 @@ static void small_tests(void) {
     refusals = 0;
     a.set_place = refuse_place;
     click(&w, PAGE_ACTION);
-    TEST(refusals == 2 && a.failed);
-    TEST(im_window_close(&w));
+    TEST(refusals == 2 && a.failed && !im_window_get_placement(&w, &back));
     calculator_free(&a);
     TEST(calc_live_bytes() == 0 && im_window_open_count() == 0);
 }

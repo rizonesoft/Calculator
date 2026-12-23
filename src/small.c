@@ -48,6 +48,9 @@ bool calculator_small(im_window *w, bool small) {
     /* Back to the window that was there. */
     if (small) hold(w, false);
     bool back = calculator_switch(w, from) && (small || hold(w, true)) && a->set_place(w, &here);
-    if (!back) a->failed = true;
+    if (!back) {
+        a->failed = true;
+        im_window_close(w);
+    }
     return false;
 }

@@ -92,6 +92,7 @@ bool calculator_event(im_window *window, const im_event *event);
 void calculator_tick(im_window *window);
 void calculator_paint(im_window *window, im_canvas *canvas);
 bool calculator_bounds(const Calculator *app, int control, PadRect *r);
+bool calculator_target(const Calculator *app, int control, PadRect *r);
 bool calculator_enabled(const Calculator *app, int control);
 bool calculator_switch(im_window *w, Page page);
 void small_row(FirstRow *row);

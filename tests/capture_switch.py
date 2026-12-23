@@ -86,8 +86,10 @@ def keep_on_top(user, window, dpi, placement, paint, hit):
     other = w.HWND(user.CreateWindowExW(0, 'Static', 'Opened later', 0x10cf0000, left, top, 300, 300,
                                         None, None, None, None))
     assert other.value and stays() and in_front(other), 'a window opened later is in front of the small window'
-    row = [hit(x, 16) for x in (24, 80, 98, 113, 128)]
-    assert row == [3, 2, 1, 1, 1], row  # The button keeps the points it shares with the native ones.
+    row = [hit(x, 16) for x in (24, 80, 98, 113, 128, 140, 180, 225)]
+    assert row == [3, 2, 1, 1, 1, 8, 9, 20], row  # The button keeps the points it shares with the native ones.
+    # The button takes the whole height of the title bar, and beside it is the strip to drag.
+    assert [hit(113, y) for y in (10, 31)] == [1, 1] and [hit(80, y) for y in (10, 31, 32)] == [2, 2, 1]
     assert user.SetWindowPos(window, None, left + 30, top + 40, 0, 0, 0x15)
     small = placement()
     send(window, 0x100, 27, 0)  # Escape
@@ -97,7 +99,7 @@ def keep_on_top(user, window, dpi, placement, paint, hit):
     assert not stays(), 'the full window still stays in front'
     press(151, 52)
     assert placement() == small and stays() and in_front(other), (small, placement())
-    press(113, 16)
+    press(113, 31)
     assert placement() == full and not stays(), (full, placement())
     user.DestroyWindow(other)
 
