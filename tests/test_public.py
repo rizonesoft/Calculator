@@ -136,7 +136,8 @@ class Public(unittest.TestCase):
             return re.findall(r'(?i)[a-z][a-z0-9+.-]*://|//[\w[]|\bwww\.|\bmailto:|<[a-z!/]|&#|\\', text)
         self.assertEqual([(page, found) for page in GUIDE if (found := leaves(read(page)))], [])
         for text in ('[x](https://example.org)', '<https://example.org>', '<a href=//example.org>',
-                     '[x](//example.org)', '[x]: HTTPS://example.org', 'See www.example.org', '<img src=x>', '[x](mailto:a@example.org)'):
+                     '[x](//example.org)', '[x]: HTTPS://example.org', 'See www.example.org', '<img src=x>',
+                     '[x](mailto:a@example.org)'):
             self.assertTrue(leaves(text), text)
 
     def test_the_build_badge_follows_a_workflow_on_main(self):
