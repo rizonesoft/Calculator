@@ -57,3 +57,32 @@ jobs:
         run: python SDK/tools/bootstrap.py
       - name: Build and test
         run: python SDK/tools/app_build.py Calculator
+
+  sanitizers:
+    name: engine with sanitizers
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: Calculator
+      - name: The pinned SDK commit
+        id: sdk
+        run: |
+          commit="$(python3 -c 'import json; print(json.load(open("Calculator/sdk.json", encoding="utf-8"))["commit"])')"
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || { echo "sdk.json: the commit is not a full hash" >&2; exit 1; }
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        with:
+          repository: rizonesoft/ImpossibleSDK
+          ref: ${{ steps.sdk.outputs.commit }}
+          path: SDK
+      - name: A C23 compiler
+        run: |
+          if ! echo 'int x;' | cc -std=gnu23 -x c -c -o /dev/null - 2>/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y gcc-14
+            echo CC=gcc-14 >> "$GITHUB_ENV"
+          fi
+      - name: Run the engine's tests with AddressSanitizer and UndefinedBehaviorSanitizer
+        run: Calculator/tools/sanitize.sh SDK

@@ -1045,7 +1045,7 @@ The whole build and suite run on this computer only, where a proof waits up to t
 2. Say what stays on this computer. Done when: `AGENTS.md` and `docs/building.md` name both.
 
 - [ ] Run `app_build.py` with every test for each push on `windows-latest` in `.github/workflows/build.yml`, with the SDK of `sdk.json`. Done when: the run of a branch is green, its log shows `tests/test_engine.py`, `tests/test_limits.py` and `tests/test_window.py` run and not skipped, and a push with a planted wrong sum in `engine/standard.c` is red. Cheaper substitute: a build without tests.
-- [ ] Run the engine's tests with AddressSanitizer and UndefinedBehaviorSanitizer on `ubuntu-latest` in the same file. Done when: a planted read past the end of a buffer fails the job. Cheaper substitute: the Windows run alone.
+- [ ] Run the engine's tests with AddressSanitizer and UndefinedBehaviorSanitizer through `tools/sanitize.sh` on `ubuntu-latest` in the same file. Done when: a planted read past the end of a buffer fails the job. Cheaper substitute: the Windows run alone.
 - [ ] Say in `AGENTS.md` and `docs/building.md` that a whole build is proved on a branch `waiting/<name>` and what stays here: `prove.py` before a stamp that asks for it, the comparison of WSL and Windows, frame times on a real screen and targeted tests. Done when: `tests/test_public.py` finds the workflow under the name that `docs/building.md` gives. Cheaper substitute: a chat message.
 - [ ] Commit: `ci: build and test every push`
 
