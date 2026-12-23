@@ -12,9 +12,12 @@ import zlib
 
 MOVE, DOWN, UP, CHAR, KEY = 0x200, 0x201, 0x202, 0x102, 0x100
 DIGITS = [(x, y) for y in (300, 345, 390) for x in (45, 120, 200)]
-READOUT, RESULT = (0, 72, 320, 82), (0, 96, 320, 58)
+COLUMNS, ROWS = (45, 122, 198, 275), (217, 264, 311, 358, 405, 452)
+READOUT, RESULT, PLUS = (0, 72, 320, 82), (0, 96, 320, 58), (236, 379, 80, 49)
 ROUND = 27
-ANSWER = 5  # seconds a window may take for one message or picture before it counts as stopped
+# Seconds that a window may take to show, or for one message or picture, before it counts as stopped. No speed limit:
+# a busy computer has held every window at once for more than 5, without any of them doing work.
+ANSWER = 15
 
 
 class Memory(ct.Structure):
@@ -56,11 +59,11 @@ class Probe:
         start = time.perf_counter()
         self.app = subprocess.Popen(command)
         self.handle = w.HANDLE(int(self.app._handle))
-        self.asked = self.stopped = None
+        self.asked = self.stopped = self.dpi = None
         threading.Thread(target=self.watch, daemon=True).start()
         try:
             while not self.shown():
-                if self.app.poll() is not None or time.perf_counter() - start > 10:
+                if self.app.poll() is not None or time.perf_counter() - start > ANSWER:
                     raise AssertionError('Calculator did not show its keys')
                 time.sleep(.002)
         except BaseException:
@@ -87,13 +90,28 @@ class Probe:
         assert self.user.SetKeyboardState(state), 'the keys could not be released'
 
     def shown(self):
-        """The first picture is there once a key can be told from the background beside it."""
+        """The first picture is there once a key in every row and column has ink. A gradient alone has none."""
         self.window, pid = w.HWND(self.user.FindWindowW(None, 'Calculator')), w.DWORD()
         self.user.GetWindowThreadProcessId(self.window, ct.byref(pid))
         if pid.value != self.app.pid or not self.user.IsWindowVisible(self.window):
             return False
+        if not self.dpi:  # Windows may open it partly below the screen, where nothing can be read.
+            self.user.SetWindowPos(self.window, None, 0, 0, 0, 0, 0x15)  # keep size, order and activation
         self.dpi = self.user.GetDpiForWindow(self.window)
-        return len(set(self.pixels(0, 300, 45, 1))) > 1
+        return self.inked()
+
+    def inked(self):
+        top, bottom = ROWS[0] - 20, ROWS[-1] + 20
+        shown = self.pixels(0, top, 320, bottom - top)
+        (left, start), (right, _) = self.place(0, top), self.place(320, top)
+        width, half = right - left, 8 * self.dpi // 96
+        for row, down in enumerate(ROWS):
+            x, y = self.place(COLUMNS[row % 4], down)
+            greens = [shown[(y - start + dy) * width + x - left + dx] >> 8 & 255
+                      for dy in range(-half, half, 2) for dx in range(-half, half)]
+            if max(greens) - min(greens) < 40:
+                return False
+        return True
 
     def place(self, x, y):
         """The pixel of a point of the usual page, in 96ths of an inch. Larger text makes the heading higher and the
@@ -170,17 +188,21 @@ class Probe:
         assert self.wait(self.user.UpdateWindow), 'the window could not be drawn'
         self.send(0)
 
-    def timed(self, name, message, key, position, area=None):
-        """The time until the picture that shows this input is finished. Its area has to look different then."""
+    def timed(self, name, message, key, position, area=None, right=None):
+        """The time until Windows has let the program draw the picture that shows this input. Its area looks different
+        then, and what has to look right does."""
         self.settle()
         before = area and self.look(area)
         start = time.perf_counter()
         self.send(message, key, position)
-        self.settle()
-        spent = (time.perf_counter() - start) * 1000
-        if area and self.look(area) == before:
-            raise AssertionError(f'the {name} did not show')
-        return spent
+        while True:
+            if not self.user.GetUpdateRect(self.window, None, False):
+                self.send(0)  # The program answers once it has drawn.
+                spent = (time.perf_counter() - start) * 1000
+                if (not area or self.look(area) != before) and (not right or self.look(right[0]) == right[1]):
+                    return spent
+            if time.perf_counter() - start > ANSWER:
+                raise AssertionError(f'the {name} did not show')
 
     def seconds(self):
         return sum(ticks(self.kernel.GetProcessTimes, self.handle)[2:]) / 1e7
@@ -195,13 +217,13 @@ class Probe:
         assert gdi and user, 'Windows did not count the drawing objects'
         return dict(private_bytes=memory.private, handles=handles.value, gdi=gdi, user=user)
 
-    def typed(self, text):
-        """The picture of a number that is typed and not worked out."""
+    def typed(self, text, area=RESULT):
+        """The picture of what is typed and not worked out."""
         self.clear()
         for character in text:
             self.send(CHAR, ord(character))
         self.settle()
-        return self.look(RESULT)
+        return self.look(area)
 
     def act(self, count):
         """A person's sums: each action is a click, or a typed character, with the pointer moving between."""
@@ -240,6 +262,8 @@ def picture(probe):
     samples = dict(hover=[], press=[], digit=[], operator=[])
     plus = probe.at(275, 390)
     numbers = [probe.typed(digit) for digit in '789456123']
+    ring = probe.typed('7+', PLUS)
+    assert ring != probe.typed('7', PLUS), 'the waiting operator has no ring'
     probe.clear()
     for i in range(ROUND):
         x, y = DIGITS[i % 9]
@@ -247,11 +271,10 @@ def picture(probe):
         # On a private desktop Windows takes the hover away before it is drawn, so its look is not read back.
         samples['hover'].append(probe.timed('hover', MOVE, 0, key))
         samples['press'].append(probe.timed('press', DOWN, 1, key, (x - 10, y - 10, 20, 20)))
-        samples['digit'].append(probe.timed('digit', UP, 0, key, READOUT))
-        assert probe.look(RESULT) == numbers[i % 9], 'the digit is wrong'
+        samples['digit'].append(probe.timed('digit', UP, 0, key, READOUT, (RESULT, numbers[i % 9])))
         probe.send(MOVE, 0, plus)
         probe.send(DOWN, 1, plus)
-        samples['operator'].append(probe.timed('operator', UP, 0, plus, READOUT))
+        samples['operator'].append(probe.timed('operator', UP, 0, plus, READOUT, (PLUS, ring)))
     assert all(len(times) == ROUND for times in samples.values())
     return {f'{name}_ms': round(statistics.median(times), 1) for name, times in samples.items()}
 
@@ -284,6 +307,12 @@ def measure(command, what):
     return found
 
 
+def publish(out, result):
+    """A file that cannot be written or closed ends the probe with an error, and then nobody reads its numbers."""
+    with open(out, 'x', encoding='utf-8') as stream:
+        json.dump(result, stream)
+
+
 if __name__ == '__main__':
     if os.environ.get('IMPOSSIBLE_PRIVATE_DESKTOP_ACTIVE') != '1':
         raise SystemExit('Run through test_limits.py on a private desktop')
@@ -293,6 +322,5 @@ if __name__ == '__main__':
         result = {**measure(command, what.split(',')), 'done': what}
     except AssertionError as fault:  # The program is ended by now.
         result = {'fault': str(fault), 'seconds': time.perf_counter() - began}
-    with open(out, 'x', encoding='utf-8') as stream:
-        json.dump(result, stream)
+    publish(out, result)
     sys.exit('fault' in result)

@@ -3,16 +3,18 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / 'tools'), str(ROOT / 'tests')]
 import check_native as native
-from limits_probe import start_time
+from limits_probe import publish, start_time
 
 BUILD = Path(os.environ['IMPOSSIBLE_BUILD'])
 LIMITS = json.loads((ROOT / 'tests/limits.json').read_text(encoding='utf-8'))
@@ -27,17 +29,33 @@ class Fault(Exception):
 
 def probe(what, *command):
     python = sys.executable if os.name == 'nt' else os.getenv('WINDOWS_PYTHON', 'python.exe')
-    with tempfile.TemporaryDirectory(prefix='limits ', dir=native.capture_temp()) as temp:
-        out = Path(temp) / 'found.json'
+    temp = Path(tempfile.mkdtemp(prefix='limits ', dir=native.capture_temp()))
+    try:
+        out = temp / 'found.json'
         try:
             native.launch([python, '-I', native.windows_path(ROOT / 'tests/limits_probe.py'), native.windows_path(out),
                            what, native.windows_path(command[0]), *command[1:]], True, 120)
         except ValueError:
             if out.is_file():
-                fault = json.loads(out.read_text(encoding='utf-8'))
-                raise Fault(fault['fault'], fault['seconds']) from None
+                found = json.loads(out.read_text(encoding='utf-8'))
+                if 'fault' in found:
+                    raise Fault(found['fault'], found['seconds']) from None
             raise
         return result(out.read_text(encoding='utf-8'), what)
+    finally:
+        remove(temp)
+
+
+def remove(folder, seconds=5):
+    """Something may still hold a file for a moment. A folder that stays is a fault."""
+    end = time.monotonic() + seconds
+    while True:
+        try:
+            return shutil.rmtree(folder)
+        except OSError:
+            if time.monotonic() > end:
+                raise
+            time.sleep(.05)
 
 
 def result(text, what):
@@ -87,6 +105,46 @@ class Limits(unittest.TestCase):
             with self.assertRaises(ValueError):
                 result(json.dumps(bad), 'start,idle')
 
+    def test_a_result_that_cannot_be_written_or_removed_is_refused(self):
+        folders, whole = [], {'dpi': 144, 'start_ms': 1, 'done': 'start'}
+
+        def launch(command, *_):
+            out = next(Path(folder) / 'found.json' for folder in folders)
+            out.write_text(json.dumps(whole), encoding='utf-8')
+            if failing:
+                raise ValueError('capture exited 1')
+
+        def folder(*args, make=tempfile.mkdtemp, **options):
+            folders.insert(0, make(*args, **options))
+            return folders[0]
+
+        def locked(path, remove=shutil.rmtree):
+            holds.append(path)
+            if len(holds) <= times:
+                raise PermissionError('in use')
+            remove(path)
+
+        with mock.patch.object(native, 'launch', launch), mock.patch.object(tempfile, 'mkdtemp', folder):
+            failing = True
+            with self.assertRaisesRegex(ValueError, 'capture exited 1'):
+                probe('start', BUILD / 'Calculator.exe')
+            self.assertFalse(Path(folders[0]).exists())
+            failing, holds, times = False, [], 3
+            with mock.patch.object(shutil, 'rmtree', locked):
+                self.assertEqual(probe('start', BUILD / 'Calculator.exe'), {'dpi': 144, 'start_ms': 1})
+                self.assertFalse(Path(folders[0]).exists())
+                times = 10 ** 9
+                with self.assertRaises(PermissionError):
+                    remove(Path(folder(prefix='limits ')), .2)
+            shutil.rmtree(folders[0])
+        for step in ('write', '__exit__'):
+            stream = mock.MagicMock()
+            stream.__enter__.return_value = stream
+            stream.__exit__.return_value = False
+            getattr(stream, step).side_effect = OSError('no space')
+            with mock.patch('builtins.open', return_value=stream), self.assertRaisesRegex(OSError, 'no space'):
+                publish('found.json', whole)
+
     def test_a_time_fails_only_in_three_rounds(self):
         fast = {'hover_ms': 1, 'press_ms': 1, 'digit_ms': 1}
         rounds = iter([{**fast, name: 51} for name in fast])
@@ -110,7 +168,8 @@ class Limits(unittest.TestCase):
 
     def test_planted_faults(self):
         faults = BUILD / 'limit-faults.exe'
-        cases = (('delay', 'start', {'start_ms'}), ('timer', 'idle', {'idle_cpu_ms'}),
+        cases = (('delay', 'start', {'start_ms'}), ('background', 'start', {'start_ms'}),
+                 ('readout', 'picture', {'digit_ms'}), ('timer', 'idle', {'idle_cpu_ms'}),
                  ('whole', 'picture', {'hover_ms', 'press_ms', 'digit_ms', 'operator_ms'}),
                  ('memory', 'resources', {'private_bytes_growth'}), ('handle', 'resources', {'handles_growth'}),
                  ('objects', 'resources', {'gdi_growth', 'user_growth'}))
@@ -123,7 +182,7 @@ class Limits(unittest.TestCase):
                     self.assertLessEqual(caught, found.keys(), found)
 
     def test_a_program_that_goes_wrong_is_named_and_ended(self):
-        cases = (('readout', 'picture', 'the digit did not show'),
+        cases = (('unringed', 'picture', 'the waiting operator has no ring'),
                  ('arithmetic', 'resources', 'the sum of action 8 is wrong'),
                  ('never', 'start', 'Calculator did not show its keys'),
                  ('x-stops', 'picture', 'Calculator stopped answering'),

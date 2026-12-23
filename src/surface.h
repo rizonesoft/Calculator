@@ -7,6 +7,7 @@ typedef struct {
     uint32_t *pixels;
     int width, height;
     im_gradient_stop stops[3];
+    int64_t drawn; /* pixels drawn so far, for the limits in the tests */
     bool through, mixed; /* the last part is translucent, and differs in that from the one before it */
 } Background;
 

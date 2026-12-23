@@ -7,6 +7,9 @@ static char fault;
 static im_window extra[64];
 static int actions, opened;
 
+/* On a busy computer a start counts by its own work, of which this holds a part. */
+enum { LATE_START = 2000 };
+
 static uint32_t now(im_window *w) { return im_host_now_ms(&((Calculator *)w->user)->host); }
 
 static void wait_ms(im_window *w, uint32_t ms) {
@@ -60,6 +63,11 @@ static void busy(im_window *w) {
 static char old[sizeof((Calculator *)0)->shown];
 static uint32_t late;
 
+static void remind(im_window *w) {
+    int32_t left = (int32_t)(late - now(w));
+    if (late && left > 0) im_window_request_frame(w, (uint32_t)left);
+}
+
 static bool numbered(im_window *w, const im_event *e) {
     Calculator *a = w->user;
     char before[sizeof old];
@@ -68,8 +76,8 @@ static bool numbered(im_window *w, const im_event *e) {
     if (e->kind == IM_POINTER_UP && !txt_eq(before, a->shown)) {
         memcpy(old, before, sizeof old);
         late = now(w) + 200;
-        im_window_request_frame(w, 200);
     }
+    remind(w); /* each event may have set the timer anew */
     return handled;
 }
 
@@ -90,6 +98,7 @@ static void stale(im_window *w, im_canvas *canvas) {
 static void catch_up(im_window *w) {
     calculator_tick(w);
     im_window_invalidate(w, 0, 0, w->last_width, w->last_height);
+    remind(w); /* the timer may be a little early */
 }
 
 static bool stopped(im_window *w, const im_event *e) {
@@ -100,6 +109,33 @@ static bool stopped(im_window *w, const im_event *e) {
 static void stopped_picture(im_window *w, im_canvas *canvas) {
     if (((Calculator *)w->user)->down != NO_CONTROL) wait_ms(w, 60000);
     calculator_paint(w, canvas);
+}
+
+/* The operator that waits for a number has no ring. */
+static void unringed(im_window *w, im_canvas *canvas) {
+    Calculator *a = w->user;
+    bool waits = a->calc.after_op;
+    a->calc.after_op = false;
+    calculator_paint(w, canvas);
+    a->calc.after_op = waits;
+}
+
+/* A first picture of the background alone, and the keys long after it. */
+static int pictures;
+static void background(im_window *w, im_canvas *canvas) {
+    if (pictures++) {
+        calculator_paint(w, canvas);
+        return;
+    }
+    for (int i = 0; i < canvas->width * canvas->height; i++)
+        canvas->pixels[i] = 0xff202020u + 0x010101u * (uint32_t)(i / canvas->width / 8 + i % canvas->width / 8);
+    im_window_request_frame(w, 1);
+}
+
+static void slow_keys(im_window *w) {
+    if (pictures == 1) wait_ms(w, LATE_START);
+    calculator_tick(w);
+    im_window_invalidate(w, 0, 0, w->last_width, w->last_height);
 }
 
 /* A plus that takes away. */
@@ -126,7 +162,7 @@ int im_main(void) {
     Calculator app;
     im_window window;
     if (!calculator_init(&app, &window)) return 1;
-    if (fault == 'd') wait_ms(&window, 600);
+    if (fault == 'd') wait_ms(&window, LATE_START);
     if (fault == 'n') wait_ms(&window, 60000);
     if (fault == 'e') {
         usual = app.host.appearance;
@@ -141,6 +177,11 @@ int im_main(void) {
     if (fault == 'r') {
         window.paint = stale;
         window.tick = catch_up;
+    }
+    if (fault == 'u') window.paint = unringed;
+    if (fault == 'b') {
+        window.paint = background;
+        window.tick = slow_keys;
     }
     if (fault == 't') window.tick = busy;
     if (!im_window_open(&window, false)) return 1;

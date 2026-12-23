@@ -34,6 +34,7 @@ static bool keep(Background *kept, const im_surface *s, im_allocator alloc, cons
                  bool through) {
     if (same(kept, s, stops)) return true;
     calculator_background_free(kept, alloc);
+    kept->drawn += (int64_t)s->width * s->height;
     size_t size = bytes(s->width, s->height);
     uint32_t *pixels = alloc.alloc(alloc.ctx, size);
     if (!pixels) return false;
@@ -73,6 +74,7 @@ bool calculator_surface(im_surface *s, im_layer_ctx *layer, im_allocator alloc, 
         im_layer_destroy(layer);
         return false;
     }
+    kept->drawn += (int64_t)(area.right - area.left) * (area.bottom - area.top);
     bool contrast = s->palette.theme == IM_CONTRAST;
     /* Direct SDK drawing is opaque. Only translucent frames need a premultiplied layer. */
     bool through = backdrop && transparency && active && !contrast;

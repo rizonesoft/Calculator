@@ -802,7 +802,9 @@ static int redraw(im_window *w, im_canvas *kept, im_canvas *fresh, bool handled)
         pixels += (int64_t)(parts[i].right - parts[i].left) * (parts[i].bottom - parts[i].top);
     if (kept->full_redraw) pixels = window;
     if (!pixels && !must_match) return 0;
+    a->background.drawn = 0;
     if (pixels) w->paint(w, kept);
+    pixels = a->background.drawn; /* what was drawn, whatever was asked for */
     int count = a->body_count;
     RowItem body[sizeof a->body / sizeof *a->body];
     memcpy(body, a->body, sizeof body);
@@ -911,9 +913,8 @@ static void pressed_by(im_window *w, im_canvas *kept, im_canvas *fresh, int inde
 }
 
 /* The SDK draws the whole window after a change of its size, scale, colours or activation, whatever parts still wait. */
-static void change(im_window *w, im_canvas *kept, im_canvas *fresh, im_event_kind kind) {
+static void compare_new(im_window *w, im_canvas *kept, im_canvas *fresh) {
     Calculator *a = w->user;
-    w->event(w, &(im_event){.kind = kind, .active = w->active});
     TEST(part_count > 0);
     im_dirty_rect waiting[IM_WINDOW_MAX_DIRTY_RECTS];
     memcpy(waiting, parts, sizeof waiting);
@@ -930,6 +931,11 @@ static void change(im_window *w, im_canvas *kept, im_canvas *fresh, im_event_kin
     memcpy(parts, waiting, sizeof waiting);
     part_count = count;
     redraw(w, kept, fresh, false);
+}
+
+static void change(im_window *w, im_canvas *kept, im_canvas *fresh, im_event_kind kind) {
+    w->event(w, &(im_event){.kind = kind, .active = w->active});
+    compare_new(w, kept, fresh);
 }
 
 /* Leave a part to be drawn. */
@@ -994,6 +1000,30 @@ static void kept_background(im_window *w, im_canvas *kept, im_canvas *fresh) {
 }
 
 static bool take_size(im_window *w, int width, int height) { return (void)w, (void)width, (void)height, true; }
+
+/* A larger and a smaller window at the same scale. Windows gives it new pixels and draws them all. */
+static void resized(im_window *w, const im_canvas *usual) {
+    const int sizes[][2] = {{100, 140}, {70, 0}, {0, 90}};
+    for (size_t i = 0; i < sizeof sizes / sizeof *sizes; i++) {
+        im_canvas kept = {.width = usual->width, .height = usual->height, .scale = usual->scale}, fresh;
+        kept.width += (int)((float)sizes[i][0] * usual->scale);
+        kept.height += (int)((float)sizes[i][1] * usual->scale);
+        size_t size = (size_t)kept.width * kept.height * sizeof(uint32_t);
+        fresh = kept;
+        kept.pixels = im_alloc(size);
+        fresh.pixels = im_alloc(size);
+        TEST(kept.pixels && fresh.pixels);
+        if (kept.pixels && fresh.pixels) {
+            leave_waiting(w);
+            compare_new(w, &kept, &fresh);
+            for (int key = 13; key <= 14; key++) aimed(w, &kept, &fresh, key, IM_POINTER_MOVE);
+            aimed(w, &kept, &fresh, 14, IM_POINTER_DOWN);
+            aimed(w, &kept, &fresh, 14, IM_POINTER_UP);
+        }
+        im_free(kept.pixels);
+        im_free(fresh.pixels);
+    }
+}
 
 /* Every input of a person. Each is compared with a whole redraw. */
 static void inputs(im_window *w, im_canvas *kept, im_canvas *fresh, bool plain) {
@@ -1154,6 +1184,9 @@ static void partial_redraw(int theme) {
             inputs(&w, &kept, &fresh, theme == 2);
             kept_background(&w, &kept, &fresh);
             changes(&w, &kept, &fresh, theme);
+            resized(&w, &kept);
+            leave_waiting(&w); /* and back to the usual size */
+            compare_new(&w, &kept, &fresh);
             leave_waiting(&w); /* for the next look */
         }
         im_free(kept.pixels);
