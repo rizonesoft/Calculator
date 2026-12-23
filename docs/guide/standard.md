@@ -42,13 +42,15 @@ Yes. Press `=` again, and it does the last step once more.
 
 ## How do I keep a number?
 
-`MS` keeps the number on the display and `MR` brings it back. `M+` adds to it, `M−` takes away from it, and `MC` empties the memory. `MC` and `MR` are pale while nothing is kept.
+`MS` keeps the number on the display and `MR` brings it back. `M+` adds to it, `M−` takes away from it, and `MC` empties the memory. `MC` and `MR` are pale while nothing is kept. In the middle of a sum the three of them take what `=` would show, and the sum goes on.
 
 | You press | It shows |
 | --- | --- |
 | `100` `MS` `200` `+` `300` `=` `MR` | 100 |
 | `100` `MS` `40` `M+` `MR` | 140 |
 | `100` `MS` `40` `M−` `MR` | 60 |
+| `7` `+` `3` `MS` `C` `MR` | 10 |
+| `7` `+` `3` `MS` `=` | 10 |
 
 What you keep is gone when you close Calculator.
 
