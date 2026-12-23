@@ -71,6 +71,12 @@ Click it, press Ctrl+C, or press the right mouse button on it and choose Copy. A
 
 Ctrl+V pastes a number as you write it in your region. A point is a decimal point too, unless your region groups digits with points: there `1.234` is one thousand two hundred and thirty-four.
 
+## How do I keep it in front of other windows?
+
+Press the button beside the word Standard. Calculator becomes a small window that stays in front of the others, and your sum goes on where it was. The button at the top of the small window, or Esc, brings the full window back to its old place and size. Each of the two remembers where you put it until you close Calculator.
+
+The small window has the keys of a plain sum. The others, such as percent and memory, still work from [the keyboard](keys.md).
+
 ## What if it does not copy or paste?
 
 - **Copied** stands above the result for a moment when it worked. **Copy failed. Try again.** means that Windows did not take it, often because another program was using the clipboard; the result is still there.

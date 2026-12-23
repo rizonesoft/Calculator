@@ -71,7 +71,8 @@ class Window(unittest.TestCase):
             self.assertLessEqual(max(abs(x), abs(y)), 1, (item['text'], other.size))
 
     def sharp(self, usual, large):
-        """Drawn at its scale: inside each digit it is not the usual picture made larger, in blocks or soft."""
+        """Drawn at its scale: inside each digit it is not the usual picture made larger, in blocks or soft, which
+        would be 0 here. The thin C differs by 4 to 6, where its edges happen to fall together."""
         two = np.array(large).astype(float)
         for way in (Image.NEAREST, Image.BILINEAR):
             enlarged = np.array(usual.resize(large.size, way)).astype(float)
@@ -79,7 +80,7 @@ class Window(unittest.TestCase):
                 left, top, width, height = item['box']
                 inside = (slice(int(2 * top + height / 2), int(2 * top + height * 1.5)),
                           slice(int(2 * left + width * .7), int(2 * left + width * 1.3)))
-                self.assertGreater(np.abs(two - enlarged)[inside].mean(), 5, item['text'])
+                self.assertGreater(np.abs(two - enlarged)[inside].mean(), 3, item['text'])
 
     def test_a_picture_of_another_scale(self):
         """tools/program_pages.py of the SDK takes the pictures of the README this way, in a folder that is there."""
