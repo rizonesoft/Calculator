@@ -54,9 +54,9 @@ WINDOW = {  # keys of docs/guide/keys.md, what they do, and the words of src/ th
 HEADS = {'docs/guide/standard.md': [('You press', 'It shows')],
          'docs/guide/keys.md': [('Keyboard', 'Button'), ('Keyboard', 'What it does')],
          'docs/guide/files.md': [], 'docs/guide/accessibility.md': []}
-READ = {'docs/guide/standard.md': 'cddc30bf636ccaa3', 'docs/guide/keys.md': 'a1dbf3c4257970a9',
+READ = {'docs/guide/standard.md': '1a4ac6ec2057113a', 'docs/guide/keys.md': 'e9f4033814a6c7bb',
         'docs/guide/files.md': '41b510a1596b80c3', 'docs/guide/accessibility.md': 'a56da86ac5427690'}
-TAKES = {'dispatch': '505e413002932b99', 'calculator_event': '0007453ea2edcf44',
+TAKES = {'dispatch': '96dc753e9c09c736', 'calculator_event': '0007453ea2edcf44',
          'page_input': 'e553bc3b281e361d', 'result_menu_input': 'ade976a727d8fad7'}
 # All that build.yml asks GitHub for.
 ASKED = {'${{ steps.sdk.outputs.commit }}', "${{ hashFiles('SDK/toolchain.json') }}",
