@@ -42,11 +42,21 @@ A calculator for Windows 11 and Impossible OS: exact sums, one small file, no wa
 
 <!-- page:screenshots -->
 
+<div align="center">
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/standard-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/standard-light.png">
-  <img alt="The Standard page of Calculator: the sum 1248 times 1.15 over its result 1,435.20, a row of memory keys, and the keypad with an orange equals key." src="docs/screenshots/standard-light.png" width="100%">
+  <img alt="The Standard page of Calculator: the sum 1248 times 1.15 over its result 1,435.20, a row of memory keys, and the keypad with an orange equals key." src="docs/screenshots/standard-light.png" width="320">
 </picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/keep-on-top-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/keep-on-top-light.png">
+  <img alt="The small window of Calculator that stays in front of other windows: the result 1,435.20 over the keys of a plain sum, and a button in the title bar that goes back." src="docs/screenshots/keep-on-top-light.png" width="248">
+</picture>
+
+</div>
 
 <!-- /page:screenshots -->
 

@@ -1208,6 +1208,17 @@ static void small_inputs(im_window *w, im_canvas *kept, im_canvas *fresh) {
         fed(w, kept, fresh, (im_event){.kind = IM_KEY_UP, .key = steps[i]});
         TEST(a->focus >= 0 && a->focus < count);
     }
+    /* A number that is too long gets smaller, and then it moves. */
+    a->focus = NO_CONTROL;
+    typed(w, kept, fresh, "1/3=");
+    TEST(a->overflow > 0 && !a->scroll);
+    const struct { int key; bool start, end; } moves[] = {{37, false, false}, {36, true, false}, {39, false, false},
+                                                          {35, false, true}};
+    for (size_t i = 0; i < sizeof moves / sizeof *moves; i++) {
+        fed(w, kept, fresh, (im_event){.kind = IM_KEY_DOWN, .key = moves[i].key});
+        fed(w, kept, fresh, (im_event){.kind = IM_KEY_UP, .key = moves[i].key});
+        TEST((a->scroll == a->overflow) == moves[i].start && (a->scroll == 0) == moves[i].end);
+    }
     TEST(!whole && a->page == SMALL_PAGE);
 }
 
@@ -2498,9 +2509,11 @@ static bool same_place(im_window *w, const im_window_placement *was) {
            now.width == was->width && now.height == was->height && now.state == was->state;
 }
 
-/* A sum goes on in the other window exactly as it would have without the change: one calculator changes before each key. */
+/* A sum goes on in the other window exactly as it would have without the change: one of two calculators changes its
+   window before each key. */
 static void small_goes_on(void) {
-    const char *sums[] = {"7+12.5=", "2*3===", "1/3=*3=", "1/0=5+1=", "200+10%=", "9@-4=", "12\b5+\b3=", "0.1+0.2==", "5-8=*"};
+    const char *sums[] = {"7+12.5=", "2*3===", "1/3=*3=", "1/0=5+1=", "200+10%=", "9@-4=", "12\b5+\b3=", "0.1+0.2==",
+                          "5-8=*"};
     Calculator one, two;
     im_window w, v;
     if (!calculator_init(&one, &w)) {
@@ -2562,6 +2575,106 @@ static void small_goes_on(void) {
     }
     calculator_free(&one);
     calculator_free(&two);
+    TEST(calc_live_bytes() == 0);
+}
+
+/* One press on the middle of a control: 0 with the mouse, 1 with a finger, 2 with a pen. Released outside it does
+   nothing. */
+static void press_small(im_window *w, int control, int device, bool outside) {
+    const im_pointer_kind kinds[] = {IM_POINTER_KIND_MOUSE, IM_POINTER_KIND_TOUCH, IM_POINTER_KIND_PEN};
+    PadRect r;
+    TEST(calculator_bounds(w->user, control, &r));
+    im_event e = {.kind = device ? IM_TOUCH_DOWN : IM_POINTER_DOWN, .pointer_kind = kinds[device],
+                  .pointer_id = device ? 7 : 0, .x = r.x + r.w / 2, .y = r.y + r.h / 2,
+                  .mouse_button = device ? IM_MOUSE_BUTTON_NONE : IM_MOUSE_BUTTON_PRIMARY};
+    w->event(w, &e);
+    if (outside) {
+        e.x = -20;
+        e.kind = device ? IM_TOUCH_MOVE : IM_POINTER_MOVE;
+        w->event(w, &e);
+    }
+    e.kind = device ? IM_TOUCH_UP : IM_POINTER_UP;
+    w->event(w, &e);
+}
+
+/* Every key of the small window does what its label says, once, and its button goes back. */
+static void small_keys(void) {
+    static const struct { const char *label, *shows; } does[] = {
+        {"CE", "0"}, {"C", "0"}, {"⌫", "2"}, {"÷", "24"}, {"7", "247"}, {"8", "248"}, {"9", "249"}, {"×", "24"},
+        {"4", "244"}, {"5", "245"}, {"6", "246"}, {"−", "24"}, {"1", "241"}, {"2", "242"}, {"3", "243"}, {"+", "24"},
+        {"±", "−24"}, {"0", "240"}, {".", "24."}, {"=", "60"}};
+    Calculator a;
+    im_window w;
+    if (!calculator_init(&a, &w)) {
+        TEST(false);
+        return;
+    }
+    a.schedule = schedule;
+    a.host.clipboard_set_utf8 = write_text;
+    TEST(calculator_small(&w, true) && pad_count(PAD_SMALL) == (int)(sizeof does / sizeof *does));
+    for (int device = 0; device < 3; device++) {
+        for (int i = 0; i < pad_count(PAD_SMALL); i++) {
+            const PadKey *k = pad_key(PAD_SMALL, i);
+            std_key(&a.calc, STD_KEY_C);
+            type(&w, "36+24");
+            press_small(&w, i, device, true);
+            TEST(txt_eq(a.shown, "24") && a.down == NO_CONTROL);
+            press_small(&w, i, device, false);
+            bool op = k->action >= STD_KEY_ADD && k->action <= STD_KEY_DIVIDE;
+            const char *shows = op ? "60" : does[i].shows; /* the next operator finishes 36 + 24 */
+            if (!txt_eq(k->label, does[i].label) || !txt_eq(a.shown, shows)) {
+                im_print("small key ");
+                im_print(k->label);
+                im_print(" shows ");
+                im_print(a.shown);
+                im_print("\n");
+            }
+            TEST(txt_eq(k->label, does[i].label) && txt_eq(a.shown, shows));
+            if (op) TEST((int)a.calc.pending == k->action - STD_KEY_ADD + STD_OP_ADD);
+        }
+        press_small(&w, PAGE_ACTION, device, true);
+        TEST(a.page == SMALL_PAGE);
+        press_small(&w, PAGE_ACTION, device, false);
+        TEST(a.page == STANDARD_PAGE && calculator_small(&w, true));
+    }
+    /* A digit repeats only while it is held. */
+    std_key(&a.calc, STD_KEY_C);
+    point(&w, 4, IM_POINTER_DOWN);
+    TEST(!a.repeated && requested > 400 && requested <= 450);
+    for (int i = 0; i < 3; i++) {
+        a.repeat_at = im_host_now_ms(&a.host);
+        calculator_tick(&w);
+        TEST(requested > 50 && requested <= 75);
+    }
+    point(&w, 4, IM_POINTER_UP);
+    TEST(txt_eq(a.shown, "777"));
+    /* Tab reaches the button, and Enter and Space press it. */
+    for (int i = 0; i < 2; i++) {
+        a.focus = NO_CONTROL;
+        for (int k = 0; k <= pad_count(PAD_SMALL) + 1 && a.focus != PAGE_ACTION; k++) key(&w, 9, 0);
+        TEST(a.focus == PAGE_ACTION);
+        key(&w, i ? 32 : 13, 0);
+        TEST(a.page == STANDARD_PAGE && a.focus == PAGE_ACTION && calculator_small(&w, true));
+    }
+    /* An error stands there until the next digit, and a click on the result copies it. */
+    std_key(&a.calc, STD_KEY_C);
+    type(&w, "1/0=");
+    TEST(a.calc.error && !calculator_enabled(&a, RESULT) && !calculator_enabled(&a, 3));
+    type(&w, "5");
+    TEST(!a.calc.error && txt_eq(a.shown, "5") && calculator_enabled(&a, 3));
+    for (int device = 0; device < 3; device++) {
+        txt_set(clipboard, sizeof clipboard, "none");
+        press_small(&w, RESULT, device, false);
+        TEST(txt_eq(clipboard, "5") && a.notice && txt_eq(a.notice, "Copied"));
+    }
+    /* The menu of the result copies, and the focus is back where it was. */
+    a.focus = RESULT;
+    txt_set(clipboard, sizeof clipboard, "none");
+    key(&w, 0x5d, 0);
+    TEST(menu_open(&a));
+    key(&w, 13, 0);
+    TEST(!menu_open(&a) && a.focus == RESULT && txt_eq(clipboard, "5"));
+    calculator_free(&a);
     TEST(calc_live_bytes() == 0);
 }
 
@@ -2959,6 +3072,7 @@ int im_main(void) {
     live_pages();
     if (live_only) return failures ? 1 : 0;
     live_erase();
+    small_keys();
     small_goes_on();
     small_tests();
     clipboard_tests();
