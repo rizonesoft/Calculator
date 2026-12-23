@@ -783,7 +783,7 @@ Each setting acts at once and is kept.
 
 ## 21. Keep on top
 
-A small Standard calculator that stays in front of other windows.
+A small Standard calculator that stays in front of other windows. The SDK has the window's side of it (`im_window_set_topmost`, `im_window_set_max_size`, placement).
 
 **Phase:** 2
 **Needs:** display-session
@@ -792,20 +792,25 @@ A small Standard calculator that stays in front of other windows.
 **Job:** have it at hand while working elsewhere.
 **Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
 **Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
-**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard; Windows refuses a size, a limit or the order of the windows halfway; the screen is smaller than the window or its scale changes while the small window is open.
 
 **Build order:**
 
 1. Write `src/small.c`. Done when: the state passes.
 2. Work in another window. Done when: it stays in front.
+3. Go back. Done when: both windows have their old places.
 
-- [ ] Change to the small window and stay in front in `src/small.c`. Done when: the state Keep on top passes and a window opened later is behind it; a call the SDK lacks goes there with `contribute.py`. Cheaper substitute: a small window.
-- [ ] Go back with its button and with Escape. Done when: size and place are those from before. Cheaper substitute: the first size.
-- [ ] Remember its own size and place. Done when: each of the two windows comes back where it was. Cheaper substitute: one place.
-- [ ] Keep the value through both changes. Done when: typing can go on in the middle of a number. Cheaper substitute: a new start.
+- [ ] Draw the small window in `src/small.c`, `src/paint.c` and `engine/layout.c`: 248 x 305, no first row, no memory and no row of percent, reciprocal, square and root, the button that goes back in the title bar. Done when: the state Keep on top equals its frames and layout in both themes in `tests/test_window.py`, and the state Standard still equals its own. Cheaper substitute: Standard with parts hidden.
+- [ ] Change to it with the button beside the page's name and stay in front, in `src/small.c`. Done when: `tests/capture_switch.py` finds the real window above one that is opened later and brought to the top, and no longer once it is the full window again; its width goes from 248 to 400 and its height stays 305. Cheaper substitute: a small window that others cover.
+- [ ] Go back with its button and with Escape in `src/standard.c`. Done when: size and place are those from before, a maximized window is maximized again, Escape while a button is held only lets go of it, and a page opened with Alt and a digit has a window of its own size that is not in front. Cheaper substitute: the first size.
+- [ ] Remember the size and place of each of the two until the program closes (the next start is §22's). Done when: `small_tests` in `tests/standard_tests.c` moves and sizes both and finds each where it was. Cheaper substitute: one place.
+- [ ] Keep the sum through both changes. Done when: 7 + 12. goes on as 12.5 in the small window, the waiting operator is still there in the full one, copy and paste work in both, and the keys that the small one leaves out act from the keyboard. Cheaper substitute: a new start.
+- [ ] Refuse half a change in `src/small.c`. Done when: with a size, a limit or the order of the windows refused by Windows, in both directions, the window that was there stays with its size, place and sum, says "Keep on top failed" or "Full view failed", and the next try works. Cheaper substitute: ending the program.
+- [ ] Draw only what changed in the small window too. Done when: `small_inputs` in `tests/standard_tests.c` presses every key by mouse, touch and pen, moves with Tab and the arrow keys and types at 100, 125, 150, 200 and 300 percent, each picture equals a whole one, and a hover or press stays under 8 percent, or 21 where it enters or leaves the result, which is 16 percent of this window. Cheaper substitute: the whole small window each time.
+- [ ] Say it in `docs/guide/standard.md`, `docs/guide/keys.md` and the table of `README.md`. Done when: `tests/test_public.py` passes with the page's row at works, and Escape's two meanings in the two windows are both there. Cheaper substitute: the README alone.
 - [ ] Commit: `calculator: keep on top`
 
-**Test checkpoint:** `python3 tools/check_native.py "Keep on top"` exits 0 on frames and layouts of the built program in both themes, and fails when one element is moved by a pixel.
+**Test checkpoint:** `python3 tools/check_native.py "Keep on top" Standard` exits 0 on frames and layouts of the built program in both themes and fails when one element is moved by a pixel, `python3 -m unittest tests.test_engine tests.test_window` exits 0, and `python3 ../SDK/tools/prove.py .` exits 0 after the commit.
 
 ## 22. What waits for the next start
 
