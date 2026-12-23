@@ -50,6 +50,10 @@ typedef struct {
     bool (*invalidate)(im_window *, int, int, int, int);
     bool (*set_minimum)(im_window *, int, int);
     bool (*set_client)(im_window *, int, int);
+    bool (*set_maximum)(im_window *, int, int);
+    bool (*set_topmost)(im_window *, bool);
+    im_window_placement place[2]; /* of the full window and the small one */
+    bool placed[2];
     int category, command;
     bool blocked[256];
     History history;
@@ -70,6 +74,13 @@ typedef struct {
     char shown[22 * (NUM_TEXT_MAX + STD_ENTRY_DIGITS + 1)], expression[22 * (HISTORY_EXPR_MAX + 2)];
 } Calculator;
 
+/* Two pages show the Standard calculation, each with its own keypad. */
+static inline bool standard_page(const Calculator *a) { return a->page == STANDARD_PAGE || a->page == SMALL_PAGE; }
+static inline PadMode standard_pad(const Calculator *a) { return a->page == SMALL_PAGE ? PAD_SMALL : PAD_STD; }
+/* Where the line of the expression begins. */
+static inline int standard_top(const Calculator *a) { return a->page == SMALL_PAGE ? 32 : 72 + a->row.extra; }
+static inline bool grid_key(const Calculator *a, int control) { return a->page == SMALL_PAGE || control >= 5; }
+
 im_text_style calculator_style(const Calculator *a, int weight, bool readout);
 void calculator_system_numbers(Calculator *app);
 void calculator_number_fonts(Calculator *app);
@@ -82,6 +93,8 @@ void calculator_paint(im_window *window, im_canvas *canvas);
 bool calculator_bounds(const Calculator *app, int control, PadRect *r);
 bool calculator_enabled(const Calculator *app, int control);
 bool calculator_switch(im_window *w, Page page);
+void small_row(FirstRow *row);
+bool calculator_small(im_window *w, bool small);
 bool calculator_row(Calculator *app, Page page, int width, uint32_t scale, FirstRow *row);
 void calculator_cancel(Calculator *app);
 void calculator_present_value(Calculator *app);

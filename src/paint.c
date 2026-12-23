@@ -39,7 +39,7 @@ static void label(Paint *p, PadRect box, const char *text, int weight, int size,
         style.features = &tabular;
         style.feature_count = 1;
     }
-    bool error = p->app->page == STANDARD_PAGE && (p->app->calc.error || p->app->unfinished);
+    bool error = standard_page(p->app) && (p->app->calc.error || p->app->unfinished);
     if (fit && !error) style.letter_spacing = -p->surface.scale;
     size_t bytes = txt_len(text);
     int minimum = fit ? 15 : size;
@@ -80,7 +80,7 @@ static void label(Paint *p, PadRect box, const char *text, int weight, int size,
     }
     int spare = space * IM_ONE - layout.width;
     int x = left + (end ? spare : role == HEADING ? 0 : spare / 2);
-    if (end && p->app->page == STANDARD_PAGE) {
+    if (end && standard_page(p->app)) {
         Calculator *a = p->app;
         im_fixed extent = spare < 0 ? -spare : 0;
         if (fit) {
@@ -107,7 +107,7 @@ static void label(Paint *p, PadRect box, const char *text, int weight, int size,
     }
     /* CSS includes the final tracking interval in a right-aligned line. */
     if (fit && spare >= 0) x -= style.letter_spacing;
-    if (end && p->app->page == STANDARD_PAGE) {
+    if (end && standard_page(p->app)) {
         RowItem *item = &p->app->body[p->app->body_count++];
         *item = (RowItem){.name = text, .text = text, .control = fit ? RESULT : NO_CONTROL,
                           .x = (box.x - inset) * IM_ONE, .y = box.y * IM_ONE, .width = box.w * IM_ONE,
@@ -120,14 +120,18 @@ static void label(Paint *p, PadRect box, const char *text, int weight, int size,
         int baseline = layout.lines[0].baseline;
         int ascent = (baseline + IM_ONE / 2) / IM_ONE;
         int descent = (layout.height - baseline + IM_ONE / 2) / IM_ONE;
-        int centre = box.h + ascent - descent;
+        int line = box.y + (box.h + ascent - descent) / 2;
         if (role == KEY_LABEL) {
-            /* Grid aligns the line at the centre of the fractional track. */
+            /* Grid aligns the line at the centre of the fractional track. A half pixel goes down. The page gives
+               digits and equals the height of their font, and the other keys a line of 20 with the odd pixel above. */
             const RowItem *key = &p->app->body[p->app->body_count - 1];
+            int tall = weight == 400 ? px(p, 20) : ascent + descent;
+            int above = tall - ascent - descent;
+            above = (above - (above < 0 && above % 2)) / 2;
             x = key->x + (key->width - layout.width) / 2;
-            centre++;
+            line = (key->y + (key->height - tall * IM_ONE) / 2 + (above + ascent) * IM_ONE + IM_ONE / 2) / IM_ONE;
         }
-        y = (box.y + centre / 2) * IM_ONE - baseline;
+        y = line * IM_ONE - baseline;
     }
     if (end && text == p->app->notice && p->app->notice_kind != INFO) {
         int side = px(p, 16);
@@ -187,14 +191,15 @@ static RowItem *key_item(Paint *p, int index, const PadKey *k, int size, int wei
     Calculator *a = p->app;
     PadBox b;
     int extra = px(p, a->row.extra);
-    if (!pad_box(PAD_STD, index, a->width, a->height - extra, p->dpi, &b)) return NULL;
+    int height = a->page == SMALL_PAGE ? px(p, pages[SMALL_PAGE].height) : a->height - extra;
+    if (!pad_box(standard_pad(a), index, a->width, height, p->dpi, &b)) return NULL;
     const char *text = k->action == STD_KEY_POINT ? a->format.decimal_sep :
                        k->action <= STD_KEY_9 ? a->format.digits[k->action] : k->label;
     const char *name = k->action == STD_KEY_C ? "Clear" : k->action == STD_KEY_NEGATE ? "Change sign"
                        : k->action == STD_KEY_BACKSPACE ? "Backspace" : text;
     RowItem *key = &a->body[a->body_count++];
     *key = (RowItem){.name = name, .text = k->action == STD_KEY_BACKSPACE ? NULL : text,
-                     .control = index, .radius = index < 5 ? 4 : 6, .size = size, .weight = weight,
+                     .control = index, .radius = grid_key(a, index) ? 6 : 4, .size = size, .weight = weight,
                      .x = pad_coord(b.x), .y = pad_coord(b.y) + extra * IM_ONE,
                      .width = pad_coord(b.w), .height = pad_coord(b.h), .ink = color};
     return key;
@@ -225,8 +230,9 @@ static void control(Paint *p, int i) {
     bool pressed = enabled && i == a->down;
     bool contrast = p->surface.palette.theme == IM_CONTRAST;
     Colors c = p->colors;
-    const PadKey *k = pad_key(PAD_STD, i);
-    bool shrink = pressed && k && i >= 5 && !contrast;
+    const PadKey *k = pad_key(standard_pad(a), i);
+    bool grid = k && grid_key(a, i);
+    bool shrink = pressed && grid && !contrast;
     bool equals = enabled && k && k->action == STD_KEY_EQUALS;
     bool number = k && k->action <= STD_KEY_NEGATE;
     bool op = k && k->action >= STD_KEY_ADD && k->action <= STD_KEY_DIVIDE;
@@ -234,14 +240,14 @@ static void control(Paint *p, int i) {
     im_rect rect = bounds(r);
     bool drawn = asked(p, calculator_extent(a, i));
     RowItem *item = NULL;
-    int size = i < 5 ? 12 : number ? 21 : equals ? 25 : op ? 23 : 16;
+    int size = !grid ? 12 : number ? 21 : equals ? 25 : op ? 23 : 16;
     if (k) {
         bool selected = contrast ? enabled && (a->hover == i || pressed) : equals;
         uint32_t color = !enabled          ? c.disabled
                          : selected        ? c.action_text
                          : op && !contrast ? c.accent
                                            : c.button_text;
-        item = key_item(p, i, k, size, number || equals || i < 5 ? 600 : 400, color);
+        item = key_item(p, i, k, size, number || equals || !grid ? 600 : 400, color);
         if (!item) {
             a->failed = true;
             return;
@@ -249,7 +255,7 @@ static void control(Paint *p, int i) {
         if (equals) {
             item->fill = c.action[0].argb;
             item->gradient_end = c.action[1].argb;
-        } else if (i >= 5)
+        } else if (grid)
             item->fill = fill;
         /* The keys are described whole, also where only a part is drawn. */
         if (!drawn) {
@@ -264,14 +270,14 @@ static void control(Paint *p, int i) {
                                           rect.top + (rect.bottom - rect.top) / 2);
         p->surface.transform = &transform;
     }
-    im_radii radius = corners(px(p, k && i >= 5 ? 6 : 4));
+    im_radii radius = corners(px(p, grid ? 6 : 4));
     if (contrast && i != RESULT) {
         im_draw_button(&p->surface, rect, IM_BUTTON,
                        !enabled        ? IM_DISABLED
                        : pressed       ? IM_PRESSED
                        : a->hover == i ? IM_HOVER
                                        : IM_REST);
-    } else if (k && i >= 5) {
+    } else if (grid) {
         PadRect shadow = r;
         shadow.y += px(p, 1);
         im_stroke_edges_argb(&p->surface, bounds(shadow), radius, 0, 0, 0, IM_ONE, c.shadow);
@@ -289,14 +295,14 @@ static void control(Paint *p, int i) {
     }
     if (op && a->calc.after_op && (int)a->calc.pending == k->action - STD_KEY_ADD + STD_OP_ADD)
         im_stroke_argb(&p->surface, rect, radius, p->surface.scale * 3 / 2, c.accent);
-    if (!contrast && enabled && a->hover == i && (!k || i < 5))
+    if (!contrast && enabled && a->hover == i && !grid)
         im_fill_argb(&p->surface, rect, radius,
                      im_brush_over(&p->surface.palette, IM_BRUSH_SubtleFillColorSecondary, 0, 0, IM_ONE));
     if (i == RESULT) {
         uint32_t ink = !enabled && !contrast
                            ? im_brush_over(&p->surface.palette, IM_BRUSH_SystemFillColorCritical, 0, 0, IM_ONE)
                            : c.ink;
-        label(p, r, a->shown, 600, enabled ? 43 : 26, ink, READOUT, true);
+        label(p, r, a->shown, 600, !enabled ? 26 : a->page == SMALL_PAGE ? 32 : 43, ink, READOUT, true);
     } else if (k) {
         if (k->action == STD_KEY_BACKSPACE)
             backspace(p, item, true);
@@ -308,7 +314,7 @@ static void control(Paint *p, int i) {
         p->surface.transform = NULL;
     }
     if (i == a->focus && !(a->result_menu && a->result_menu->menu.depth)) {
-        if (i == RESULT || (k && i >= 5)) {
+        if (i == RESULT || grid) {
             im_fixed offset = px(p, 3) * IM_ONE;
             rect = (im_rect){rect.left - offset, rect.top - offset, rect.right + offset, rect.bottom + offset};
             radius = corners(px(p, i == RESULT ? 7 : 9));
@@ -339,16 +345,18 @@ static void part(im_window *window, Paint *p, const im_appearance *appearance, A
         } else a->caption_retry = false;
     }
     first_row(p);
-    if (a->page == STANDARD_PAGE) {
+    if (standard_page(a)) {
+        PadRect result;
+        if (!calculator_bounds(a, RESULT, &result)) return;
         bool readouts = asked(p, calculator_extent(a, RESULT));
         a->body_count = readouts ? 0 : a->readouts;
         if (readouts) {
             a->expression_overflow = 0;
-            int top = px(p, 72 + a->row.extra);
+            int top = px(p, standard_top(a));
             uint32_t message = c->dim;
             if (a->notice && a->notice_kind == COPY_FAILED)
                 message = im_brush_over(&p->surface.palette, IM_BRUSH_SystemFillColorCritical, 0, 0, IM_ONE);
-            label(p, (PadRect){px(p, 9), top, a->width - 2 * px(p, 9), px(p, 96 + a->row.extra) - top},
+            label(p, (PadRect){px(p, 9), top, a->width - 2 * px(p, 9), result.y - top},
                   a->notice ? a->notice : a->expression, 400, 15, message, READOUT, false);
             control(p, RESULT);
             a->readouts = a->body_count;

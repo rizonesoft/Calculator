@@ -61,7 +61,7 @@ static void layout(im_text *out, const Calculator *a) {
                      .ink = im_brush_over(&o->palette, o->inactive ? IM_BRUSH_TitleBarDeactivatedForegroundBrush
                                                                  : IM_BRUSH_TitleBarForegroundBrush, 0, 0, IM_ONE)};
     if (o->inactive) win.fill = im_brush_over(&o->palette, IM_BRUSH_SolidBackgroundFillColorBase, 0, 0, IM_ONE);
-    int count = a->row.count + (a->page == STANDARD_PAGE ? a->body_count : 0);
+    int count = a->row.count + (standard_page(a) ? a->body_count : 0);
     int start = o->title ? -2 : -1;
     for (int i = start; i < count; i++) {
         const RowItem *item = i == start ? &win : i < 0 ? &title :
@@ -242,7 +242,7 @@ static bool capture(int count, char **args) {
     a.height = (a.height * a.dpi + 48) / 96;
     w.active = !inactive;
     bool ok = false;
-    if (calculator_switch(&w, page) && (page != STANDARD_PAGE || example(&w))) {
+    if (calculator_switch(&w, page) && (!standard_page(&a) || example(&w))) {
         if (menu) {
             a.focus = RESULT;
             w.event(&w, &(im_event){.kind=IM_KEY_DOWN, .key=0x5d});

@@ -1,0 +1,53 @@
+#include "standard.h"
+
+enum { LARGEST_WIDTH = 400 };
+
+/* The small window is Standard at another size, in front of other windows. Each of the two keeps its own place. */
+
+/* Width of its button: the caption's parts share what a narrow window lacks, as they do in the design. */
+void small_row(FirstRow *row) {
+    enum { ICON = 48, DRAG = 48, BUTTON = 40, NATIVE = 138 };
+    int spare = row->width - ICON - DRAG - BUTTON - NATIVE;
+    im_fixed x = (ICON + DRAG + (spare > 0 ? spare : 0)) * IM_ONE;
+    im_fixed width = BUTTON * IM_ONE;
+    if (spare < 0) width += (im_fixed)((int64_t)spare * BUTTON * IM_ONE / (BUTTON + NATIVE));
+    row->items[row->count++] = (RowItem){.name = "Back to full view", .x = x, .y = 2 * IM_ONE, .width = width,
+                                         .height = 28 * IM_ONE, .control = PAGE_ACTION, .radius = 4};
+    row->items[row->count++] = (RowItem){.name = "symbol", .x = x + (width - 16 * IM_ONE) / 2, .y = 8 * IM_ONE,
+                                         .width = 16 * IM_ONE, .height = 16 * IM_ONE, .control = NO_CONTROL,
+                                         .icon = IM_ICON_BACK_TO_WINDOW};
+}
+
+/* Only a normal window takes a new size. The place it had comes back with its state. */
+static bool leave_place(im_window *w, im_window_placement *place) {
+    if (!im_window_get_placement(w, place)) return false;
+    return im_window_get_state(w) == IM_WINDOW_NORMAL || im_window_set_state(w, IM_WINDOW_NORMAL);
+}
+
+static bool hold(im_window *w, bool small) {
+    Calculator *a = w->user;
+    return a->set_maximum(w, small ? LARGEST_WIDTH : 0, small ? pages[SMALL_PAGE].height : 0) &&
+           a->set_topmost(w, small);
+}
+
+bool calculator_small(im_window *w, bool small) {
+    Calculator *a = w->user;
+    Page from = a->page, to = small ? SMALL_PAGE : STANDARD_PAGE;
+    if (from == to) return true;
+    if (!w->state) return calculator_switch(w, to);
+    im_window_placement here;
+    if (!leave_place(w, &here)) return false;
+    /* A limit is lifted before the window grows and set after it has shrunk. */
+    bool ok = (small || hold(w, false)) && calculator_switch(w, to) && (!small || hold(w, true));
+    if (ok && a->placed[small]) ok = im_window_set_placement(w, &a->place[small]);
+    if (ok) {
+        a->place[!small] = here;
+        a->placed[!small] = true;
+        return true;
+    }
+    /* Back to the window that was there. */
+    if (small) hold(w, false);
+    bool back = calculator_switch(w, from) && (small || hold(w, true)) && im_window_set_placement(w, &here);
+    if (!back) a->failed = true;
+    return false;
+}

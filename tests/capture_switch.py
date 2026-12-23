@@ -48,6 +48,59 @@ def send(window, message, key, detail):
     return ct.windll.user32.SendMessageW(window, *harmless(message, key), detail)
 
 
+def keep_on_top(user, window, dpi, placement, paint, hit):
+    """The small window stays in front of a window opened later, and both windows come back where they were."""
+    user.CreateWindowExW.restype = user.GetWindow.restype = w.HWND
+    user.CreateWindowExW.argtypes = [w.DWORD, w.LPCWSTR, w.LPCWSTR, w.DWORD, ct.c_int, ct.c_int, ct.c_int, ct.c_int,
+                                     w.HWND, w.HMENU, w.HINSTANCE, w.LPVOID]
+
+    def press(x, y):
+        point = (y * dpi + 48) // 96 << 16 | (x * dpi + 48) // 96
+        send(window, 0x201, 1, point)
+        send(window, 0x202, 0, point)
+        paint()
+
+    def client():
+        rect = w.RECT()
+        assert user.GetClientRect(window, ct.byref(rect))
+        return rect.right, rect.bottom
+
+    def in_front(other):
+        """Whether Calculator is above the other window after that one was brought to the top."""
+        assert user.SetWindowPos(other, None, 0, 0, 0, 0, 0x13)  # HWND_TOP, keep size, place and focus.
+        above = other
+        while above := user.GetWindow(above if isinstance(above, w.HWND) else w.HWND(above), 3):  # GW_HWNDPREV
+            if above == window.value:
+                return True
+        return False
+
+    def stays():
+        return bool(user.GetWindowLongW(window, -20) & 8)  # GWL_EXSTYLE, WS_EX_TOPMOST
+
+    full = placement()
+    assert not stays()
+    press(151, 52)
+    size = tuple((v * dpi + 48) // 96 for v in (248, 305))
+    assert client() == size, client()
+    left, top, right, bottom = placement()
+    other = w.HWND(user.CreateWindowExW(0, 'Static', 'Opened later', 0x10cf0000, left, top, 300, 300, None, None, None, None))
+    assert other.value and stays() and in_front(other), 'a window opened later is in front of the small window'
+    row = [hit(x, 16) for x in (24, 80, 98, 113, 128)]
+    assert row == [3, 2, 1, 1, 1], row  # The button keeps the points it shares with the native ones.
+    assert user.SetWindowPos(window, None, left + 30, top + 40, 0, 0, 0x15)
+    small = placement()
+    send(window, 0x100, 27, 0)  # Escape
+    send(window, 0x101, 27, 0)
+    paint()
+    assert placement() == full, (full, placement())
+    assert not stays(), 'the full window still stays in front'
+    press(151, 52)
+    assert placement() == small and stays() and in_front(other), (small, placement())
+    press(113, 16)
+    assert placement() == full and not stays(), (full, placement())
+    user.DestroyWindow(other)
+
+
 def check(program, mode):
     user = ct.windll.user32
     user.FindWindowW.restype = w.HWND
@@ -158,6 +211,11 @@ def check(program, mode):
                         for x, y, inside in points:
                             assert lights(x, y, probe) == inside, (dpi, x, y, inside)
                 send(window, 0x112, 0xf060, 0)  # SC_CLOSE
+                assert app.wait() == 0
+                return
+            if mode == '--small':
+                keep_on_top(user, window, dpi, placement, paint, hit)
+                user.SendMessageW(window, 0x112, 0xf060, 0)  # SC_CLOSE
                 assert app.wait() == 0
                 return
             rect = w.RECT()

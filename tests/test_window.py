@@ -231,7 +231,7 @@ class Window(unittest.TestCase):
     def test_native_window_walk(self):
         # Each walk also maximises, minimises and restores, and the window must return to its exact rectangle.
         python = sys.executable if os.name == 'nt' else os.getenv('WINDOWS_PYTHON', 'python.exe')
-        for mode in ('--minimum', '--resized'):
+        for mode in ('--minimum', '--resized', '--small'):
             with self.subTest(mode=mode):
                 native.launch([python, '-I',
                                native.windows_path(Path(__file__).resolve().with_name('capture_switch.py')),

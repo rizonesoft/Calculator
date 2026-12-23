@@ -20,7 +20,13 @@ bool calculator_bounds(const Calculator *app, int control, PadRect *r) {
         }
         return false;
     }
-    if (app->page != STANDARD_PAGE) return false;
+    if (!standard_page(app)) return false;
+    if (app->page == SMALL_PAGE) {
+        if (control != RESULT)
+            return pad_rect(PAD_SMALL, control, width, scale(app, pages[SMALL_PAGE].height), app->dpi, r);
+        *r = (PadRect){x, scale(app, 56), width - 2 * x, scale(app, 100) - scale(app, 56)};
+        return true;
+    }
     switch (control) {
     case RESULT:
         *r = (PadRect){x, extra + scale(app, 96), width - 2 * x, scale(app, 154) - scale(app, 96)};
@@ -43,25 +49,30 @@ static Area ringed(const Calculator *a, int control) {
 /* All that a control can draw. */
 Area calculator_extent(const Calculator *a, int control) {
     if (control == RESULT) {
+        PadRect r;
+        if (!calculator_bounds(a, RESULT, &r)) return (Area){0};
         /* The expression above scrolls with the result. Tall scripts pass their line, so leave room. */
         int spare = scale(a, 8);
-        return (Area){0, scale(a, 72 + a->row.extra) - spare, a->width, scale(a, 154 + a->row.extra) + spare};
+        return (Area){0, scale(a, standard_top(a)) - spare, a->width, r.y + r.h + spare};
     }
     return ringed(a, control);
+}
+
+static bool key_enabled(const Calculator *app, StdKey key) {
+    if (key == STD_KEY_MC) return std_has_memory(&app->calc);
+    if (key == STD_KEY_MR) return !app->calc.error && std_has_memory(&app->calc);
+    return !app->calc.error || key <= STD_KEY_POINT || key == STD_KEY_BACKSPACE || key == STD_KEY_CE ||
+           key == STD_KEY_C;
 }
 
 bool calculator_enabled(const Calculator *app, int control) {
     PadRect box;
     if (control >= MODE) return calculator_bounds(app, control, &box);
-    if (app->page != STANDARD_PAGE) return false;
+    if (!standard_page(app)) return false;
     if (control == RESULT) return !app->calc.error && !app->unfinished;
 
-    const PadKey *key = pad_key(PAD_STD, control);
-    if (!key) return false;
-    if (key->action == STD_KEY_MC) return std_has_memory(&app->calc);
-    if (key->action == STD_KEY_MR) return !app->calc.error && std_has_memory(&app->calc);
-    return !app->calc.error || key->action <= STD_KEY_POINT || key->action == STD_KEY_BACKSPACE ||
-           key->action == STD_KEY_CE || key->action == STD_KEY_C;
+    const PadKey *key = pad_key(standard_pad(app), control);
+    return key && key_enabled(app, (StdKey)key->action);
 }
 
 static int hit(Calculator *app, int x, int y) {
@@ -173,6 +184,8 @@ void calculator_message(im_window *window, NoticeKind kind, const char *text) {
     app->notice_until = im_host_now_ms(&app->host) + delay;
 }
 
+static void press(im_window *window, StdKey key);
+
 static void activate(im_window *window, int control) {
     Calculator *app = window->user;
     if (!calculator_enabled(app, control)) return;
@@ -186,10 +199,13 @@ static void activate(im_window *window, int control) {
                 return;
             }
             app->row = row;
+        } else if (control == PAGE_ACTION && standard_page(app)) {
+            bool focused = app->focus == PAGE_ACTION;
+            if (!calculator_small(window, app->page == STANDARD_PAGE))
+                calculator_notify(window, app->page == STANDARD_PAGE ? "Keep on top failed" : "Full view failed");
+            if (focused) app->focus = PAGE_ACTION;
         } else if (app->page == STANDARD_PAGE) {
-            calculator_notify(window, control == MODE      ? "Navigation unavailable"
-                           : control == HISTORY ? "History unavailable"
-                                                : "Keep on top unavailable");
+            calculator_notify(window, control == MODE ? "Navigation unavailable" : "History unavailable");
         }
         app->command = control;
         return;
@@ -198,7 +214,11 @@ static void activate(im_window *window, int control) {
         calculator_clipboard(window, false);
         return;
     }
-    StdKey key = (StdKey)pad_key(PAD_STD, control)->action;
+    press(window, (StdKey)pad_key(standard_pad(app), control)->action);
+}
+
+static void press(im_window *window, StdKey key) {
+    Calculator *app = window->user;
     Standard *s = &app->calc;
     int places = app->places;
     if (key == STD_KEY_EQUALS && s->entering && s->pending == STD_OP_MULTIPLY) {
@@ -243,9 +263,10 @@ void calculator_cancel(Calculator *a) {
 }
 
 static bool move_key(Calculator *a, int arrow) {
-    int first = a->focus < 5 ? 0 : 5;
-    int columns = first ? 4 : 5;
-    int rows = first ? 6 : 1;
+    bool small = a->page == SMALL_PAGE;
+    int first = small || a->focus < 5 ? 0 : 5;
+    int columns = small || first ? 4 : 5;
+    int rows = small ? 5 : first ? 6 : 1;
     int row = (a->focus - first) / columns, col = (a->focus - first) % columns;
     int dx = (arrow == 39) - (arrow == 37), dy = (arrow == 40) - (arrow == 38);
     for (int i = 0; i < (dx ? columns : rows); ++i) {
@@ -288,8 +309,8 @@ static bool request_repeat(im_window *w, uint32_t delay) {
     return !w->state || im_window_request_frame(w, delay);
 }
 
-static bool repeats(int control) {
-    const PadKey *k = pad_key(PAD_STD, control);
+static bool repeats(const Calculator *a, int control) {
+    const PadKey *k = pad_key(standard_pad(a), control);
     return k && (k->action <= STD_KEY_9 || k->action == STD_KEY_BACKSPACE);
 }
 
@@ -298,14 +319,14 @@ static void schedule_next(im_window *w) {
     Calculator *a = w->user;
     uint32_t now = im_host_now_ms(&a->host), delay_ms;
     bool menu = a->result_menu && im_gesture_next_deadline_ms(&a->result_menu->context.gestures, now, &delay_ms);
-    if (!menu && !a->notice && !repeats(a->down)) {
+    if (!menu && !a->notice && !repeats(a, a->down)) {
         if (w->state && w->frame_timer_active) im_window_cancel_frame(w);
         return;
     }
     int32_t wait = a->notice ? (int32_t)(a->notice_until - now) : INT32_MAX;
     if (menu && (int32_t)delay_ms < wait) wait = (int32_t)delay_ms;
     int32_t hold = (int32_t)(a->repeat_at - now);
-    if (repeats(a->down) && hold < wait) wait = hold;
+    if (repeats(a, a->down) && hold < wait) wait = hold;
     uint32_t delay = wait > 0 ? (uint32_t)wait : 1;
     if (!a->schedule(w, delay) && !a->schedule(w, delay)) {
         cancel(a);
@@ -314,7 +335,7 @@ static void schedule_next(im_window *w) {
 }
 
 static void stop_repeat(Calculator *a) {
-    if (repeats(a->down)) cancel(a);
+    if (repeats(a, a->down)) cancel(a);
     if (a->held[8]) a->blocked[8] = true;
 }
 
@@ -335,7 +356,7 @@ static Look look(const Calculator *a) {
                  .kind = a->notice_kind, .leading = a->show_leading,
                  .menu = a->result_menu && a->result_menu->menu.depth};
     for (int i = 0; i <= HISTORY; i++) {
-        const PadKey *k = pad_key(PAD_STD, i);
+        const PadKey *k = pad_key(standard_pad(a), i);
         bool chosen = k && a->calc.after_op && (int)a->calc.pending == k->action - STD_KEY_ADD + STD_OP_ADD;
         seen.control[i] = (uint8_t)(calculator_enabled(a, i) | (a->hover == i) << 1 | (a->down == i) << 2 |
                                     (a->focus == i) << 3 | chosen << 4);
@@ -352,7 +373,7 @@ static Change ask(im_window *w, const Look *old) {
     bool readout = now.revision != old->revision || now.scroll != old->scroll || now.notice != old->notice ||
                    now.kind != old->kind || now.leading != old->leading;
     if (now.page != old->page || now.angle != old->angle || now.menu || old->menu ||
-        (readout && a->page != STANDARD_PAGE))
+        (readout && !standard_page(a)))
         return ALL;
     Change change = SAME;
     for (int i = 0; i <= HISTORY; i++) {
@@ -377,7 +398,7 @@ void calculator_tick(im_window *window) {
         cancel(app);
         changed = true;
     }
-    if (repeats(app->down) && (int32_t)(now - app->repeat_at) >= 0) {
+    if (repeats(app, app->down) && (int32_t)(now - app->repeat_at) >= 0) {
         changed = true;
         activate(window, app->down);
         app->repeated = true;
@@ -416,7 +437,7 @@ static bool dispatch(im_window *window, const im_event *e) {
         if (!calculator_enabled(a, target)) return true;
         a->down = target;
         a->pointer = e->pointer_id;
-        if (repeats(target)) a->repeat_at = im_host_now_ms(&a->host) + 450;
+        if (repeats(a, target)) a->repeat_at = im_host_now_ms(&a->host) + 450;
         return true;
     case IM_TOUCH_MOVE:
     case IM_POINTER_MOVE:
@@ -476,7 +497,10 @@ static bool dispatch(im_window *window, const im_event *e) {
         a->held[e->key] = true;
         if (a->skip_text) return false;
         if (e->mods == IM_MOD_ALT) {
-            if (e->key >= '1' && e->key <= '4') return calculator_switch(window, (Page)(e->key - '1'));
+            if (e->key >= '1' && e->key <= '4') {
+                if (a->page == SMALL_PAGE && !calculator_small(window, false)) return true;
+                return calculator_switch(window, (Page)(e->key - '1'));
+            }
             if (e->key != 'H' || !calculator_enabled(a, HISTORY)) return false;
             activate(window, HISTORY);
             return true;
@@ -485,8 +509,12 @@ static bool dispatch(im_window *window, const im_event *e) {
             calculator_clipboard(window, e->key == 'V');
             return true;
         }
+        if (e->key == 27 && !e->mods && a->page == SMALL_PAGE) {
+            activate(window, PAGE_ACTION);
+            return true;
+        }
         if (e->key == 9 && !(e->mods & ~IM_MOD_SHIFT)) return traverse(a, e->mods != 0, false);
-        if (a->page == STANDARD_PAGE && !e->mods && a->overflow &&
+        if (standard_page(a) && !e->mods && a->overflow &&
             (a->focus == NO_CONTROL || a->focus == RESULT) && (e->key == 37 || e->key == 39)) {
             int step = scale(a, 32) * IM_ONE;
             if (e->key == 37)
@@ -505,7 +533,7 @@ static bool dispatch(im_window *window, const im_event *e) {
             a->skip_text = true;
             return true;
         }
-        if (a->page == STANDARD_PAGE && !e->mods && (e->key == 36 || e->key == 35)) {
+        if (standard_page(a) && !e->mods && (e->key == 36 || e->key == 35)) {
             a->scroll = e->key == 36 ? a->overflow : 0;
             return true;
         }
@@ -526,13 +554,15 @@ static bool dispatch(im_window *window, const im_event *e) {
     default:
         return false;
     }
-    if (a->page != STANDARD_PAGE) return page_input(a, e);
+    if (!standard_page(a)) return page_input(a, e);
     bool text = e->kind == IM_TEXT_INPUT;
     uint32_t code = text ? number_input(&a->format, e->codepoint) : (uint32_t)e->key;
     int control = pad_input(PAD_STD, text, code, e->mods);
     if (control < 0) return false;
     a->focus = NO_CONTROL;
-    activate(window, control);
+    /* The small keypad leaves keys out. They stay on the keyboard. */
+    StdKey key = (StdKey)pad_key(PAD_STD, control)->action;
+    if (key_enabled(a, key)) press(window, key);
     return true;
 }
 
@@ -540,19 +570,20 @@ bool calculator_event(im_window *window, const im_event *e) {
     Calculator *a = window->user;
     bool pressing = a->down != NO_CONTROL;
     Look old = look(a);
-    bool holding = repeats(a->down);
+    bool holding = repeats(a, a->down);
     const char *notice = a->notice;
     uint32_t deadline = a->notice_until;
     bool handled = result_menu_input(window, e, hit(a, e->x, e->y) == RESULT) || dispatch(window, e);
     bool contact = e->kind == IM_TOUCH_DOWN || e->kind == IM_TOUCH_UP || e->kind == IM_TOUCH_CANCEL;
-    if ((contact && a->result_menu) || holding != repeats(a->down) || notice != a->notice || deadline != a->notice_until)
+    if ((contact && a->result_menu) || holding != repeats(a, a->down) || notice != a->notice ||
+        deadline != a->notice_until)
         schedule_next(window);
     /* A cancelled press needs the SDK's repaint even for a modifier with no action. */
     handled = handled || (pressing && a->down == NO_CONTROL && e->kind != IM_THEME_CHANGED);
     bool key = e->kind == IM_KEY_DOWN || e->kind == IM_TEXT_INPUT;
     bool input = contact || e->kind == IM_POINTER_MOVE || e->kind == IM_POINTER_LEAVE ||
                  e->kind == IM_POINTER_CANCEL || e->kind == IM_POINTER_DOWN || e->kind == IM_POINTER_UP ||
-                 e->kind == IM_TOUCH_MOVE || (key && a->page == STANDARD_PAGE);
+                 e->kind == IM_TOUCH_MOVE || (key && standard_page(a));
     /* The SDK draws the whole window after a handled input that asked for nothing, so one that leaves the picture as it
        is counts as unhandled. With Alt, Windows would then act on the key itself. */
     if (handled && input && ask(window, &old) == SAME && !(key && (e->mods & IM_MOD_ALT))) return false;
@@ -582,6 +613,8 @@ bool calculator_init(Calculator *a, im_window *window) {
     a->set_caption = im_window_set_caption;
     a->set_minimum = im_window_set_min_size;
     a->set_client = im_window_set_client_size;
+    a->set_maximum = im_window_set_max_size;
+    a->set_topmost = im_window_set_topmost;
     a->schedule = request_repeat;
     a->invalidate = im_window_invalidate;
     a->clipboard_error = im_clipboard_last_error;
