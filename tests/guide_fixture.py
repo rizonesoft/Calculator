@@ -10,9 +10,9 @@ import sys
 SHIFT, CTRL = 1, 2  # PAD_SHIFT_MOD and PAD_CTRL_MOD of engine/layout.h
 KEYS = {'Enter': 13, 'Backspace': 8, 'Delete': 46, 'Esc': 27, 'F9': 120}  # the codes of Windows
 
-# Words about an answer of a table, and about test_grouping of the engine's tests.
-NUMBERS = ('The third one is 20 and not 14, because `×` first finishes the sum before it. The last one is 1 again,',
-           'there `1.234` is one thousand two hundred and thirty-four.')
+SPECIAL = {**KEYS, 'Tab': 9, 'Space': 32, 'End': 35, 'Home': 36, 'Left': 37, 'Up': 38, 'Right': 39, 'Down': 40,
+           'Menu key': 93, 'F10': 121}
+MODIFIERS = {'Shift': 'IM_MOD_SHIFT', 'Ctrl': 'IM_MOD_CTRL', 'Alt': 'IM_MOD_ALT'}
 
 
 def tables(text):
@@ -33,12 +33,9 @@ def tables(text):
 
 
 def examples(text):
-    """The labels of the keys and what the display shows. A sum that no test would press is refused."""
-    found, rest = tables(text)
-    for words in NUMBERS:
-        rest = rest.replace(words, '', 1)
-    if loose := re.search(r'.*(\d|[²³½¼¾]|`[^`]+`[^\S\n]*`).*', rest):
-        raise ValueError(f'a number or keys outside the tables: {loose[0]}')
+    """The labels of the keys and what the display shows. A row that no test would press is refused, and the words
+    outside the tables are held by READ of tests/test_public.py."""
+    found = tables(text)[0]
     rows = found.pop(('You press', 'It shows'), [])
     bad = [' | '.join(row) for row in rows
            if len(row) != 2 or not row[1] or not re.fullmatch(r'`[^`]+`( `[^`]+`)*', row[0])]
@@ -76,6 +73,18 @@ def bindings(text):
     return found
 
 
+def window_keys(text):
+    """Every input that docs/guide/keys.md names for the window, as (code, names of the modifiers)."""
+    found = []
+    for keys, _ in tables(text)[0][('Keyboard', 'What it does')]:
+        for one in keys.replace('Arrow keys', 'Left, Up, Right, Down').split(', '):
+            *held, key = one.split('+')
+            if not (key in SPECIAL or re.fullmatch('[A-Z0-9]', key)) or not MODIFIERS.keys() >= {*held}:
+                raise ValueError(f'no such key: {one}')
+            found.append((SPECIAL.get(key) or ord(key), ' | '.join(MODIFIERS[name] for name in held) or '0'))
+    return found
+
+
 def text_of(folder, name):
     path = Path(folder) / name
     try:
@@ -90,8 +99,9 @@ def main(folder, out):
                for keys, shown in examples(text_of(folder, 'standard.md'))]
     keys = [f"{{{str(typed).lower()}, {code}, {mods}, {quoted(label)}}}"
             for typed, code, mods, label in bindings(text_of(folder, 'keys.md'))]
+    window = [f'{{{code}, {mods}}}' for code, mods in window_keys(text_of(folder, 'keys.md'))]
     lines = [f"#define {name} \\\n    " + ', \\\n    '.join(rows) + '\n'
-             for name, rows in (('GUIDE_EXAMPLES', pressed), ('GUIDE_KEYS', keys))]
+             for name, rows in (('GUIDE_EXAMPLES', pressed), ('GUIDE_KEYS', keys), ('GUIDE_WINDOW', window))]
     Path(out).write_text('\n'.join(lines), encoding='utf-8')
 
 

@@ -44,6 +44,20 @@ WINDOW = {  # keys of docs/guide/keys.md, what they do, and the words of src/ th
                             'im_menu_context_key(&input);\n    if (key && a->focus != RESULT) return false'),
     'Alt+H': ('Will open the history, which is still being built',
               "if (e->key != 'H' || !calculator_enabled(a, HISTORY)) return false")}
+HEADS = {'docs/guide/standard.md': [('You press', 'It shows')],
+         'docs/guide/keys.md': [('Keyboard', 'Button'), ('Keyboard', 'What it does')],
+         'docs/guide/files.md': [], 'docs/guide/accessibility.md': []}
+READ = {'docs/guide/standard.md': '28ce9e48c0e1b0b8', 'docs/guide/keys.md': '22548ee8cd6591f7',
+        'docs/guide/files.md': 'b68412670fcbb2f4', 'docs/guide/accessibility.md': '136a9b49da2b8f0e'}
+LIST = """
+## How do I use it?
+
+- [Standard](docs/guide/standard.md): sums, percent, repeating, memory and copying.
+- [Keys](docs/guide/keys.md): every key of the keyboard that does something.
+- [Accessibility](docs/guide/accessibility.md): keyboard, contrast, large text, and what is missing.
+- [Files and settings](docs/guide/files.md): what Calculator writes, and how to remove it.
+
+"""  # of README.md
 SECTIONS = {'Standard': 11, 'History': 15, 'Scientific': 16, 'Programmer': 17, 'Converter': 18, 'Date calculation': 19,
             'Settings': 20, 'Keep on top': 21}  # of the plan that builds the pages
 
@@ -130,15 +144,21 @@ class Public(unittest.TestCase):
     def test_the_website_has_its_address(self):
         self.assertEqual(json.loads(read('app.json'))['page']['address'], 'https://calculator.impossibleos.co/')
 
-    def test_the_guide_stays_inside_the_project(self):
-        def leaves(text):
-            """No address and no HTML at all, so no form of either has to be known."""
-            return re.findall(r'(?i)[a-z][a-z0-9+.-]*://|//[\w[]|\bwww\.|\bmailto:|<[a-z!/]|&#|\\', text)
-        self.assertEqual([(page, found) for page in GUIDE if (found := leaves(read(page)))], [])
-        for text in ('[x](https://example.org)', '<https://example.org>', '<a href=//example.org>',
-                     '[x](//example.org)', '[x]: HTTPS://example.org', 'See www.example.org', '<img src=x>',
-                     '[x](mailto:a@example.org)'):
-            self.assertTrue(leaves(text), text)
+    def test_the_words_of_the_guide_were_read(self):
+        """No program can tell whether a sentence holds a sum or a link out of the project. So a person reads every
+        change of the words outside the tables, and writes down the sum of what was read. The tables are pressed key by key."""
+        def sums(change=lambda text: text):
+            found = {page: FIXTURE.tables(change(read(page))) for page in GUIDE}
+            self.assertEqual({page: [*tables] for page, (tables, _) in found.items()}, HEADS)
+            return {page: hashlib.sha256(words.encode()).hexdigest()[:16] for page, (_, words) in found.items()}
+        self.assertEqual(sums(), READ, 'Read the changed page: no sum outside a table, no link out of the project. '
+                                       'Then its new sum goes into READ.')
+        for words in ('2 * 3 = 7.', '⅓ + ⅓ = ⅓.', 'One plus two equals four.', 'See www.example.org',
+                      '[out]:\n  ../../../outside.md\n\n[out]', '<a href=//example.org>x</a>'):
+            with self.subTest(words):
+                self.assertFalse(sums(lambda text: f'{text}\n{words}\n').items() & READ.items())
+        with self.assertRaises(AssertionError):
+            sums(lambda text: f'{text}\n| 2 * 3 | 7 |\n')
 
     def test_the_build_badge_follows_a_workflow_on_main(self):
         name = re.search(r'actions/workflows/([\w-]+\.yml)/badge\.svg\?branch=main', read('README.md')).group(1)
@@ -239,34 +259,21 @@ class Public(unittest.TestCase):
         self.assertLessEqual(opened(), SECTIONS.keys())
 
     def test_the_guide_names_every_key(self):
-        """tests/engine_tests.c presses every key of the buttons. Here are those of the window."""
+        """tests/engine_tests.c presses every key there is for the buttons and tests/standard_tests.c for the window.
+        Here is what the page says that each one does."""
         text, source = read('docs/guide/keys.md'), read('src/standard.c') + read('src/clipboard.c')
         named = {key: does for key, does in FIXTURE.tables(text)[0]['Keyboard', 'What it does']}
         self.assertEqual(named, {key: does for key, (does, _) in WINDOW.items()})
         self.assertEqual([key for key, (_, words) in WINDOW.items() if words not in source], [])
-        pressed = source.split('    case IM_KEY_DOWN:\n')[1].split('    case IM_TEXT_INPUT:\n')[0]
-        self.assertEqual({*re.findall(r"e->key [=!<>]= ('.'|\d+)", pressed)},
-                         {*"'1' '4' 'C' 'H' 'V' 8 9 13 27 32 35 36 37 38 39 40 256".split()})
-        # Every place that looks at a key, however it is written. A new one goes into the guide before it counts here.
-        build = read('CMakeLists.txt')
-        places = {name: len(re.findall(r'(?:->|\.)\s*key\b', read(name)))
-                  for name in ['src/main.c', *re.search(r'set\(STANDARD ([^")]+)', build)[1].split()]}
-        self.assertEqual({name: count for name, count in places.items() if count},
-                         {'src/standard.c': 34, 'src/clipboard.c': 2, 'src/window.c': 1})
 
     def test_an_example_that_nobody_presses_is_refused(self):
         text = read('docs/guide/standard.md')
         self.assertEqual(len(FIXTURE.examples(text)), text.count('\n| `'))
         for right, wrong in (('| `9` `√x` | 3 |', '| 9 `√x` | 3 |'), ('| `9` `√x` | 3 |', '| `9` `√x` |'),
-                             ('After an error', 'So 1 ÷ 3 × 3 is 1. After an error'),
                              ('| You press | It shows |', '| You type | You see |')):
             self.assertIn(right, text)
             with self.subTest(wrong), self.assertRaises(ValueError):
                 FIXTURE.examples(text.replace(right, wrong))
-        for words in ('Press `9` `√x` to get 4.', 'And √9 is 4.', 'So 10 % of 50 is 6.', 'And 1/4 is 0.2.',
-                      'So 3² is 6.', '2 * 3 = 7.', 'Half of it is ½.', 'Press `MS`\u00a0`MR`.', 'It shows 12.'):
-            with self.subTest(words), self.assertRaisesRegex(ValueError, 'outside the tables'):
-                FIXTURE.examples(f'{text}\n{words}\n')
         keys = read('docs/guide/keys.md')
         for right, wrong, fault in (('| F9 |', '| F99 |', 'no such key: F99'),
                                     ('| F9 | `±` |', '| F9 | `CE` |\n| F9 | `±` |', 'a key with two buttons'),
@@ -280,16 +287,23 @@ class Public(unittest.TestCase):
 
     def test_every_guide_can_be_reached(self):
         self.assertEqual(sorted(GUIDE), sorted(f'docs/guide/{path.name}' for path in (ROOT / 'docs/guide').iterdir()))
-        def without_link(text):
-            return [page for page in GUIDE if page not in links(text)]
+        def shown(text):
+            """Whether the list of the guide stands in the page word for word, and nothing before it hides it."""
+            before, _, rest = text.partition(LIST)
+            fences = re.findall(r'^ {0,3}(```|~~~)', before, re.M)
+            return bool(rest) and before.count('<!--') == before.count('-->') and len(fences) % 2 == 0 and \
+                not re.search(r'<(pre|code|script|style|template|textarea|details)\b', before)
         text = read('README.md')
-        self.assertEqual(without_link(text), [])
-        for right, wrong in (('[Keys](docs/guide/keys.md)', '`[Keys](docs/guide/keys.md)`'),
-                             ('[Keys](docs/guide/keys.md)', '<!-- [Keys](docs/guide/keys.md) -->'),
-                             ('[Keys](docs/guide/keys.md)', '\n```\n[Keys](docs/guide/keys.md)\n```\n'),
-                             ('[Keys](docs/guide/keys.md)', 'Keys')):
+        self.assertTrue(shown(text))
+        self.assertEqual([page for page in GUIDE if f']({page}): ' not in LIST], [])
+        keys = '[Keys](docs/guide/keys.md)'
+        for right, wrong in ((keys, f'`{keys}`'), (keys, f'\\{keys}'), (keys, f'<!-- {keys} -->'), (keys, 'Keys'),
+                             (LIST, f'\n```{LIST}```\n'), (LIST, f'\n<!--{LIST}-->\n'),
+                             (LIST, f'\n<pre>{LIST}</pre>\n'),
+                             (LIST, LIST.replace('\n- ', '\n    - '))):
             self.assertIn(right, text)
-            self.assertEqual(without_link(text.replace(right, wrong)), ['docs/guide/keys.md'])
+            with self.subTest(wrong):
+                self.assertFalse(shown(text.replace(right, wrong)))
 
     def test_the_guide_calls_nothing_unfinished_that_is_done(self):
         plan = read('todo/01-calculator/TODO-02-windows-11-design.md')

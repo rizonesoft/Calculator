@@ -5,6 +5,7 @@
 #include <impossible/pointer.h>
 #include <impossible/text.h>
 #include "ui/text.h"
+#include "guide_fixture.h"
 
 static int failures, reads, writes;
 static char clipboard[230000];
@@ -1270,6 +1271,85 @@ static void partial_redraw(int theme) {
         im_free(kept.pixels);
         im_free(fresh.pixels);
     }
+    calculator_free(&a);
+    TEST(calc_live_bytes() == 0);
+}
+
+/* A number on the display, and one place that has the focus or none. */
+static void ready(im_window *w, int focus, bool wide) {
+    Calculator *a = w->user;
+    if (menu_open(a)) result_menu_cancel(a);
+    if (a->page != STANDARD_PAGE) TEST(calculator_switch(w, STANDARD_PAGE));
+    std_key(&a->calc, STD_KEY_C);
+    std_key(&a->calc, STD_KEY_1);
+    std_key(&a->calc, STD_KEY_2);
+    std_key(&a->calc, STD_KEY_MS);
+    a->focus = focus;
+    a->overflow = wide ? 100000 : 0;
+    a->scroll = wide ? 50000 : 0;
+    a->command = NO_CONTROL;
+    a->notice = NULL;
+    a->skip_text = false;
+}
+
+/* Whether a person sees or hears of this input in any state of the page. */
+static bool acts(im_window *w, im_event e) {
+    Calculator *a = w->user;
+    const int places[] = {NO_CONTROL, 13, RESULT, MODE, HISTORY};
+    for (int i = 0; i < 10; i++) {
+        ready(w, places[i / 2], i & 1);
+        int focus = a->focus, copies = writes, pastes = reads;
+        im_fixed scroll = a->scroll;
+        unsigned revision = a->revision;
+        bool handled = w->event(w, &e);
+        bool seen = handled || focus != a->focus || scroll != a->scroll || revision != a->revision || a->notice ||
+                    a->page != STANDARD_PAGE || a->command != NO_CONTROL || menu_open(a) || copies != writes ||
+                    pastes != reads;
+        if (e.kind == IM_KEY_DOWN) w->event(w, &(im_event){.kind = IM_KEY_UP, .key = e.key});
+        if (seen) return true;
+    }
+    return false;
+}
+
+/* Every key there is with every modifier, and every character. What does something is a key of a button, which
+   engine_tests.c holds to docs/guide/keys.md, or one that this page names for the window, and all of those do. */
+static void guide_window_keys(void) {
+    static const struct { int key; uint32_t mods; } named[] = {GUIDE_WINDOW};
+    Calculator a;
+    im_window w;
+    if (!calculator_init(&a, &w)) {
+        TEST(false);
+        return;
+    }
+    a.schedule = schedule;
+    a.host.clipboard_set_utf8 = write_text;
+    a.host.clipboard_get_utf8 = read_text;
+    txt_set(clipboard, sizeof clipboard, "7");
+    int found = 0;
+    for (int code = 1; code < 256; code++)
+        for (uint32_t mods = 0; mods < 16; mods++) {
+            bool window = false;
+            for (size_t i = 0; i < sizeof named / sizeof *named; i++)
+                if (named[i].key == code && named[i].mods == mods) window = true;
+            bool button = pad_input(PAD_STD, false, (uint32_t)code, mods) >= 0;
+            bool does = acts(&w, (im_event){.kind = IM_KEY_DOWN, .key = code, .mods = mods});
+            if (does != (window || button)) {
+                im_text out = {0};
+                im_add(&out, does ? "a key that the guide does not name: " : "a key of the guide that does nothing: ");
+                im_add_number(&out, (unsigned)code, 1);
+                im_add(&out, " with ");
+                im_add_number(&out, mods, 1);
+                im_add(&out, "\n");
+                im_print(out.data);
+                im_text_free(&out);
+            }
+            TEST(does == (window || button));
+            found += window && does;
+            if (mods & IM_MOD_ALT) continue; /* Windows' own menus */
+            bool typed = pad_input(PAD_STD, true, (uint32_t)code, mods) >= 0;
+            TEST(acts(&w, (im_event){.kind = IM_TEXT_INPUT, .codepoint = (uint32_t)code, .mods = mods}) == typed);
+        }
+    TEST(found >= 20);
     calculator_free(&a);
     TEST(calc_live_bytes() == 0);
 }
@@ -2542,6 +2622,7 @@ int im_main(void) {
     clipboard_tests();
     erase_tests();
     interactions();
+    guide_window_keys();
     if (!controls) {
         fitting(false);
         fitting(true);

@@ -28,7 +28,7 @@ add_custom_command(OUTPUT "${GUIDE_FIXTURE}"
     DEPENDS tests/guide_fixture.py docs/guide/standard.md docs/guide/keys.md VERBATIM)
 impossible_add_program(engine-tests CONSOLE TIER 0
     SOURCES tests/engine_tests.c "${KEYPAD_FIXTURE}" "${GUIDE_FIXTURE}" ${ENGINE})
-impossible_add_program(standard-tests WINDOW TIER 2 NOT_SHIPPED SOURCES tests/standard_tests.c ${STANDARD} ${ENGINE})
+impossible_add_program(standard-tests WINDOW TIER 2 NOT_SHIPPED SOURCES tests/standard_tests.c "${GUIDE_FIXTURE}" ${STANDARD} ${ENGINE})
 impossible_add_program(store-tests CONSOLE TIER 0 SOURCES tests/store_tests.c src/store_file.c ${ENGINE})
 
 # Planted faults of tests/test_limits.py. Only the test runs it.
