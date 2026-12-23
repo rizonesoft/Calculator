@@ -160,6 +160,8 @@ What GitHub shows beside the code, from the same facts as the README.
 
 **Corrected 2026-12-23:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-23T10:11Z; its review chain is kept as `docs/reviews/01-calculator/D01-T03-s5-chain1.md`.
 
+Request 1798058510360826-37191b of impossible/apps (taken, open): one real run of this repair as the proof for all programs. Change one word inside a generated part of `README.md`, put one dead link into its prose, and start `site.yml` by hand, once the Build of SDK main is green. Expected: the part comes back, one issue opens for the link, and the website is published. Then take the link out, which closes the issue, and answer with the number of the run.
+
 The operator asked for "drift detection and automatic repair". The SDK owns the tools: `app_build.py` ends with the check of the pages, and `program-repair.yml` puts the generated parts, copies and the pin right once a day and keeps one issue for what a person has to do.
 
 **Phase:** 2
