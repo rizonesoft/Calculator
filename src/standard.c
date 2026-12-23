@@ -549,13 +549,13 @@ bool calculator_event(im_window *window, const im_event *e) {
         schedule_next(window);
     /* A cancelled press needs the SDK's repaint even for a modifier with no action. */
     handled = handled || (pressing && a->down == NO_CONTROL && e->kind != IM_THEME_CHANGED);
-    bool pointer = e->kind == IM_POINTER_MOVE || e->kind == IM_POINTER_LEAVE || e->kind == IM_POINTER_CANCEL ||
-                   e->kind == IM_TOUCH_MOVE || e->kind == IM_TOUCH_CANCEL;
-    bool input = pointer || e->kind == IM_POINTER_DOWN || e->kind == IM_POINTER_UP || e->kind == IM_TOUCH_DOWN ||
-                 e->kind == IM_TOUCH_UP ||
-                 (a->page == STANDARD_PAGE && (e->kind == IM_KEY_DOWN || e->kind == IM_TEXT_INPUT));
-    /* A mouse, finger or pen that moves inside one control leaves the picture as it is. */
-    if (handled && input && ask(window, &old) == SAME && pointer) return false;
+    bool key = e->kind == IM_KEY_DOWN || e->kind == IM_TEXT_INPUT;
+    bool input = contact || e->kind == IM_POINTER_MOVE || e->kind == IM_POINTER_LEAVE ||
+                 e->kind == IM_POINTER_CANCEL || e->kind == IM_POINTER_DOWN || e->kind == IM_POINTER_UP ||
+                 e->kind == IM_TOUCH_MOVE || (key && a->page == STANDARD_PAGE);
+    /* The SDK draws the whole window after a handled input that asked for nothing, so one that leaves the picture as it
+       is counts as unhandled. With Alt, Windows would then act on the key itself. */
+    if (handled && input && ask(window, &old) == SAME && !(key && (e->mods & IM_MOD_ALT))) return false;
     return handled;
 }
 

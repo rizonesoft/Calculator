@@ -831,7 +831,27 @@ static int aimed(im_window *w, im_canvas *kept, im_canvas *fresh, int index, im_
                .x = r.x + r.w / 2, .y = r.y + r.h / 2});
 }
 
-/* A press by mouse, finger or pen that moves a little on the key before it ends. */
+/* Type characters, Escape and Backspace, and give the largest share of a picture. */
+static int typed(im_window *w, im_canvas *kept, im_canvas *fresh, const char *text) {
+    int most = 0;
+    for (; *text; text++) {
+        bool key = *text == 27 || *text == 8;
+        im_event e = {.kind = key ? IM_KEY_DOWN : IM_TEXT_INPUT};
+        if (key) e.key = *text;
+        else e.codepoint = (uint32_t)*text;
+        int share = fed(w, kept, fresh, e);
+        if (share > most) most = share;
+        e.kind = IM_KEY_UP;
+        if (key) w->event(w, &e);
+    }
+    return most;
+}
+
+/* The share in thousandths of the window that a hover or press may draw. The box of the result alone is 11 percent. */
+static int hover_share(int index) { return index == RESULT || index == RESULT + 1 ? 170 : 80; }
+
+/* A press by mouse, finger or pen that moves a little on the key before it ends. A key changes at most its number and
+   what it switches on or off. */
 static void pressed_by(im_window *w, im_canvas *kept, im_canvas *fresh, int index, int device) {
     const im_pointer_kind kinds[] = {IM_POINTER_KIND_MOUSE, IM_POINTER_KIND_TOUCH, IM_POINTER_KIND_PEN};
     PadRect r;
@@ -840,21 +860,19 @@ static void pressed_by(im_window *w, im_canvas *kept, im_canvas *fresh, int inde
     im_event e = {.pointer_kind = kinds[device], .pointer_id = mouse ? 0 : 7, .x = r.x + r.w / 2, .y = r.y + r.h / 2};
     if (mouse) e.mouse_button = IM_MOUSE_BUTTON_PRIMARY;
     e.kind = mouse ? IM_POINTER_DOWN : IM_TOUCH_DOWN;
-    fed(w, kept, fresh, e);
+    TEST(fed(w, kept, fresh, e) <= hover_share(index));
     e.kind = mouse ? IM_POINTER_MOVE : IM_TOUCH_MOVE;
-    fed(w, kept, fresh, e); /* A finger or pen has no hover before it touches. */
+    TEST(fed(w, kept, fresh, e) <= hover_share(index)); /* A finger or pen has no hover before it touches. */
     e.x++;
     TEST(fed(w, kept, fresh, e) == 0);
     e.kind = mouse ? IM_POINTER_UP : IM_TOUCH_UP;
-    fed(w, kept, fresh, e);
+    TEST(fed(w, kept, fresh, e) <= 300);
     TEST(((Calculator *)w->user)->down == NO_CONTROL);
 }
 
-/* The share a hover may draw. The result alone is an eighth of the window, so passing over it draws more. */
-static int hover_share(int index) { return index == RESULT || index == RESULT + 1 ? 170 : 80; }
-
 /* The SDK draws the whole window after a change of its size, scale, colours or activation, whatever parts still wait. */
 static void change(im_window *w, im_canvas *kept, im_canvas *fresh, im_event_kind kind) {
+    Calculator *a = w->user;
     w->event(w, &(im_event){.kind = kind, .active = w->active});
     TEST(part_count > 0);
     im_dirty_rect waiting[IM_WINDOW_MAX_DIRTY_RECTS];
@@ -862,6 +880,12 @@ static void change(im_window *w, im_canvas *kept, im_canvas *fresh, im_event_kin
     int count = part_count;
     part_count = 0;
     redraw(w, kept, fresh, true);
+    /* A background of the old look would be in both pictures, so draw one more without any that was kept. */
+    calculator_background_free(&a->background, im_host_allocator(&a->host));
+    w->paint(w, fresh);
+    int wrong = 0;
+    for (int i = 0; i < kept->width * kept->height; i++) wrong += kept->pixels[i] != fresh->pixels[i];
+    TEST(!wrong);
     /* The parts that waited are drawn once more and change nothing. */
     memcpy(parts, waiting, sizeof waiting);
     part_count = count;
@@ -873,34 +897,6 @@ static void leave_waiting(im_window *w) {
     part_count = 0;
     w->event(w, &(im_event){.kind = IM_TEXT_INPUT, .codepoint = '4'});
     TEST(part_count > 0);
-}
-
-/* The same window at every scale: a press by mouse, finger and pen, and every control under the pointer. */
-static void scaled_redraw(im_window *w, bool every) {
-    Calculator *a = w->user;
-    const int scales[] = {100, 125, 200, 300, 150};
-    leave_waiting(w);
-    for (size_t i = 0; i < sizeof scales / sizeof *scales; i++) {
-        im_canvas kept = {.width = 320 * scales[i] / 100,
-                          .height = (481 * scales[i] + 50) / 100,
-                          .scale = (float)scales[i] / 100};
-        size_t size = (size_t)kept.width * kept.height * sizeof(uint32_t);
-        kept.pixels = im_alloc(size);
-        im_canvas fresh = kept;
-        fresh.pixels = im_alloc(size);
-        TEST(kept.pixels && fresh.pixels);
-        if (kept.pixels && fresh.pixels) {
-            change(w, &kept, &fresh, IM_DPI_CHANGED);
-            const int keys[] = {14, 24, 2};
-            for (int device = 0; device < 3; device++) pressed_by(w, &kept, &fresh, keys[device], device);
-            for (int k = 0; every && k <= HISTORY; k++)
-                TEST(aimed(w, &kept, &fresh, k, IM_POINTER_MOVE) <= hover_share(k));
-            leave_waiting(w);
-        }
-        im_free(kept.pixels);
-        im_free(fresh.pixels);
-    }
-    TEST(!a->failed);
 }
 
 /* Nothing but the asked part may reach the window, and no memory for the background changes no pixel. */
@@ -959,6 +955,136 @@ static void kept_background(im_window *w, im_canvas *kept, im_canvas *fresh) {
 
 static bool take_size(im_window *w, int width, int height) { return (void)w, (void)width, (void)height, true; }
 
+/* Every input of a person. Each is compared with a whole redraw. */
+static void inputs(im_window *w, im_canvas *kept, im_canvas *fresh, int look, bool plain) {
+    Calculator *a = w->user;
+    for (int i = 0; i <= HISTORY; i++) {
+        TEST(aimed(w, kept, fresh, i, IM_POINTER_MOVE) <= hover_share(i));
+        TEST(aimed(w, kept, fresh, i, IM_POINTER_MOVE) == 0);
+    }
+    /* Neighbouring keys: the keys alone, then a press, and a digit with its number. */
+    aimed(w, kept, fresh, 13, IM_POINTER_MOVE);
+    aimed(w, kept, fresh, 14, IM_POINTER_MOVE);
+    TEST(aimed(w, kept, fresh, 14, IM_POINTER_DOWN) <= 40);
+    TEST(aimed(w, kept, fresh, 14, IM_POINTER_UP) <= 300);
+    /* What is described changes with what is drawn. */
+    TEST(!txt_eq(a->shown, "0"));
+    aimed(w, kept, fresh, 13, IM_POINTER_MOVE);
+    uint32_t rest = a->body[a->readouts + 14].fill;
+    aimed(w, kept, fresh, 14, IM_POINTER_MOVE);
+    TEST(plain || rest != a->body[a->readouts + 14].fill);
+    /* A press that is cancelled, touch and pen, and several inputs before one picture. */
+    aimed(w, kept, fresh, 14, IM_POINTER_DOWN);
+    fed(w, kept, fresh, (im_event){.kind = IM_POINTER_CANCEL, .pointer_kind = IM_POINTER_KIND_MOUSE});
+    TEST(a->down == NO_CONTROL);
+    PadRect digit;
+    TEST(calculator_bounds(a, 14, &digit));
+    im_event contact = {.pointer_id = 7, .x = digit.x + 9, .y = digit.y + 9};
+    for (int kind = 0; kind < 2; kind++) {
+        contact.pointer_kind = kind ? IM_POINTER_KIND_PEN : IM_POINTER_KIND_TOUCH;
+        contact.kind = IM_TOUCH_DOWN;
+        fed(w, kept, fresh, contact);
+        contact.kind = IM_TOUCH_CANCEL;
+        fed(w, kept, fresh, contact);
+    }
+    part_count = 0;
+    for (const char *several = "7+8"; *several; several++)
+        w->event(w, &(im_event){.kind = IM_TEXT_INPUT, .codepoint = (uint32_t)*several});
+    redraw(w, kept, fresh, true);
+    TEST(txt_eq(a->shown, "8"));
+    /* A typed digit and a Backspace, each within its share. */
+    TEST(typed(w, kept, fresh, "9") <= 300 && typed(w, kept, fresh, "\b") <= 300);
+    /* Every key in every look, from a number, so that none ends in an error. Mouse, finger and pen take turns: each key
+       meets each of them at every scale and in every state of the window. */
+    for (int i = 0; i < RESULT; i++) {
+        if (txt_eq(a->shown, "0")) TEST(typed(w, kept, fresh, "7") <= 300);
+        pressed_by(w, kept, fresh, i, (i + look % 5 + look / 5) % 3);
+    }
+    /* What changes nothing draws no more than the number: a clear or Backspace on 0 and a digit too many. A key that is
+       off draws nothing at all. */
+    typed(w, kept, fresh, "\033");
+    TEST(typed(w, kept, fresh, "\033\b") <= 300);
+    TEST(typed(w, kept, fresh, "12345678901234567890") <= 300);
+    typed(w, kept, fresh, "\0331/0=");
+    TEST(!calculator_enabled(a, 11));
+    aimed(w, kept, fresh, 11, IM_POINTER_MOVE);
+    TEST(aimed(w, kept, fresh, 11, IM_POINTER_DOWN) == 0 && aimed(w, kept, fresh, 11, IM_POINTER_UP) == 0);
+    /* Long numbers with their scroll, an error and its end, and focus on each control. */
+    typed(w, kept, fresh, "\0331234567890123456789+2-3*4\0331/0=5\0331/3=");
+    int steps[] = {37, 37, 39, 36, 35, 9, 9, 9, 9, 9, 39, 9, 40, 40, 39, 38};
+    for (size_t i = 0; i < sizeof steps / sizeof *steps; i++) {
+        fed(w, kept, fresh, (im_event){.kind = IM_KEY_DOWN, .key = steps[i]});
+        w->event(w, &(im_event){.kind = IM_KEY_UP, .key = steps[i]});
+    }
+    /* A notice comes and goes through the timer, and a held digit repeats. */
+    fed(w, kept, fresh, (im_event){.kind = IM_KEY_DOWN, .key = 'C', .mods = IM_MOD_CTRL});
+    w->event(w, &(im_event){.kind = IM_KEY_UP, .key = 'C'});
+    TEST(a->notice != NULL);
+    clock_ms += 1300;
+    part_count = 0;
+    calculator_tick(w);
+    TEST(!a->notice && redraw(w, kept, fresh, false) <= 300);
+    aimed(w, kept, fresh, 14, IM_POINTER_DOWN);
+    clock_ms += 500;
+    part_count = 0;
+    calculator_tick(w);
+    TEST(a->repeated && part_count == 1 && redraw(w, kept, fresh, false) <= 300);
+    aimed(w, kept, fresh, 14, IM_POINTER_UP);
+    /* Windows can ask for a part itself, also below an open menu. */
+    a->focus = RESULT;
+    fed(w, kept, fresh, (im_event){.kind = IM_KEY_DOWN, .key = 0x5d});
+    TEST(a->result_menu && a->result_menu->menu.depth);
+    parts[0] = (im_dirty_rect){37, 91, 301, 333};
+    part_count = 1;
+    redraw(w, kept, fresh, false);
+    fed(w, kept, fresh, (im_event){.kind = IM_KEY_DOWN, .key = 27});
+    fed(w, kept, fresh, (im_event){.kind = IM_KEY_UP, .key = 27});
+    fed(w, kept, fresh, (im_event){.kind = IM_POINTER_LEAVE, .pointer_kind = IM_POINTER_KIND_MOUSE});
+    a->focus = NO_CONTROL;
+    /* Another page and back. */
+    fed(w, kept, fresh, (im_event){.kind = IM_KEY_DOWN, .key = '2', .mods = IM_MOD_ALT});
+    fed(w, kept, fresh, (im_event){.kind = IM_KEY_UP, .key = '2'});
+    TEST(a->page != STANDARD_PAGE);
+    fed(w, kept, fresh, (im_event){.kind = IM_KEY_DOWN, .key = '1', .mods = IM_MOD_ALT});
+    fed(w, kept, fresh, (im_event){.kind = IM_KEY_UP, .key = '1'});
+    TEST(a->page == STANDARD_PAGE);
+}
+
+/* Light, dark or contrast. */
+static void dress(im_window *w, int theme) {
+    im_appearance_defaults(&system_style);
+    system_style.transparency_enabled = true;
+    ((Calculator *)w->user)->theme = theme == 0 ? FORCE_LIGHT : theme == 1 ? FORCE_DARK : FOLLOW_SYSTEM;
+    if (theme == 2) TEST(contrast(NULL, &system_style) == IM_HOST_OK);
+}
+
+/* Other text, other colours, another backdrop and another activation at the same size, each with a part waiting. */
+static void changes(im_window *w, im_canvas *kept, im_canvas *fresh, int theme) {
+    for (int i = 1; i <= 3; i++) {
+        leave_waiting(w);
+        dress(w, (theme + i) % 3);
+        change(w, kept, fresh, IM_THEME_CHANGED);
+    }
+    for (int back = 0; back < 2; back++) {
+        leave_waiting(w);
+        w->backdrop_active = !w->backdrop_active;
+        change(w, kept, fresh, IM_THEME_CHANGED);
+    }
+    for (int large = 1; large >= 0; large--) {
+        leave_waiting(w);
+        system_style.text_scale_percent = large ? 200 : 100;
+        change(w, kept, fresh, IM_THEME_CHANGED);
+    }
+    for (int back = 0; back < 2; back++) {
+        leave_waiting(w);
+        system_style.transparency_enabled = back;
+        change(w, kept, fresh, IM_THEME_CHANGED);
+        leave_waiting(w);
+        w->active = !w->active;
+        change(w, kept, fresh, IM_WINDOW_ACTIVE_CHANGED);
+    }
+}
+
 static void partial_redraw(int theme) {
     Calculator a;
     im_window w;
@@ -972,130 +1098,31 @@ static void partial_redraw(int theme) {
     a.invalidate = collect;
     a.set_minimum = a.set_client = take_size;
     a.host.clipboard_set_utf8 = write_text;
-    im_canvas kept = {.width = 320, .height = 481, .scale = 1};
-    size_t size = (size_t)kept.width * kept.height * sizeof(uint32_t);
-    kept.pixels = im_alloc(size);
-    im_canvas fresh = kept;
-    fresh.pixels = im_alloc(size);
-    TEST(kept.pixels && fresh.pixels);
+    const int scales[] = {100, 125, 200, 300, 150};
     int before = failures;
-    bool first = true;
-    for (int style = theme * 3; style < theme * 3 + 3 && kept.pixels && fresh.pixels && failures == before; style++) {
-        /* On Mica, opaque and inactive. */
-        im_appearance_defaults(&system_style);
-        system_style.transparency_enabled = true;
-        a.theme = style / 3 == 0 ? FORCE_LIGHT : style / 3 == 1 ? FORCE_DARK : FOLLOW_SYSTEM;
-        if (style / 3 == 2) TEST(contrast(NULL, &system_style) == IM_HOST_OK);
-        w.backdrop_active = style % 3 != 1;
-        w.active = style % 3 != 2;
-        if (first) redraw(&w, &kept, &fresh, true);
-        else change(&w, &kept, &fresh, IM_THEME_CHANGED);
-        first = false;
-        for (int i = 0; i <= HISTORY; i++) {
-            TEST(aimed(&w, &kept, &fresh, i, IM_POINTER_MOVE) <= hover_share(i));
-            TEST(aimed(&w, &kept, &fresh, i, IM_POINTER_MOVE) == 0);
+    /* On Mica, opaque and inactive, each at every scale. */
+    for (int look = 0; look < 15 && failures == before; look++) {
+        int scale = scales[look % 5];
+        im_canvas kept = {.width = 320 * scale / 100, .height = (481 * scale + 50) / 100, .scale = (float)scale / 100};
+        size_t size = (size_t)kept.width * kept.height * sizeof(uint32_t);
+        kept.pixels = im_alloc(size);
+        im_canvas fresh = kept;
+        fresh.pixels = im_alloc(size);
+        TEST(kept.pixels && fresh.pixels);
+        if (kept.pixels && fresh.pixels) {
+            dress(&w, theme);
+            w.backdrop_active = look / 5 != 1;
+            w.active = look / 5 != 2;
+            if (look) change(&w, &kept, &fresh, look % 5 ? IM_DPI_CHANGED : IM_THEME_CHANGED);
+            else redraw(&w, &kept, &fresh, true);
+            inputs(&w, &kept, &fresh, look, theme == 2);
+            kept_background(&w, &kept, &fresh);
+            changes(&w, &kept, &fresh, theme);
+            leave_waiting(&w); /* for the next look */
         }
-        /* Neighbouring keys: the keys alone, then a press, and a digit with its number. */
-        aimed(&w, &kept, &fresh, 13, IM_POINTER_MOVE);
-        aimed(&w, &kept, &fresh, 14, IM_POINTER_MOVE);
-        TEST(aimed(&w, &kept, &fresh, 14, IM_POINTER_DOWN) <= 40);
-        TEST(aimed(&w, &kept, &fresh, 14, IM_POINTER_UP) <= 300);
-        /* What is described changes with what is drawn. */
-        TEST(!txt_eq(a.shown, "0"));
-        aimed(&w, &kept, &fresh, 13, IM_POINTER_MOVE);
-        uint32_t rest = a.body[a.readouts + 14].fill;
-        aimed(&w, &kept, &fresh, 14, IM_POINTER_MOVE);
-        TEST(style / 3 == 2 || rest != a.body[a.readouts + 14].fill);
-        /* A press that is cancelled, touch and pen, and several inputs before one picture. */
-        aimed(&w, &kept, &fresh, 14, IM_POINTER_DOWN);
-        fed(&w, &kept, &fresh, (im_event){.kind = IM_POINTER_CANCEL, .pointer_kind = IM_POINTER_KIND_MOUSE});
-        TEST(a.down == NO_CONTROL);
-        PadRect digit;
-        TEST(calculator_bounds(&a, 14, &digit));
-        im_event contact = {.pointer_id = 7, .x = digit.x + 9, .y = digit.y + 9};
-        for (int kind = 0; kind < 2; kind++) {
-            contact.pointer_kind = kind ? IM_POINTER_KIND_PEN : IM_POINTER_KIND_TOUCH;
-            contact.kind = IM_TOUCH_DOWN;
-            fed(&w, &kept, &fresh, contact);
-            contact.kind = IM_TOUCH_CANCEL;
-            fed(&w, &kept, &fresh, contact);
-        }
-        part_count = 0;
-        for (const char *several = "7+8"; *several; several++)
-            w.event(&w, &(im_event){.kind = IM_TEXT_INPUT, .codepoint = (uint32_t)*several});
-        redraw(&w, &kept, &fresh, true);
-        TEST(txt_eq(a.shown, "8"));
-        /* A typed digit and a Backspace, each within its share. */
-        TEST(fed(&w, &kept, &fresh, (im_event){.kind = IM_TEXT_INPUT, .codepoint = '9'}) <= 300);
-        TEST(fed(&w, &kept, &fresh, (im_event){.kind = IM_KEY_DOWN, .key = 8}) <= 300);
-        w.event(&w, &(im_event){.kind = IM_KEY_UP, .key = 8});
-        /* Every key, long numbers with their scroll, an error, and focus on each control. */
-        for (int device = 0; device < 3; device++)
-            for (int i = 0; i < RESULT; i++) pressed_by(&w, &kept, &fresh, i, device);
-        const char *text = "\0331234567890123456789+2-3*4\0331/0=5\0331/3=";
-        for (; *text; text++)
-            if (*text == 27) fed(&w, &kept, &fresh, (im_event){.kind = IM_KEY_DOWN, .key = 27}),
-                             w.event(&w, &(im_event){.kind = IM_KEY_UP, .key = 27});
-            else fed(&w, &kept, &fresh, (im_event){.kind = IM_TEXT_INPUT, .codepoint = (uint32_t)*text});
-        int steps[] = {37, 37, 39, 36, 35, 9, 9, 9, 9, 9, 39, 9, 40, 40, 39, 38};
-        for (size_t i = 0; i < sizeof steps / sizeof *steps; i++) {
-            fed(&w, &kept, &fresh, (im_event){.kind = IM_KEY_DOWN, .key = steps[i]});
-            w.event(&w, &(im_event){.kind = IM_KEY_UP, .key = steps[i]});
-        }
-        /* A notice comes and goes through the timer, and a held digit repeats. */
-        fed(&w, &kept, &fresh, (im_event){.kind = IM_KEY_DOWN, .key = 'C', .mods = IM_MOD_CTRL});
-        w.event(&w, &(im_event){.kind = IM_KEY_UP, .key = 'C'});
-        TEST(a.notice != NULL);
-        clock_ms += 1300;
-        part_count = 0;
-        calculator_tick(&w);
-        TEST(!a.notice && redraw(&w, &kept, &fresh, false) <= 300);
-        aimed(&w, &kept, &fresh, 14, IM_POINTER_DOWN);
-        clock_ms += 500;
-        part_count = 0;
-        calculator_tick(&w);
-        TEST(a.repeated && part_count == 1 && redraw(&w, &kept, &fresh, false) <= 300);
-        aimed(&w, &kept, &fresh, 14, IM_POINTER_UP);
-        /* Windows can ask for a part itself, also below an open menu. */
-        a.focus = RESULT;
-        fed(&w, &kept, &fresh, (im_event){.kind = IM_KEY_DOWN, .key = 0x5d});
-        TEST(a.result_menu && a.result_menu->menu.depth);
-        parts[0] = (im_dirty_rect){37, 91, 301, 333};
-        part_count = 1;
-        redraw(&w, &kept, &fresh, false);
-        fed(&w, &kept, &fresh, (im_event){.kind = IM_KEY_DOWN, .key = 27});
-        fed(&w, &kept, &fresh, (im_event){.kind = IM_KEY_UP, .key = 27});
-        fed(&w, &kept, &fresh, (im_event){.kind = IM_POINTER_LEAVE, .pointer_kind = IM_POINTER_KIND_MOUSE});
-        a.focus = NO_CONTROL;
-        /* Another page and back. */
-        fed(&w, &kept, &fresh, (im_event){.kind = IM_KEY_DOWN, .key = '2', .mods = IM_MOD_ALT});
-        fed(&w, &kept, &fresh, (im_event){.kind = IM_KEY_UP, .key = '2'});
-        TEST(a.page != STANDARD_PAGE);
-        fed(&w, &kept, &fresh, (im_event){.kind = IM_KEY_DOWN, .key = '1', .mods = IM_MOD_ALT});
-        fed(&w, &kept, &fresh, (im_event){.kind = IM_KEY_UP, .key = '1'});
-        TEST(a.page == STANDARD_PAGE);
-        kept_background(&w, &kept, &fresh);
-        /* Mica or not and active or not change the background, never a key: walk over the keys once for each theme. */
-        scaled_redraw(&w, style % 3 == 0);
-        /* Back at this scale, then other text, other colours and another activation, each with a part waiting. */
-        change(&w, &kept, &fresh, IM_DPI_CHANGED);
-        for (int large = 1; large >= 0; large--) {
-            leave_waiting(&w);
-            system_style.text_scale_percent = large ? 200 : 100;
-            change(&w, &kept, &fresh, IM_THEME_CHANGED);
-        }
-        for (int back = 0; back < 2; back++) {
-            leave_waiting(&w);
-            system_style.transparency_enabled = back;
-            change(&w, &kept, &fresh, IM_THEME_CHANGED);
-            leave_waiting(&w);
-            w.active = !w.active;
-            change(&w, &kept, &fresh, IM_WINDOW_ACTIVE_CHANGED);
-        }
-        leave_waiting(&w); /* for the next look */
+        im_free(kept.pixels);
+        im_free(fresh.pixels);
     }
-    im_free(kept.pixels);
-    im_free(fresh.pixels);
     calculator_free(&a);
     TEST(calc_live_bytes() == 0);
 }
