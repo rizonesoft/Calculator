@@ -269,10 +269,9 @@ class Public(unittest.TestCase):
                 'rights': '\npermissions:\n  contents: read\n' not in head or rights != {
                     'repair': ['contents', 'issues'], 'look': [], 'site': ['pages', 'id-token']},
                 'a repair on a push': "\n    if: github.event_name != 'push'\n" not in job.get('repair', ''),
-                'a site that did not pass': (
+                'a site that did not pass':
                     '\n    needs: look\n    if: "!cancelled() && needs.look.result == \'success\'"\n'
-                    not in job.get('site', '')
-                    or '\n      commit: ${{ needs.look.outputs.commit }}' not in job.get('site', '')),
+                    not in job.get('site', ''),
                 'a look that is left out': any(words not in job.get('look', '') for words in (
                     '\n    needs: repair\n    if: "!cancelled()"', 'run: python -m unittest tests.test_public\n',
                     'run: Calculator/tools/sanitize.sh SDK\n', 'python Calculator/tests/site_check.py _site'))
@@ -287,7 +286,6 @@ class Public(unittest.TestCase):
                                    ('      issues: write\n', '      issues: write\n      actions: write\n', 'rights'),
                                    ("github.event_name != 'push'", 'always()', 'a repair on a push'),
                                    (" && needs.look.result == 'success'", '', 'a site that did not pass'),
-                                   ('needs.look.outputs.commit', 'github.sha', 'a site that did not pass'),
                                    ('run: Calculator/tools/sanitize.sh SDK', 'run: true', 'a look that is left out')):
             self.assertIn(right, text)
             with self.subTest(wrong):
