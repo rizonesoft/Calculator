@@ -32,17 +32,22 @@ bool calculator_bounds(const Calculator *app, int control, PadRect *r) {
     return true;
 }
 
-/* All that a control can draw: its box, its shadow and the focus ring around it. */
-Area calculator_extent(const Calculator *a, int control) {
+/* A control's box, its shadow and the focus ring around it. */
+static Area ringed(const Calculator *a, int control) {
     PadRect r;
+    if (!calculator_bounds(a, control, &r)) return (Area){0};
+    int ring = scale(a, 3) + 1;
+    return (Area){r.x - ring, r.y - ring, r.x + r.w + ring, r.y + r.h + ring};
+}
+
+/* All that a control can draw. */
+Area calculator_extent(const Calculator *a, int control) {
     if (control == RESULT) {
         /* The expression above scrolls with the result. Tall scripts pass their line, so leave room. */
         int spare = scale(a, 8);
         return (Area){0, scale(a, 72 + a->row.extra) - spare, a->width, scale(a, 154 + a->row.extra) + spare};
     }
-    if (!calculator_bounds(a, control, &r)) return (Area){0};
-    int ring = scale(a, 3) + 1;
-    return (Area){r.x - ring, r.y - ring, r.x + r.w + ring, r.y + r.h + ring};
+    return ringed(a, control);
 }
 
 bool calculator_enabled(const Calculator *app, int control) {
@@ -346,11 +351,14 @@ static Change ask(im_window *w, const Look *old) {
     Look now = look(a);
     bool readout = now.revision != old->revision || now.scroll != old->scroll || now.notice != old->notice ||
                    now.kind != old->kind || now.leading != old->leading;
-    if (now.page != old->page || now.angle != old->angle || now.menu || old->menu || (readout && a->page != STANDARD_PAGE)) return ALL;
+    if (now.page != old->page || now.angle != old->angle || now.menu || old->menu ||
+        (readout && a->page != STANDARD_PAGE))
+        return ALL;
     Change change = SAME;
     for (int i = 0; i <= HISTORY; i++) {
         if (now.control[i] == old->control[i] && !(i == RESULT && readout)) continue;
-        Area part = calculator_extent(a, i);
+        /* A hover or a press on the result leaves the text above it as it is. */
+        Area part = i == RESULT && !readout ? ringed(a, i) : calculator_extent(a, i);
         if (part.left >= part.right) continue;
         if (!a->invalidate(w, part.left, part.top, part.right, part.bottom)) return ALL;
         change = PARTS;
@@ -541,13 +549,13 @@ bool calculator_event(im_window *window, const im_event *e) {
         schedule_next(window);
     /* A cancelled press needs the SDK's repaint even for a modifier with no action. */
     handled = handled || (pressing && a->down == NO_CONTROL && e->kind != IM_THEME_CHANGED);
-    bool pointer = e->kind == IM_POINTER_MOVE || e->kind == IM_POINTER_LEAVE || e->kind == IM_POINTER_CANCEL;
+    bool pointer = e->kind == IM_POINTER_MOVE || e->kind == IM_POINTER_LEAVE || e->kind == IM_POINTER_CANCEL ||
+                   e->kind == IM_TOUCH_MOVE || e->kind == IM_TOUCH_CANCEL;
     bool input = pointer || e->kind == IM_POINTER_DOWN || e->kind == IM_POINTER_UP || e->kind == IM_TOUCH_DOWN ||
-                 e->kind == IM_TOUCH_MOVE || e->kind == IM_TOUCH_UP || e->kind == IM_TOUCH_CANCEL ||
+                 e->kind == IM_TOUCH_UP ||
                  (a->page == STANDARD_PAGE && (e->kind == IM_KEY_DOWN || e->kind == IM_TEXT_INPUT));
-    /* A mouse that moves inside one control, or lets go of a finished click, leaves the picture as it is. */
-    if (handled && input && ask(window, &old) == SAME && pointer && e->pointer_kind == IM_POINTER_KIND_MOUSE)
-        return false;
+    /* A mouse, finger or pen that moves inside one control leaves the picture as it is. */
+    if (handled && input && ask(window, &old) == SAME && pointer) return false;
     return handled;
 }
 

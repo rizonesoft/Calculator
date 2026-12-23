@@ -65,7 +65,7 @@ static bool numbered(im_window *w, const im_event *e) {
     char before[sizeof old];
     memcpy(before, a->shown, sizeof before);
     bool handled = calculator_event(w, e);
-    if (!txt_eq(before, a->shown)) {
+    if (e->kind == IM_POINTER_UP && !txt_eq(before, a->shown)) {
         memcpy(old, before, sizeof old);
         late = now(w) + 200;
         im_window_request_frame(w, 200);
@@ -97,6 +97,26 @@ static bool stopped(im_window *w, const im_event *e) {
     return calculator_event(w, e);
 }
 
+static void stopped_picture(im_window *w, im_canvas *canvas) {
+    if (((Calculator *)w->user)->down != NO_CONTROL) wait_ms(w, 60000);
+    calculator_paint(w, canvas);
+}
+
+/* A plus that takes away. */
+static bool wrong_sum(im_window *w, const im_event *e) {
+    im_event other = *e;
+    if (e->kind == IM_TEXT_INPUT && e->codepoint == '+') other.codepoint = '-';
+    return calculator_event(w, &other);
+}
+
+/* No fault: the text size of a person who needs it larger. */
+static im_host_result (*usual)(void *, im_appearance *);
+static im_host_result large_text(void *context, im_appearance *out) {
+    im_host_result found = usual(context, out);
+    out->text_scale_percent = 200;
+    return found;
+}
+
 int im_main(void) {
     int count = 0;
     char **args = im_args(&count);
@@ -108,7 +128,16 @@ int im_main(void) {
     if (!calculator_init(&app, &window)) return 1;
     if (fault == 'd') wait_ms(&window, 600);
     if (fault == 'n') wait_ms(&window, 60000);
-    window.event = fault == 'w' ? whole : fault == 'r' ? numbered : fault == 'x' ? stopped : leaking;
+    if (fault == 'e') {
+        usual = app.host.appearance;
+        app.host.appearance = large_text;
+    }
+    if (fault == 'p') window.paint = stopped_picture;
+    window.event = fault == 'w'   ? whole
+                   : fault == 'r' ? numbered
+                   : fault == 'x' ? stopped
+                   : fault == 'a' ? wrong_sum
+                                  : leaking;
     if (fault == 'r') {
         window.paint = stale;
         window.tick = catch_up;

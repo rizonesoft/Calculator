@@ -71,12 +71,12 @@ Sections: 33 | Checklist items: 204
 
 ### Phase 3: Endurance and release
 
-Sections: 2 | Checklist items: 11
+Sections: 2 | Checklist items: 12
 
 | Status | Reference   | Deliverable                        | Needs           | Items |
 | ------ | ----------- | ---------------------------------- | --------------- | ----- |
 | [ ]    | D01 T02 §26 | Answers to the OS roadmap          | none            | 3     |
-| [ ]    | D01 T02 §27 | Endurance, notices and the archive | display-session | 8     |
+| [ ]    | D01 T02 §27 | Endurance, notices and the archive | display-session | 9     |
 
 ### Phase 99: Manual, operator only
 
@@ -88,4 +88,4 @@ Sections: 1 | Checklist items: 3
 
 Progress: 14/45 verified sections, 8 withdrawn, 5 ready to run now.
 
-Checklist: 91/266 items completed (includes Commit items).
+Checklist: 91/267 items completed (includes Commit items).

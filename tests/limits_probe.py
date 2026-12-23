@@ -6,14 +6,15 @@ import os
 import statistics
 import subprocess
 import sys
+import threading
 import time
 import zlib
 
 MOVE, DOWN, UP, CHAR, KEY = 0x200, 0x201, 0x202, 0x102, 0x100
 DIGITS = [(x, y) for y in (300, 345, 390) for x in (45, 120, 200)]
-READOUT = (0, 72, 320, 82)
+READOUT, RESULT = (0, 72, 320, 82), (0, 96, 320, 58)
 ROUND = 27
-ANSWER = 5  # seconds a window may take for one message before it counts as stopped
+ANSWER = 5  # seconds a window may take for one message or picture before it counts as stopped
 
 
 class Memory(ct.Structure):
@@ -22,12 +23,26 @@ class Memory(ct.Structure):
                                                    'nonpaged', 'pagefile', 'peak_pagefile', 'private'))]
 
 
+def ticks(call, *before):
+    """The times that Windows gives, in units of 100 ns."""
+    times = [w.FILETIME() for _ in range(3 if not before else 4)]
+    assert call(*before, *map(ct.byref, times)), 'the times could not be read'
+    return [time.dwHighDateTime << 32 | time.dwLowDateTime for time in times]
+
+
+def start_time(clock, work, spare):
+    """The milliseconds that a start counts for. On a busy computer the clock shows how long the program waited for a
+    processor, up to ten times its own work. So with less than half of the processor spare its work counts."""
+    return clock if spare >= .5 else work
+
+
 class Probe:
     def __init__(self, command):
         self.user, self.kernel = ct.windll.user32, ct.windll.kernel32
         self.user.SetProcessDpiAwarenessContext(ct.c_void_p(-4))
         self.user.FindWindowW.restype = w.HWND
-        self.user.SendMessageTimeoutW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM, w.UINT, w.UINT, ct.c_void_p]
+        self.user.SendMessageW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
+        self.user.SendMessageW.restype = ct.c_ssize_t
         self.user.GetDC.argtypes, self.user.GetDC.restype = [w.HWND], w.HDC
         self.user.ReleaseDC.argtypes = [w.HWND, w.HDC]
         gdi = self.gdi = ct.windll.gdi32
@@ -37,9 +52,12 @@ class Probe:
         gdi.BitBlt.argtypes = [w.HDC, *[ct.c_int] * 4, w.HDC, ct.c_int, ct.c_int, w.DWORD]
         gdi.GetBitmapBits.argtypes = [w.HBITMAP, w.LONG, ct.c_void_p]
         gdi.DeleteObject.argtypes, gdi.DeleteDC.argtypes = [w.HGDIOBJ], [w.HDC]
+        begun = ticks(self.kernel.GetSystemTimes)
         start = time.perf_counter()
         self.app = subprocess.Popen(command)
         self.handle = w.HANDLE(int(self.app._handle))
+        self.asked = self.stopped = None
+        threading.Thread(target=self.watch, daemon=True).start()
         try:
             while not self.shown():
                 if self.app.poll() is not None or time.perf_counter() - start > 10:
@@ -48,7 +66,25 @@ class Probe:
         except BaseException:
             self.close()
             raise
-        self.start_ms = (time.perf_counter() - start) * 1000
+        clock = (time.perf_counter() - start) * 1000
+        idle, kernel, user = (now - then for now, then in zip(ticks(self.kernel.GetSystemTimes), begun))
+        self.start_ms = start_time(clock, self.seconds() * 1000, idle / (kernel + user))  # The kernel's holds the idle.
+        self.keys(command[1:] == ['key'])
+        self.keys(False)
+        corner = None
+        while corner != self.place(320, 481):  # Larger text makes the window grow after its first picture.
+            corner = self.place(320, 481)
+            self.settle()
+            time.sleep(.05)
+
+    def keys(self, shift):
+        """Windows gives a new program the keys that are down elsewhere, and on a desktop of its own none comes up again.
+        Shift alone makes Escape do nothing. So share the program's keys from here on, all of them up."""
+        thread = self.user.GetWindowThreadProcessId(self.window, None)
+        self.user.AttachThreadInput(self.kernel.GetCurrentThreadId(), thread, True)
+        state = (ct.c_ubyte * 256)()
+        state[0x10] = state[0xa0] = 0x80 if shift else 0
+        assert self.user.SetKeyboardState(state), 'the keys could not be released'
 
     def shown(self):
         """The first picture is there once a key can be told from the background beside it."""
@@ -59,9 +95,18 @@ class Probe:
         self.dpi = self.user.GetDpiForWindow(self.window)
         return len(set(self.pixels(0, 300, 45, 1))) > 1
 
+    def place(self, x, y):
+        """The pixel of a point of the usual page, in 96ths of an inch. Larger text makes the heading higher and the
+        window with it, and the keys and numbers move down by as much."""
+        client = w.RECT()
+        assert self.user.GetClientRect(self.window, ct.byref(client)), 'the window has no size'
+        down = max(0, round(client.bottom * 96 / self.dpi) - 481)
+        return int(x * client.right / 320 + .5), int((y + down) * self.dpi / 96 + .5)
+
     def pixels(self, x, y, width, height):
-        """What the window shows there now, in 96ths of an inch."""
-        x, y, width, height = ((v * self.dpi + 48) // 96 for v in (x, y, width, height))
+        """What the window shows there now."""
+        (x, y), (right, bottom) = self.place(x, y), self.place(x + width, y + height)
+        width, height = right - x, bottom - y
         source = self.user.GetDC(self.window)
         target = self.gdi.CreateCompatibleDC(source)
         bitmap = self.gdi.CreateCompatibleBitmap(source, width, height)
@@ -85,12 +130,29 @@ class Probe:
             self.app.kill()
         self.app.wait()
 
+    def watch(self):
+        """End a program that takes too long over one message or picture. The call that waits for it then returns."""
+        while self.app.poll() is None:
+            asked = self.asked
+            if asked and time.perf_counter() - asked > ANSWER:
+                self.stopped = True
+                self.app.kill()
+            time.sleep(.25)
+
+    def wait(self, call, *args):
+        self.asked = time.perf_counter()
+        answer = call(self.window, *args)
+        self.asked = None
+        if self.stopped:
+            raise AssertionError('Calculator stopped answering')
+        return answer
+
     def at(self, x, y):
-        return (y * self.dpi + 48) // 96 << 16 | (x * self.dpi + 48) // 96
+        x, y = self.place(x, y)
+        return y << 16 | x
 
     def send(self, message, key=0, position=0):
-        if not self.user.SendMessageTimeoutW(self.window, message, key, position, 2, ANSWER * 1000, None):
-            raise AssertionError('Calculator stopped answering')
+        self.wait(self.user.SendMessageW, message, key, position)
 
     def clear(self):
         self.send(KEY, 27)  # Escape is a key and no character.
@@ -105,7 +167,7 @@ class Probe:
     def settle(self):
         """Wait for the picture. The program may have begun to draw it by itself, so also wait until it answers."""
         self.send(0)
-        assert self.user.UpdateWindow(self.window)
+        assert self.wait(self.user.UpdateWindow), 'the window could not be drawn'
         self.send(0)
 
     def timed(self, name, message, key, position, area=None):
@@ -121,21 +183,30 @@ class Probe:
         return spent
 
     def seconds(self):
-        times = [w.FILETIME() for _ in range(4)]
-        assert self.kernel.GetProcessTimes(self.handle, *map(ct.byref, times))
-        return sum(t.dwHighDateTime << 32 | t.dwLowDateTime for t in times[2:]) / 1e7
+        return sum(ticks(self.kernel.GetProcessTimes, self.handle)[2:]) / 1e7
 
     def resources(self):
         self.settle()
         memory, handles = Memory(ct.sizeof(Memory)), w.DWORD()
         assert ct.windll.psapi.GetProcessMemoryInfo(self.handle, ct.byref(memory), ct.sizeof(memory))
         assert self.kernel.GetProcessHandleCount(self.handle, ct.byref(handles))
-        return dict(private_bytes=memory.private, handles=handles.value,
-                    gdi=self.user.GetGuiResources(self.handle, 0), user=self.user.GetGuiResources(self.handle, 1))
+        gdi, user = (self.user.GetGuiResources(self.handle, kind) for kind in (0, 1))
+        # A window has some of each, so none means that Windows did not count them.
+        assert gdi and user, 'Windows did not count the drawing objects'
+        return dict(private_bytes=memory.private, handles=handles.value, gdi=gdi, user=user)
+
+    def typed(self, text):
+        """The picture of a number that is typed and not worked out."""
+        self.clear()
+        for character in text:
+            self.send(CHAR, ord(character))
+        self.settle()
+        return self.look(RESULT)
 
     def act(self, count):
         """A person's sums: each action is a click, or a typed character, with the pointer moving between."""
         keys = [self.at(*DIGITS[0]), self.at(275, 390), self.at(*DIGITS[4]), self.at(275, 435)]
+        sums = [self.typed('12'), self.typed('15')]  # 7 + 5 is clicked and 7 + 8 typed
         self.clear()
         empty = self.look(READOUT)
         for i in range(count):
@@ -148,6 +219,8 @@ class Probe:
             self.settle()
             if (self.look(READOUT) == empty) != (i % 5 == 4):
                 raise AssertionError(f'action {i % 10} did not show')
+            if i % 5 == 3 and self.look(RESULT) != sums[i % 10 // 5]:
+                raise AssertionError(f'the sum of action {i % 10} is wrong')
 
 
 def idle(probe, seconds):
@@ -166,6 +239,8 @@ def picture(probe):
     """Each kind of input by the median of its samples: one busy moment of the computer is not a slow program."""
     samples = dict(hover=[], press=[], digit=[], operator=[])
     plus = probe.at(275, 390)
+    numbers = [probe.typed(digit) for digit in '789456123']
+    probe.clear()
     for i in range(ROUND):
         x, y = DIGITS[i % 9]
         key = probe.at(x, y)
@@ -173,6 +248,7 @@ def picture(probe):
         samples['hover'].append(probe.timed('hover', MOVE, 0, key))
         samples['press'].append(probe.timed('press', DOWN, 1, key, (x - 10, y - 10, 20, 20)))
         samples['digit'].append(probe.timed('digit', UP, 0, key, READOUT))
+        assert probe.look(RESULT) == numbers[i % 9], 'the digit is wrong'
         probe.send(MOVE, 0, plus)
         probe.send(DOWN, 1, plus)
         samples['operator'].append(probe.timed('operator', UP, 0, plus, READOUT))
@@ -212,6 +288,11 @@ if __name__ == '__main__':
     if os.environ.get('IMPOSSIBLE_PRIVATE_DESKTOP_ACTIVE') != '1':
         raise SystemExit('Run through test_limits.py on a private desktop')
     out, what, *command = sys.argv[1:]
-    result = {**measure(command, what.split(',')), 'done': what}
+    began = time.perf_counter()
+    try:
+        result = {**measure(command, what.split(',')), 'done': what}
+    except AssertionError as fault:  # The program is ended by now.
+        result = {'fault': str(fault), 'seconds': time.perf_counter() - began}
     with open(out, 'x', encoding='utf-8') as stream:
         json.dump(result, stream)
+    sys.exit('fault' in result)

@@ -789,7 +789,7 @@ static void print_part(const im_canvas *kept, const im_canvas *fresh) {
 }
 
 /* Draw what one input asked for over the last frame and the whole window beside it. Every pixel and every
- * described item must agree. Return the share of the window that was drawn, in thousandths. */
+ * described item must agree. Return the share of the window that was drawn, in thousandths and never less. */
 static int redraw(im_window *w, im_canvas *kept, im_canvas *fresh, bool handled) {
     Calculator *a = w->user;
     int64_t pixels = 0, window = (int64_t)kept->width * kept->height;
@@ -799,7 +799,8 @@ static int redraw(im_window *w, im_canvas *kept, im_canvas *fresh, bool handled)
     for (int i = 0; i < part_count; i++)
         pixels += (int64_t)(parts[i].right - parts[i].left) * (parts[i].bottom - parts[i].top);
     if (kept->full_redraw) pixels = window;
-    if (pixels) w->paint(w, kept);
+    if (!pixels) return 0; /* The next comparison finds what should have been drawn here. */
+    w->paint(w, kept);
     int count = a->body_count;
     RowItem body[sizeof a->body / sizeof *a->body];
     memcpy(body, a->body, sizeof body);
@@ -813,7 +814,7 @@ static int redraw(im_window *w, im_canvas *kept, im_canvas *fresh, bool handled)
     for (int64_t i = 0; i < window; i++) wrong += kept->pixels[i] != fresh->pixels[i];
     TEST(!wrong);
     if (wrong) print_part(kept, fresh);
-    return (int)(pixels * 1000 / window);
+    return (int)((pixels * 1000 + window - 1) / window);
 }
 
 static int fed(im_window *w, im_canvas *kept, im_canvas *fresh, im_event e) {
@@ -830,10 +831,55 @@ static int aimed(im_window *w, im_canvas *kept, im_canvas *fresh, int index, im_
                .x = r.x + r.w / 2, .y = r.y + r.h / 2});
 }
 
-/* The same window at every scale, from one to the next with a part still waiting. */
-static void scaled_redraw(im_window *w) {
+/* A press by mouse, finger or pen that moves a little on the key before it ends. */
+static void pressed_by(im_window *w, im_canvas *kept, im_canvas *fresh, int index, int device) {
+    const im_pointer_kind kinds[] = {IM_POINTER_KIND_MOUSE, IM_POINTER_KIND_TOUCH, IM_POINTER_KIND_PEN};
+    PadRect r;
+    TEST(calculator_bounds(w->user, index, &r));
+    bool mouse = !device;
+    im_event e = {.pointer_kind = kinds[device], .pointer_id = mouse ? 0 : 7, .x = r.x + r.w / 2, .y = r.y + r.h / 2};
+    if (mouse) e.mouse_button = IM_MOUSE_BUTTON_PRIMARY;
+    e.kind = mouse ? IM_POINTER_DOWN : IM_TOUCH_DOWN;
+    fed(w, kept, fresh, e);
+    e.kind = mouse ? IM_POINTER_MOVE : IM_TOUCH_MOVE;
+    fed(w, kept, fresh, e); /* A finger or pen has no hover before it touches. */
+    e.x++;
+    TEST(fed(w, kept, fresh, e) == 0);
+    e.kind = mouse ? IM_POINTER_UP : IM_TOUCH_UP;
+    fed(w, kept, fresh, e);
+    TEST(((Calculator *)w->user)->down == NO_CONTROL);
+}
+
+/* The share a hover may draw. The result alone is an eighth of the window, so passing over it draws more. */
+static int hover_share(int index) { return index == RESULT || index == RESULT + 1 ? 170 : 80; }
+
+/* The SDK draws the whole window after a change of its size, scale, colours or activation, whatever parts still wait. */
+static void change(im_window *w, im_canvas *kept, im_canvas *fresh, im_event_kind kind) {
+    w->event(w, &(im_event){.kind = kind, .active = w->active});
+    TEST(part_count > 0);
+    im_dirty_rect waiting[IM_WINDOW_MAX_DIRTY_RECTS];
+    memcpy(waiting, parts, sizeof waiting);
+    int count = part_count;
+    part_count = 0;
+    redraw(w, kept, fresh, true);
+    /* The parts that waited are drawn once more and change nothing. */
+    memcpy(parts, waiting, sizeof waiting);
+    part_count = count;
+    redraw(w, kept, fresh, false);
+}
+
+/* Leave a part to be drawn. */
+static void leave_waiting(im_window *w) {
+    part_count = 0;
+    w->event(w, &(im_event){.kind = IM_TEXT_INPUT, .codepoint = '4'});
+    TEST(part_count > 0);
+}
+
+/* The same window at every scale: a press by mouse, finger and pen, and every control under the pointer. */
+static void scaled_redraw(im_window *w, bool every) {
     Calculator *a = w->user;
-    const int scales[] = {100, 125, 150, 200, 300, 200, 150, 125, 100};
+    const int scales[] = {100, 125, 200, 300, 150};
+    leave_waiting(w);
     for (size_t i = 0; i < sizeof scales / sizeof *scales; i++) {
         im_canvas kept = {.width = 320 * scales[i] / 100,
                           .height = (481 * scales[i] + 50) / 100,
@@ -844,21 +890,17 @@ static void scaled_redraw(im_window *w) {
         fresh.pixels = im_alloc(size);
         TEST(kept.pixels && fresh.pixels);
         if (kept.pixels && fresh.pixels) {
-            /* The SDK draws a window whole after a change of size, whatever still waited. */
-            part_count = 0;
-            redraw(w, &kept, &fresh, true);
-            aimed(w, &kept, &fresh, 14, IM_POINTER_MOVE);
-            aimed(w, &kept, &fresh, 14, IM_POINTER_DOWN);
-            TEST(a->down == 14);
-            aimed(w, &kept, &fresh, 14, IM_POINTER_UP);
-            fed(w, &kept, &fresh, (im_event){.kind = IM_TEXT_INPUT, .codepoint = '+'});
-            part_count = 0;
-            w->event(w, &(im_event){.kind = IM_TEXT_INPUT, .codepoint = '4'});
-            TEST(part_count > 0);
+            change(w, &kept, &fresh, IM_DPI_CHANGED);
+            const int keys[] = {14, 24, 2};
+            for (int device = 0; device < 3; device++) pressed_by(w, &kept, &fresh, keys[device], device);
+            for (int k = 0; every && k <= HISTORY; k++)
+                TEST(aimed(w, &kept, &fresh, k, IM_POINTER_MOVE) <= hover_share(k));
+            leave_waiting(w);
         }
         im_free(kept.pixels);
         im_free(fresh.pixels);
     }
+    TEST(!a->failed);
 }
 
 /* Nothing but the asked part may reach the window, and no memory for the background changes no pixel. */
@@ -917,7 +959,7 @@ static void kept_background(im_window *w, im_canvas *kept, im_canvas *fresh) {
 
 static bool take_size(im_window *w, int width, int height) { return (void)w, (void)width, (void)height, true; }
 
-static void partial_redraw(void) {
+static void partial_redraw(int theme) {
     Calculator a;
     im_window w;
     if (!calculator_init(&a, &w)) {
@@ -930,30 +972,32 @@ static void partial_redraw(void) {
     a.invalidate = collect;
     a.set_minimum = a.set_client = take_size;
     a.host.clipboard_set_utf8 = write_text;
-    im_canvas kept = {.width = 480, .height = 722, .scale = 1.5f};
+    im_canvas kept = {.width = 320, .height = 481, .scale = 1};
     size_t size = (size_t)kept.width * kept.height * sizeof(uint32_t);
     kept.pixels = im_alloc(size);
     im_canvas fresh = kept;
     fresh.pixels = im_alloc(size);
     TEST(kept.pixels && fresh.pixels);
     int before = failures;
-    for (int style = 0; style < 9 && kept.pixels && fresh.pixels && failures == before; style++) {
-        /* Light, dark and contrast, each on Mica, opaque and inactive. */
+    bool first = true;
+    for (int style = theme * 3; style < theme * 3 + 3 && kept.pixels && fresh.pixels && failures == before; style++) {
+        /* On Mica, opaque and inactive. */
         im_appearance_defaults(&system_style);
         system_style.transparency_enabled = true;
         a.theme = style / 3 == 0 ? FORCE_LIGHT : style / 3 == 1 ? FORCE_DARK : FOLLOW_SYSTEM;
         if (style / 3 == 2) TEST(contrast(NULL, &system_style) == IM_HOST_OK);
         w.backdrop_active = style % 3 != 1;
         w.active = style % 3 != 2;
-        part_count = 0;
-        redraw(&w, &kept, &fresh, true);
+        if (first) redraw(&w, &kept, &fresh, true);
+        else change(&w, &kept, &fresh, IM_THEME_CHANGED);
+        first = false;
         for (int i = 0; i <= HISTORY; i++) {
-            TEST(aimed(&w, &kept, &fresh, i, IM_POINTER_MOVE) <= 300);
+            TEST(aimed(&w, &kept, &fresh, i, IM_POINTER_MOVE) <= hover_share(i));
             TEST(aimed(&w, &kept, &fresh, i, IM_POINTER_MOVE) == 0);
         }
         /* Neighbouring keys: the keys alone, then a press, and a digit with its number. */
         aimed(&w, &kept, &fresh, 13, IM_POINTER_MOVE);
-        TEST(aimed(&w, &kept, &fresh, 14, IM_POINTER_MOVE) <= 80);
+        aimed(&w, &kept, &fresh, 14, IM_POINTER_MOVE);
         TEST(aimed(&w, &kept, &fresh, 14, IM_POINTER_DOWN) <= 40);
         TEST(aimed(&w, &kept, &fresh, 14, IM_POINTER_UP) <= 300);
         /* What is described changes with what is drawn. */
@@ -971,11 +1015,10 @@ static void partial_redraw(void) {
         im_event contact = {.pointer_id = 7, .x = digit.x + 9, .y = digit.y + 9};
         for (int kind = 0; kind < 2; kind++) {
             contact.pointer_kind = kind ? IM_POINTER_KIND_PEN : IM_POINTER_KIND_TOUCH;
-            im_event_kind steps[] = {IM_TOUCH_DOWN, IM_TOUCH_UP, IM_TOUCH_DOWN, IM_TOUCH_CANCEL};
-            for (int i = 0; i < 4; i++) {
-                contact.kind = steps[i];
-                fed(&w, &kept, &fresh, contact);
-            }
+            contact.kind = IM_TOUCH_DOWN;
+            fed(&w, &kept, &fresh, contact);
+            contact.kind = IM_TOUCH_CANCEL;
+            fed(&w, &kept, &fresh, contact);
         }
         part_count = 0;
         for (const char *several = "7+8"; *several; several++)
@@ -987,10 +1030,8 @@ static void partial_redraw(void) {
         TEST(fed(&w, &kept, &fresh, (im_event){.kind = IM_KEY_DOWN, .key = 8}) <= 300);
         w.event(&w, &(im_event){.kind = IM_KEY_UP, .key = 8});
         /* Every key, long numbers with their scroll, an error, and focus on each control. */
-        for (int i = 0; i < RESULT; i++) {
-            aimed(&w, &kept, &fresh, i, IM_POINTER_DOWN);
-            aimed(&w, &kept, &fresh, i, IM_POINTER_UP);
-        }
+        for (int device = 0; device < 3; device++)
+            for (int i = 0; i < RESULT; i++) pressed_by(&w, &kept, &fresh, i, device);
         const char *text = "\0331234567890123456789+2-3*4\0331/0=5\0331/3=";
         for (; *text; text++)
             if (*text == 27) fed(&w, &kept, &fresh, (im_event){.kind = IM_KEY_DOWN, .key = 27}),
@@ -1034,8 +1075,25 @@ static void partial_redraw(void) {
         fed(&w, &kept, &fresh, (im_event){.kind = IM_KEY_UP, .key = '1'});
         TEST(a.page == STANDARD_PAGE);
         kept_background(&w, &kept, &fresh);
+        /* Mica or not and active or not change the background, never a key: walk over the keys once for each theme. */
+        scaled_redraw(&w, style % 3 == 0);
+        /* Back at this scale, then other text, other colours and another activation, each with a part waiting. */
+        change(&w, &kept, &fresh, IM_DPI_CHANGED);
+        for (int large = 1; large >= 0; large--) {
+            leave_waiting(&w);
+            system_style.text_scale_percent = large ? 200 : 100;
+            change(&w, &kept, &fresh, IM_THEME_CHANGED);
+        }
+        for (int back = 0; back < 2; back++) {
+            leave_waiting(&w);
+            system_style.transparency_enabled = back;
+            change(&w, &kept, &fresh, IM_THEME_CHANGED);
+            leave_waiting(&w);
+            w.active = !w.active;
+            change(&w, &kept, &fresh, IM_WINDOW_ACTIVE_CHANGED);
+        }
+        leave_waiting(&w); /* for the next look */
     }
-    scaled_redraw(&w);
     im_free(kept.pixels);
     im_free(fresh.pixels);
     calculator_free(&a);
@@ -2245,7 +2303,16 @@ int im_main(void) {
     bool fit_dark = args && count == 2 && im_equal(args[1], "--fit-dark");
     bool fit_light = args && count == 2 && im_equal(args[1], "--fit-light");
     bool controls = args && count == 2 && im_equal(args[1], "--controls");
+    const char *themes[] = {"--redraw-light", "--redraw-dark", "--redraw-contrast"};
+    int redrawn = -1;
+    for (int i = 0; i < 3; i++)
+        if (args && count == 2 && im_equal(args[1], themes[i])) redrawn = i;
     im_args_free(args);
+    if (redrawn >= 0) {
+        partial_redraw(redrawn);
+        TEST(im_window_open_count() == 0);
+        return failures ? 1 : 0;
+    }
     if (fit_dark || fit_light) {
         fitting(fit_light);
         TEST(calc_live_bytes() == 0 && im_window_open_count() == 0);
@@ -2401,7 +2468,6 @@ int im_main(void) {
     row_states(&w);
     pages_test(&w);
     calculator_free(&a);
-    partial_redraw();
     TEST(calc_live_bytes() == 0 && im_window_open_count() == 0);
     return failures ? 1 : 0;
 }

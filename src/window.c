@@ -292,12 +292,15 @@ bool calculator_caption(im_window *w, im_surface *s, bool accent) {
     int height = caption_height(&s->palette, a->page, a->row.text_scale);
     im_fixed left = 0, right = 138 * IM_ONE;
     if (w->state) {
+        /* The title bar's height joins the client, so keep the size from before it. */
+        int client_width = w->width > w->min_width ? w->width : w->min_width;
+        int client_height = w->height > w->min_height ? w->height : w->min_height;
         if (a->caption_height != height) {
             if (!a->set_caption(w, height, calculator_caption_hit)) return false;
             a->caption_height = height;
         }
         if (!a->caption_ready) {
-            if (im_window_get_state(w) == IM_WINDOW_NORMAL && !a->set_client(w, w->width, w->height))
+            if (im_window_get_state(w) == IM_WINDOW_NORMAL && !a->set_client(w, client_width, client_height))
                 return false;
             if (!im_window_set_icon_rgba(w, identity_64, 64, 64)) return false;
             a->caption_ready = true;

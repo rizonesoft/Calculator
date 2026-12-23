@@ -24,6 +24,15 @@ class Engine(unittest.TestCase):
         self.run_program("standard-tests.exe", "--controls")
         self.run_program("Calculator.exe", "--one-frame")
 
+    def test_redraw_light(self):
+        self.run_program("standard-tests.exe", "--redraw-light")
+
+    def test_redraw_dark(self):
+        self.run_program("standard-tests.exe", "--redraw-dark")
+
+    def test_redraw_contrast(self):
+        self.run_program("standard-tests.exe", "--redraw-contrast")
+
     def test_standard_fit_dark(self):
         self.run_program("standard-tests.exe", "--fit-dark")
 

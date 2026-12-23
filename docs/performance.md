@@ -21,14 +21,15 @@ Measured on 2026-12-23 one after another with the same probe: Windows 11, Intel 
 | Memory growth, 100 to 1,000 actions | 1,036,288 | 1,110,016 | 790,528 | 1,048,576 |
 | Growth of handles | none | none | none | 0 |
 | Growth of GDI and USER objects | none | none | none | 0 |
-| Program size in bytes | 3,441,152 | 3,444,224 | 3,448,832 | 3,793,715 |
+| Program size in bytes | 3,441,152 | 3,444,224 | 3,449,344 | 3,793,715 |
 
 The kept background costs about 0.9 MB of memory. That is the price of the faster redraw.
 
 ## What the numbers do not say
 
 - The growth in memory is not a leak: a run of 10,000 actions rose to 11.2 MB at 4,000 and stood at 11.4 MB at the end, with no more handles or objects.
-- The times depend on the computer and on what else it does. With three probes at once and a busy processor the start took 481 ms. A time fails only when it is over its limit in three rounds. The count of drawn pixels in `tests/standard_tests.c` does not depend on the computer and catches a redraw of the whole window.
+- The times depend on the computer and on what else it does. A time fails only when it is over its limit in three rounds. A start waits for a processor when others use them all: on the busy computer 40 starts took 476 to 2,664 ms, while the program itself worked 172 to 281 ms in each. So with less than half of the processor spare, the program's own processor time counts for the start. The count of drawn pixels in `tests/standard_tests.c` does not depend on the computer and catches a redraw of too much on any.
+- Larger text moves the keys and makes the window higher. The probe finds them there too, and a run at 200 percent text proves it.
 - The limit for memory is the highest of the runs above plus a tenth, the one for size is the program plus a tenth.
 - On a private desktop Windows takes the hover away before it is drawn. The hover time is therefore the time of the drawing, and the look of a hover is proved in `tests/standard_tests.c`.
 - The page looks as it did. Next to c89eec8, 121 to 157 of its 153,920 pixels differ, all in and beside the column of operators, on the edges of its symbols, each by one step of 255, because the SDK now draws through a clip.

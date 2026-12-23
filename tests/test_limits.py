@@ -10,8 +10,9 @@ import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'tools'))
+sys.path[:0] = [str(ROOT / 'tools'), str(ROOT / 'tests')]
 import check_native as native
+from limits_probe import start_time
 
 BUILD = Path(os.environ['IMPOSSIBLE_BUILD'])
 LIMITS = json.loads((ROOT / 'tests/limits.json').read_text(encoding='utf-8'))
@@ -20,12 +21,22 @@ PARTS = {'start': ['start_ms'], 'idle': ['idle_cpu_ms'], 'picture': ['hover_ms',
 MEASURED = {'program_bytes', *(name for names in PARTS.values() for name in names)}
 
 
+class Fault(Exception):
+    """What the probe saw the program do wrong, and after how many seconds it had ended the program."""
+
+
 def probe(what, *command):
     python = sys.executable if os.name == 'nt' else os.getenv('WINDOWS_PYTHON', 'python.exe')
     with tempfile.TemporaryDirectory(prefix='limits ', dir=native.capture_temp()) as temp:
         out = Path(temp) / 'found.json'
-        native.launch([python, '-I', native.windows_path(ROOT / 'tests/limits_probe.py'), native.windows_path(out),
-                       what, native.windows_path(command[0]), *command[1:]], True, 120)
+        try:
+            native.launch([python, '-I', native.windows_path(ROOT / 'tests/limits_probe.py'), native.windows_path(out),
+                           what, native.windows_path(command[0]), *command[1:]], True, 120)
+        except ValueError:
+            if out.is_file():
+                fault = json.loads(out.read_text(encoding='utf-8'))
+                raise Fault(fault['fault'], fault['seconds']) from None
+            raise
         return result(out.read_text(encoding='utf-8'), what)
 
 
@@ -47,6 +58,16 @@ def over(found, limits):
     return {name: (found[name], limits[name]) for name in sorted(names) if found[name] > limits[name]}
 
 
+def steady(measure, limits):
+    """A busy computer makes a time longer, so a time is over its limit only when it is in each of three rounds."""
+    least = {}
+    for _ in range(3):
+        least = {name: min(value, least.get(name, value)) for name, value in measure().items()}
+        if not over(least, limits):
+            break
+    return least
+
+
 class Limits(unittest.TestCase):
     def test_every_limit_is_known(self):
         self.assertEqual(LIMITS.keys(), MEASURED)
@@ -66,14 +87,22 @@ class Limits(unittest.TestCase):
             with self.assertRaises(ValueError):
                 result(json.dumps(bad), 'start,idle')
 
+    def test_a_time_fails_only_in_three_rounds(self):
+        fast = {'hover_ms': 1, 'press_ms': 1, 'digit_ms': 1}
+        rounds = iter([{**fast, name: 51} for name in fast])
+        self.assertEqual(over(steady(lambda: next(rounds), LIMITS), LIMITS), {})
+        rounds = iter([{**fast, 'press_ms': 60}, {**fast, 'press_ms': 51}, {**fast, 'press_ms': 70}])
+        self.assertEqual(over(steady(lambda: next(rounds), LIMITS), LIMITS), {'press_ms': (51, 50)})
+
+    def test_a_start_that_waits_for_the_computer_counts_its_work(self):
+        self.assertEqual(start_time(1500, 230, .1), 230)
+        self.assertEqual(start_time(600, 230, .5), 600)  # A quiet computer is no excuse.
+        self.assertEqual(start_time(1500, 700, .1), 700)
+
     def test_program(self):
         program = BUILD / 'Calculator.exe'
         found = probe('resources', program)
-        # A busy computer makes a time longer, so a time is over its limit only when it is in three rounds.
-        for _ in range(3):
-            found.update(probe('start,idle,picture', program))
-            if not over(found, LIMITS).keys() & {name for part in ('start', 'idle', 'picture') for name in PARTS[part]}:
-                break
+        found.update(steady(lambda: probe('start,idle,picture', program), LIMITS))
         found['program_bytes'] = (BUILD / 'Calculator.exe').stat().st_size
         print(json.dumps(found), flush=True)
         self.assertEqual(found.keys() - {'dpi'}, MEASURED)
@@ -93,18 +122,30 @@ class Limits(unittest.TestCase):
                     found = over(run.result(), LIMITS)
                     self.assertLessEqual(caught, found.keys(), found)
 
-    def test_a_program_that_does_not_answer_is_ended(self):
-        cases = (('readout', 'picture'), ('never', 'start'), ('x-stops', 'picture'))
+    def test_a_program_that_goes_wrong_is_named_and_ended(self):
+        cases = (('readout', 'picture', 'the digit did not show'),
+                 ('arithmetic', 'resources', 'the sum of action 8 is wrong'),
+                 ('never', 'start', 'Calculator did not show its keys'),
+                 ('x-stops', 'picture', 'Calculator stopped answering'),
+                 ('picture-stops', 'picture', 'Calculator stopped answering'))
+        faults = BUILD / 'limit-faults.exe'
         with ThreadPoolExecutor(2) as pool:
-            runs = [(fault, pool.submit(self.ended, fault, what)) for fault, what in cases]
-            for fault, run in runs:
+            runs = [(fault, seen, pool.submit(probe, what, faults, fault)) for fault, what, seen in cases]
+            for fault, seen, run in runs:
                 with self.subTest(fault=fault):
-                    self.assertLess(run.result(), 30 + native.STARTUP)
+                    with self.assertRaises(Fault) as caught:
+                        run.result()
+                    self.assertEqual(caught.exception.args[0], seen)
+                    self.assertLess(caught.exception.args[1], 30)
         tasks = ['tasklist.exe', '/fi', 'imagename eq limit-faults.exe', '/fo', 'csv', '/nh']
         self.assertNotIn('limit-faults', subprocess.run(tasks, capture_output=True, text=True, timeout=30).stdout)
 
-    def ended(self, fault, what):
-        start = time.monotonic()
-        with self.assertRaises(ValueError):  # The probe itself fails, before its time is over.
-            probe(what, BUILD / 'limit-faults.exe', fault)
-        return time.monotonic() - start
+    def test_the_probe_finds_the_keys_with_larger_text(self):
+        found = probe('picture,resources', BUILD / 'limit-faults.exe', 'enlarged')
+        self.assertEqual(found['handles_growth'], 0)
+
+    def test_a_key_held_elsewhere_changes_no_sum(self):
+        """Another program's Shift, held while Calculator starts, once made Escape do nothing for the whole run."""
+        found = probe('resources', BUILD / 'limit-faults.exe', 'key')
+        self.assertEqual(found['handles_growth'], 0)
+
