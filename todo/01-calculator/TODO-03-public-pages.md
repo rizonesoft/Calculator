@@ -72,6 +72,8 @@ The first thing a person sees. The prose is the program's own; the layout follow
 
 ## 2. Screenshots of the real program
 
+> **Started:** 2026-12-23T10:11Z
+
 Pictures of the program, never of the design's frames. The SDK's `tools/program_pages.py screenshots` takes them from `Calculator-capture.exe` and refuses one that is old, empty, cut or the same in both themes.
 
 **Phase:** 2
@@ -91,6 +93,8 @@ Pictures of the program, never of the design's frames. The SDK's `tools/program_
 **Test checkpoint:** `bosun run -- python3 ../SDK/tools/app_build.py .` ends with the pinned SDK's check of the README and the pictures and exits 0, and that check fails when one pixel of a picture is changed.
 
 ## 3. User documentation
+
+> **Started:** 2026-12-23T10:11Z
 
 What a person needs to use Calculator, for the pages that work. A page of the program that is finished later adds its own part in its own section.
 
@@ -115,6 +119,8 @@ What a person needs to use Calculator, for the pages that work. A page of the pr
 
 ## 4. Repository facts and links
 
+> **Started:** 2026-12-23T10:11Z
+
 What GitHub shows beside the code, from the same facts as the README.
 
 **Phase:** 2
@@ -137,12 +143,16 @@ What GitHub shows beside the code, from the same facts as the README.
 
 ## 5. Drift check and automatic repair
 
+> **Started:** 2026-12-23T11:17Z
+
+**Corrected 2026-12-23:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-23T10:11Z; its review chain is kept as `docs/reviews/01-calculator/D01-T03-s5-chain1.md`.
+
 The operator asked for "drift detection and automatic repair". The SDK owns the tools: `app_build.py` ends with the check of the pages, and `program-repair.yml` puts the generated parts, copies and the pin right once a day and keeps one issue for what a person has to do.
 
 **Phase:** 2
 **Needs:** none
 **Surface:** no
-**Threat model:** GitHub-hosted runners; the shared workflows are those of Impossible SDK, a repository of the same owner; only the repair job may write contents and issues, and only the site job may publish; a pull request starts neither; a repair and a push at the same time end with the repair refused and tried again the next day; no secret is named.
+**Threat model:** GitHub-hosted runners; the shared workflows are those of Impossible SDK, a repository of the same owner; only the repair job may write contents and issues, and only the site job may publish; a pull request starts neither; a push during a repair is never overwritten, because the repair starts again from the new `main`, three times at most, and leaves the rest to the next day; a run that is stopped, or a GitHub that gives no answer, leaves `main` and the open issues as they were; an issue counts as the repair's own by its title and first words, so a stranger who copies both has it edited or closed, which harms nothing; no secret is named.
 
 **Build order:**
 
@@ -157,6 +167,8 @@ The operator asked for "drift detection and automatic repair". The SDK owns the 
 **Test checkpoint:** `gh run view <the run of the findings file> --json conclusion,event,headSha,jobs` shows the repair job done on that commit, and `python3 ../SDK/tools/program_pages.py check . --no-pictures` exits 0, names the target after one link of `README.md` is broken, and exits 0 again after it is mended.
 
 ## 6. Website
+
+> **Started:** 2026-12-23T10:11Z
 
 A home page and the documentation at `calculator.impossibleos.co`, made by the SDK's kit for programs. On 2026-12-23 the name already led to GitHub Pages and answered 404.
 

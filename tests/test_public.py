@@ -81,14 +81,25 @@ def broken(text, folder, files):
     return [link for link in local if posixpath.normpath(posixpath.join(folder, link.split('#')[0])) not in files]
 
 
+def opened():
+    """The pages that the window has."""
+    pages = re.findall(r'_PAGE\] = \{"([^"]+)", (?:"([^"]+)"|NULL)', read('src/window.c'))
+    assert len(pages) == read('src/window.c').count('_PAGE] = {')
+    return {title or name.replace('-', ' ').capitalize() for name, title in pages}
+
+
 def wrong_pages(text, plan):
-    """The pages without a row or a section, and those whose state is not that of their section in the plan."""
+    """The pages without a row or a section, and those whose state is not that of their section in the plan and that of
+    the window: done, a page that opens and is not done, or none."""
     rows = dict(re.findall(r'^\| ([A-Z][\w ]+) \| (\S+) \|', text, re.M))
     done = {int(n) for n in re.findall(r'^\| \d+ \| §(\d+) \|.*\| \[x\] \|', plan, re.M)}
     words = dict(re.findall(r'^\| ([A-Z][\w ]+) \| \S+ \| (.+) \|$', text, re.M))
     return sorted(page for page in rows.keys() | SECTIONS.keys()
-                  if page not in rows or page not in SECTIONS or (rows[page] == '✅') != (SECTIONS[page] in done)
-                  or bool(re.search(r'(?i)\bnot\b.* yet\b', words[page])) != (SECTIONS[page] not in done))
+                  if page not in rows or page not in SECTIONS
+                  or rows[page] != ('✅' if SECTIONS[page] in done else '🚧' if words[page].startswith('Opens') else '📋')
+                  or bool(re.search(r'(?i)\bnot\b.* yet\b', words[page])) != (SECTIONS[page] not in done)
+                  or rows[page] == '🚧' and page not in opened()
+                  or rows[page] == '📋' and not words[page].startswith('Not in the window yet.'))
 
 
 def unfinished(text, plan):
@@ -176,10 +187,11 @@ class Public(unittest.TestCase):
         self.assertEqual(wrong_pages(text, later), ['Scientific'])  # The page falls behind when a section is done.
         boast = text.replace('Opens and takes typed sums. Its keys are not there yet.', 'Fully working.')
         self.assertEqual(wrong_pages(boast, plan), ['Scientific'])
-        pages = re.findall(r'_PAGE\] = \{"([^"]+)", (?:"([^"]+)"|NULL)', read('src/window.c'))
-        self.assertEqual(len(pages), read('src/window.c').count('_PAGE] = {'))
-        shown = {title or name.replace('-', ' ').capitalize() for name, title in pages}
-        self.assertLessEqual(shown, SECTIONS.keys())
+        for right, wrong in (('| Scientific | 🚧', '| Scientific | 📋'), ('| Scientific | 🚧', '| Scientific | ❓'),
+                             ('Opens and takes typed sums. Its', 'Not in the window yet. Its')):
+            self.assertEqual(wrong_pages(text.replace(right, wrong), plan), ['Scientific'])
+        self.assertEqual(wrong_pages(text.replace('| Settings | 📋', '| Settings | 🚧'), plan), ['Settings'])
+        self.assertLessEqual(opened(), SECTIONS.keys())
 
     def test_the_guide_names_every_key(self):
         """tests/engine_tests.c presses every key of the buttons. Here are those of the window."""

@@ -13,7 +13,7 @@ import threading
 
 from playwright.sync_api import sync_playwright
 
-GUIDE = {'standard', 'keys', 'files', 'accessibility'}
+GUIDE = {'standard': 'Standard', 'keys': 'Keys', 'files': 'Files and settings', 'accessibility': 'Accessibility'}
 SEARCHES = {'percent': 'docs/standard.html', 'screen reader': 'docs/accessibility.html', 'copy': 'docs/standard.html'}
 REPOSITORY = 'https://github.com/rizonesoft/Calculator'
 BUILD = ['git clone https://github.com/rizonesoft/ImpossibleSDK.git SDK', f'git clone {REPOSITORY}.git Calculator',
@@ -37,16 +37,20 @@ def look(site):
             page = browser.new_context(permissions=['clipboard-read', 'clipboard-write']).new_page()
             page.set_default_timeout(10_000)
 
-            def leads(address, wanted):
-                page.goto(base + address)
+            def leads(address, wanted, heading):
+                answer = page.goto(base + address)
+                shown = page.inner_text('h1') if answer.ok and page.locator('h1').count() == 1 else None
+                if shown is None or heading not in shown:
+                    return faults.append(f'{address or "the home page"}: is not there, or is not "{heading}"')
                 there = set(page.eval_on_selector_all('a[href]', 'all => all.map(a => a.href)'))
                 faults.extend(f'{address or "the home page"}: does not lead to {one}'
                               for one in sorted(wanted) if one not in there)
 
             pages = {f'{base}docs/{name}.html' for name in GUIDE}
-            leads('', {f'{base}docs/', REPOSITORY})  # the README there says what works
-            for address in ('docs/', *(f'docs/{name}.html' for name in sorted(GUIDE))):
-                leads(address, pages)
+            leads('', {f'{base}docs/', REPOSITORY}, 'Calculator')  # the README there says what works
+            leads('docs/', pages, 'Documentation')
+            for name, heading in GUIDE.items():
+                leads(f'docs/{name}.html', pages, heading)
             for words, wanted in SEARCHES.items():
                 page.goto(f'{base}docs/')
                 page.fill('#q', words)

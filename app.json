@@ -30,7 +30,7 @@
       "gplv3",
       "impossible-os"
     ],
-    "address": null,
+    "address": "https://calculator.impossibleos.co/",
     "repository": "https://github.com/rizonesoft/Calculator",
     "highlights": [
       "Exact numbers: 0.1 plus 0.2 is 0.3, because the engine uses no floating point.",

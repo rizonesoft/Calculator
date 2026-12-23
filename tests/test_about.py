@@ -48,9 +48,9 @@ class About(unittest.TestCase):
         self.assertEqual(about.follow(MANIFEST, hub), (now, now))
         self.assertEqual(hub.writes, 2)
         there = copy.deepcopy(MANIFEST)  # GitHub may leave out the last stroke of an address
-        there['page']['address'] = 'https://calculator.impossibleos.co/'
+        there['page']['address'] = 'https://another.example/'
         about.follow(there, hub)
-        hub.has['homepage'] = 'https://calculator.impossibleos.co'
+        hub.has['homepage'] = 'https://another.example'
         about.follow(there, hub)
         self.assertEqual(hub.writes, 4)
 

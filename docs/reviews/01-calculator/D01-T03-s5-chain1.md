@@ -56,3 +56,49 @@ OVERALL: needs-attention
 - Planned: gap 6, the guide says that a repair tries again at once in e4cb6611a765b1e64317bfa4a6af35a1b9ba8314
 - Planned: gap 7, the behaviour after an interruption and the ownership of issues are tied to the tests of the SDK in e4cb6611a765b1e64317bfa4a6af35a1b9ba8314
 - Planned: gap 8, the link is broken on a clean state and named and mended in e4cb6611a765b1e64317bfa4a6af35a1b9ba8314
+
+## Round 1: astra (`gpt-6.3-astra` via `codex`)
+
+- Writer: claude
+- Writer model: claude-opus-5-6
+- Run: 2026-12-23T10:54:27Z
+- Candidate: 5c8d5e46901ddd417f19f225c61ff5346b053a9f
+- Effort: medium
+- Lenses: adversarial, integration, source-defect, consistency, quality, optimization
+- Lines: 34
+- Digest: 8da187f81aff9bf9
+
+## adversarial: needs-attention
+
+1. **P2.** Publication can use a revision that failed Calculator’s checks. `.github/workflows/site.yml:31,60-61` checks out `main` for inspection, then delegates publication without passing the inspected commit. **Path:** A second push lands after `look` succeeds and before the shared workflow checks out the program, once `page.address` is configured. **Evidence:** traced through ImpossibleSDK `program-site.yml:42,79,90-93,106`. The publisher resolves `github.ref_name` again and can deploy the second revision independently of its own failed `look` job. Reproduce by pushing a revision that breaks a Calculator-specific page assertion during that interval.
+
+## integration: needs-attention
+
+2. **P1.** Automatic banner updates cannot pass their own proof. `tests/test_public.py:269-277` requires each banner and social preview to match the fixed digest in `identity/README.md:9-11`. **Path:** Impossible Brand publishes a replacement banner and the scheduled repair copies it into Calculator. **Evidence:** traced against SDK commit `26d28110`, `tools/family_sync.py:682-686`. The repair replaces only the image and invokes the full proof before committing. The unchanged digest rejects every genuine replacement. Reproduce by changing a banner in Brand and running the copy repair. The repair needs to update the provenance and checksums together with the approved pictures.
+
+## source-defect: needs-attention
+
+3. **P3.** The documented push-race behavior contradicts the accepted threat model. `docs/building.md:40` promises an immediate retry, while the accepted model requires refusal until the next day. The documentation follows the implementation in SDK `tools/program_repair.py:35-56`, which attempts publication up to three times, and the §5 checklist explicitly requests that behavior. Reproduce by comparing those sources with the section’s threat model. The governing contract needs reconciliation.
+
+## consistency: approve
+
+No additional findings.
+
+## quality: needs-attention
+
+4. **P1.** The daily check accepts incorrect arithmetic examples. `tests/test_public.py:194-206` validates example syntax without checking the displayed result. `.github/workflows/site.yml:39,52-57` never runs the engine tests that evaluate those examples. **Path:** A guide editor changes the displayed result of `3 + 4` from `7` to `8` on a day when no automatic repair is necessary. **Evidence:** ran an in-memory substitution through `python3 -B -c` calling `tests.test_public.FIXTURE.examples` on `docs/guide/standard.md`. It returned `(['3', '+', '4', '='], '8')` without rejecting it. The actual arithmetic comparison lives in `tests/engine_tests.c:317`, outside the daily inspection. The separate push build does not gate this publication workflow.
+
+5. **P2.** The page-state check treats planned and in-progress pages as interchangeable. `tests/test_public.py:84-91` distinguishes only completed from incomplete, despite the three states defined in `README.md:57`. **Path:** A README editor marks Scientific as planned even though its window already opens. **Evidence:** ran `python3 -B -c 'import tests.test_public as t; print(t.wrong_pages(t.read("README.md").replace("| Scientific | 🚧","| Scientific | 📋"), t.read("todo/01-calculator/TODO-02-windows-11-design.md")))'`. It returned `[]`. The test also accepts arbitrary non-completion symbols on unfinished rows.
+
+## optimization: approve
+
+No measured target violation identified.
+
+LENS adversarial: findings
+LENS integration: findings
+LENS source-defect: findings
+LENS consistency: clean
+LENS quality: findings
+LENS optimization: clean
+HIGHEST: P1
+OVERALL: needs-attention

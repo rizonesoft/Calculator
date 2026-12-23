@@ -12,7 +12,7 @@ permissions:
 
 # Once a day the generated parts of README.md are put right, and an issue says what a person has to do.
 # Impossible SDK builds the website from app.json, identity/ and docs/guide. It publishes once page.address is set, and
-# only what passed: the text of this program (tests/test_public.py) and what is its own on the site (tests/site_check.py).
+# only what passed: the text of this program (tests/test_public.py, tests/engine_tests.c) and what is its own on the site (tests/site_check.py).
 jobs:
   repair:
     if: github.event_name != 'push'
@@ -24,7 +24,9 @@ jobs:
     needs: repair
     if: "!cancelled()" # a repair that failed has its issue, and the pages are looked at all the same
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    outputs:
+      commit: ${{ steps.main.outputs.commit }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -34,6 +36,9 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
+      - name: The commit that is looked at
+        id: main
+        run: echo "commit=$(git -C Calculator rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: What the pages say is so
         working-directory: Calculator
         run: python -m unittest tests.test_public
@@ -49,6 +54,15 @@ jobs:
           ref: ${{ steps.sdk.outputs.commit }}
           path: SDK
           persist-credentials: false
+      - name: A C23 compiler
+        run: |
+          if ! echo 'int x;' | cc -std=gnu23 -x c -c -o /dev/null - 2>/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y gcc-14
+            echo CC=gcc-14 >> "$GITHUB_ENV"
+          fi
+      - name: The examples and keys of the guide, pressed by the engine
+        run: Calculator/tools/sanitize.sh SDK
       - name: What is Calculator's own on the website
         run: |
           python -m pip install --disable-pip-version-check -r Calculator/tools/ci-requirements.txt
@@ -59,6 +73,8 @@ jobs:
     needs: look
     if: "!cancelled() && needs.look.result == 'success'"
     uses: rizonesoft/ImpossibleSDK/.github/workflows/program-site.yml@main
+    with:
+      commit: ${{ needs.look.outputs.commit }} # and no other: a newer one is published by its own run
     permissions:
       contents: read
       pages: write
