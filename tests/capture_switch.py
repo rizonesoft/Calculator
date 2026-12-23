@@ -89,7 +89,9 @@ def keep_on_top(user, window, dpi, placement, paint, hit):
     row = [hit(x, 16) for x in (24, 80, 98, 113, 128, 140, 180, 225)]
     assert row == [3, 2, 1, 1, 1, 8, 9, 20], row  # The button keeps the points it shares with the native ones.
     # The button takes the whole height of the title bar, and beside it is the strip to drag.
-    assert [hit(113, y) for y in (0, 1, 10, 31)] == [1] * 4 and [hit(80, y) for y in (10, 31, 32)] == [2, 2, 1]
+    # At 113 it lies over Windows' own buttons, at 98 it does not: there the edge that sizes a window would come first.
+    assert [hit(x, y) for x in (98, 113) for y in (0, 1, 10, 31)] == [1] * 8, [hit(98, y) for y in (0, 1, 10, 31)]
+    assert [hit(80, y) for y in (10, 31, 32)] == [2, 2, 1]
     assert user.SetWindowPos(window, None, left + 30, top + 40, 0, 0, 0x15)
     small = placement()
     send(window, 0x100, 27, 0)  # Escape
