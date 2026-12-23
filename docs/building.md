@@ -35,7 +35,7 @@ GitHub's own page follows by hand, because no workflow may change it. Run this a
 python3 tools/about.py
 ```
 
-It asks first that `app.json`, `origin` and GitHub mean the same repository, sets the line, the address and exactly the listed topics, reads them back, and puts the old ones back if GitHub refuses a part or you stop it halfway.
+It asks first that `app.json`, `origin` and GitHub mean the same repository, sets the line, the address and exactly the listed topics, reads them back, and puts the old ones back if GitHub refuses a part or something ends it halfway. A computer that goes off cannot do that: the line `before` on the screen has the old values, and the same command sets every part.
 
 Once a day `.github/workflows/site.yml` calls the SDK's repair. It writes old parts of the README again, takes newer copies of the banners and icons, and takes the newest SDK whose build is green, each only if every test of Calculator passes with it. If somebody pushed in between, it tries again at once on the new `main`, or waits for the next day if that push changed the SDK's commit; what was cut off is done the next day too. What it cannot put right stands in an issue of its own for each kind (the pages, the copies, the SDK), which it closes itself when the matter is settled. The day's run also starts `tests/test_public.py`, presses the guide's examples in the engine and looks at the website, so a page that has become wrong turns the run red even when there is nothing to repair. The run names the test, GitHub mails the owner of the repository, and no issue is opened, because no repair can end it.
 
