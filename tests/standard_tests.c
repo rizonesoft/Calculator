@@ -915,7 +915,7 @@ static void pressed_by(im_window *w, im_canvas *kept, im_canvas *fresh, int inde
     TEST(((Calculator *)w->user)->down == NO_CONTROL);
 }
 
-/* The SDK draws the whole window after a change of its size, scale, colours or activation, whatever parts still wait. */
+/* The SDK draws the whole window after a change of its size, scale, colours or activation, whatever parts wait. */
 static void compare_new(im_window *w, im_canvas *kept, im_canvas *fresh) {
     Calculator *a = w->user;
     TEST(part_count > 0);
