@@ -17,6 +17,7 @@ BUILD = Path(os.environ['IMPOSSIBLE_BUILD'])
 CAPTURE = BUILD / 'Calculator-capture.exe'
 DESIGN = native.design
 REFERENCE = json.loads(DESIGN.LAYOUT.read_text(encoding="utf-8"))
+WHOLE = ('standard', 'inactive-window', 'keep-on-top')  # their body is drawn too
 PAGES = ('standard', 'scientific', 'programmer', 'date-calculation', 'add-to-a-date',
          'converter', 'settings', 'keep-on-top')
 
@@ -184,7 +185,7 @@ class Window(unittest.TestCase):
                                 # Acceptance measures ink on the label and frame error over the whole bar.
                                 bar = dict(size=[ref['size'][0], 32], items=[ref['items'][1]])
                                 self.assertIsNone(DESIGN.compare_frame(expected_pixels[:32], actual_pixels[:32], bar), key)
-                            if page in ('standard', 'inactive-window'):
+                            if page in WHOLE:
                                 self.assertIsNone(DESIGN.compare_frame(expected_pixels, actual_pixels, ref), key)
                         if items:
                             def row(path):
@@ -209,10 +210,11 @@ class Window(unittest.TestCase):
                                 fault = DESIGN.compare_frame(crop, actual_crop, part, (0, 0))
                                 self.assertIsNone(fault, f'{key} {name}: {fault}')
                     actual = native.join(*pair)
-                    full = page in ('standard', 'inactive-window')
+                    full = page in WHOLE
                     if full:
                         self.assertEqual([i['name'] for i in actual['items']], [i['name'] for i in ref['items']])
                         self.assertIsNone(DESIGN.compare_layout(ref, actual))
+                    if full and page != 'keep-on-top':
                         title = actual['items'][1]
                         for change in ([], [dict(title, box=[49, 8, 53, 16])], [dict(title, type=[13, 400])]):
                             broken = dict(actual, items=actual['items'][:1] + change + actual['items'][2:])

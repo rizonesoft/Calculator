@@ -19,8 +19,9 @@ import guide_fixture as FIXTURE
 ROOT = Path(__file__).resolve().parents[1]
 GUIDE = [f'docs/guide/{name}.md' for name in ('standard', 'keys', 'files', 'accessibility')]
 PAGES = ['README.md', 'docs/building.md', 'docs/performance.md', *GUIDE]
-PAGE_KEY = "if (e->mods == IM_MOD_ALT) {\n            if (e->key >= '1' && e->key <= '4') " \
-    "return calculator_switch(window, (Page)(e->key - '1'))"
+PAGE_KEY = "if (e->mods == IM_MOD_ALT) {\n            if (e->key >= '1' && e->key <= '4') {\n" \
+    "                if (a->page == SMALL_PAGE && !calculator_small(window, false)) return true;\n" \
+    "                return calculator_switch(window, (Page)(e->key - '1'))"
 CLIPBOARD = "if (e->mods == IM_MOD_CTRL && (e->key == 'C' || e->key == 'V')) {\n            " \
     "calculator_clipboard(window, e->key == 'V')"
 WINDOW = {  # keys of docs/guide/keys.md, what they do, and the words of src/ that make them do it
@@ -45,6 +46,9 @@ WINDOW = {  # keys of docs/guide/keys.md, what they do, and the words of src/ th
             'if (e->key == 27 && a->down != NO_CONTROL) {\n            a->blocked[27] = true;\n            cancel(a);'),
     'Menu key, Shift+F10': ('Opens the menu of the result once it is chosen; Esc closes it',
                             'im_menu_context_key(&input);\n    if (key && a->focus != RESULT) return false'),
+    'Esc in the small window': ('Goes back to the full window',
+                                'if (e->key == 27 && !e->mods && a->page == SMALL_PAGE) {\n            '
+                                'activate(window, PAGE_ACTION)'),
     'Alt+H': ('Will open the history, which is still being built',
               "if (e->key != 'H' || !calculator_enabled(a, HISTORY)) return false")}
 HEADS = {'docs/guide/standard.md': [('You press', 'It shows')],

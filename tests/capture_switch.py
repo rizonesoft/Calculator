@@ -215,7 +215,7 @@ def check(program, mode):
                 return
             if mode == '--small':
                 keep_on_top(user, window, dpi, placement, paint, hit)
-                user.SendMessageW(window, 0x112, 0xf060, 0)  # SC_CLOSE
+                send(window, 0x112, 0xf060, 0)  # SC_CLOSE
                 assert app.wait() == 0
                 return
             rect = w.RECT()

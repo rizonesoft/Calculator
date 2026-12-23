@@ -826,7 +826,8 @@ static int redraw(im_window *w, im_canvas *kept, im_canvas *fresh, bool handled)
    it enters or leaves the result, whose box alone is 11 percent, and a release, a typed character and Backspace for the
    number, and beside it the keys that they switch on or off: a digit after an error lights ten of them. Only another
    page and a menu may draw everything. No other line holds a share. */
-enum { ONE_KEY_SHARE = 40, KEY_SHARE = 80, RESULT_SHARE = 170, NUMBER_SHARE = 300, WHOLE = 1000 };
+enum { ONE_KEY_SHARE = 40, KEY_SHARE = 80, RESULT_SHARE = 170, NUMBER_SHARE = 300, WHOLE = 1000,
+       SMALL_RESULT_SHARE = 210 }; /* of the small window its result is 16 percent */
 
 typedef struct Before {
     int hover, down, focus;
@@ -851,7 +852,8 @@ static int allowed(const Calculator *a, const im_event *e, const Before *b, int6
     if (b->page != a->page || b->menu || menu_open(a)) return WHOLE;
     if (e->kind != IM_POINTER_UP && e->kind != IM_TOUCH_UP && e->kind != IM_TEXT_INPUT && e->kind != IM_KEY_DOWN)
         return b->hover == RESULT || b->down == RESULT || b->focus == RESULT || a->hover == RESULT ||
-               a->down == RESULT || a->focus == RESULT ? RESULT_SHARE : KEY_SHARE;
+               a->down == RESULT || a->focus == RESULT
+                   ? a->page == SMALL_PAGE ? SMALL_RESULT_SHARE : RESULT_SHARE : KEY_SHARE;
     int64_t switched = 0;
     for (int i = 0; i < RESULT; i++) {
         if (b->on[i] == calculator_enabled(a, i)) continue;
@@ -1120,7 +1122,13 @@ static void inputs(im_window *w, im_canvas *kept, im_canvas *fresh, bool plain) 
     typed(w, kept, fresh, "9\b");
     /* Every control by mouse, finger and pen, also those that end in an error and the next one that ends it. */
     for (int device = 0; device < 3; device++)
-        for (int i = 0; i <= HISTORY; i++) pressed_by(w, kept, fresh, i, device);
+        for (int i = 0; i <= HISTORY; i++) {
+            pressed_by(w, kept, fresh, i, device);
+            if (i != PAGE_ACTION) continue;
+            TEST(a->page == SMALL_PAGE);
+            pressed_by(w, kept, fresh, i, device);
+            TEST(a->page == STANDARD_PAGE);
+        }
     /* What changes nothing draws no more than the number: a clear or Backspace on 0 and a digit too many. A key that is
        off draws nothing at all. */
     typed(w, kept, fresh, "\033\033\b12345678901234567890");
@@ -1167,7 +1175,39 @@ static void inputs(im_window *w, im_canvas *kept, im_canvas *fresh, bool plain) 
     fed(w, kept, fresh, (im_event){.kind = IM_KEY_DOWN, .key = '1', .mods = IM_MOD_ALT});
     fed(w, kept, fresh, (im_event){.kind = IM_KEY_UP, .key = '1'});
     TEST(a->page == STANDARD_PAGE);
-    TEST(whole == 4); /* only a menu that opens and closes, and a page and back */
+    TEST(whole == 10); /* only a menu that opens and closes, a page and back, and three times the small window and back */
+}
+
+/* The small window draws no more than it has to either, and the keys it leaves out work from the keyboard. */
+static void small_inputs(im_window *w, im_canvas *kept, im_canvas *fresh) {
+    Calculator *a = w->user;
+    part_count = 0;
+    redraw(w, kept, fresh, true);
+    TEST(!part_count);
+    whole = 0;
+    int count = pad_count(PAD_SMALL);
+    for (int i = 0; i <= count; i++) {
+        int control = i == count ? RESULT : i;
+        aimed(w, kept, fresh, control, IM_POINTER_MOVE);
+        TEST(aimed(w, kept, fresh, control, IM_POINTER_MOVE) == 0);
+    }
+    for (int device = 0; device < 3; device++)
+        for (int i = 0; i <= count; i++) pressed_by(w, kept, fresh, i == count ? RESULT : i, device);
+    typed(w, kept, fresh, "\0331234567890123456789+2-3*4\0331/0=5\0331/3=\03350%\b9");
+    for (int i = 0; i < count + 4; i++) {
+        fed(w, kept, fresh, (im_event){.kind = IM_KEY_DOWN, .key = 9});
+        fed(w, kept, fresh, (im_event){.kind = IM_KEY_UP, .key = 9});
+    }
+    a->focus = 0;
+    part_count = 0;
+    redraw(w, kept, fresh, true);
+    int steps[] = {39, 39, 40, 40, 37, 38, 40, 40, 40, 40};
+    for (size_t i = 0; i < sizeof steps / sizeof *steps; i++) {
+        fed(w, kept, fresh, (im_event){.kind = IM_KEY_DOWN, .key = steps[i]});
+        fed(w, kept, fresh, (im_event){.kind = IM_KEY_UP, .key = steps[i]});
+        TEST(a->focus >= 0 && a->focus < count);
+    }
+    TEST(!whole && a->page == SMALL_PAGE);
 }
 
 /* Light, dark or contrast. */
@@ -1268,6 +1308,22 @@ static void partial_redraw(int theme) {
             compare_new(&w, &kept, &fresh);
             leave_waiting(&w); /* for the next look */
         }
+        im_free(kept.pixels);
+        im_free(fresh.pixels);
+    }
+    TEST(calculator_switch(&w, SMALL_PAGE));
+    for (int look = 0; look < 5 && failures == before; look++) {
+        int scale = scales[look];
+        im_canvas kept = {.width = 248 * scale / 100, .height = (305 * scale + 50) / 100, .scale = (float)scale / 100};
+        size_t size = (size_t)kept.width * kept.height * sizeof(uint32_t);
+        kept.pixels = im_alloc(size);
+        im_canvas fresh = kept;
+        fresh.pixels = im_alloc(size);
+        TEST(kept.pixels && fresh.pixels);
+        dress(&w, theme);
+        w.backdrop_active = look & 1;
+        w.active = look < 3;
+        if (kept.pixels && fresh.pixels) small_inputs(&w, &kept, &fresh);
         im_free(kept.pixels);
         im_free(fresh.pixels);
     }
