@@ -825,7 +825,7 @@ static int redraw(im_window *w, im_canvas *kept, im_canvas *fresh, bool handled)
 /* The share in thousandths of the window that an input may draw: a press on one key, a hover or press, the same where
    it enters or leaves the result, whose box alone is 11 percent, and a release, a typed character and Backspace for the
    number, and beside it the keys that they switch on or off: a digit after an error lights ten of them. Only another
-   page and a menu may draw everything. No other line holds a share. */
+   page and a menu that opens or closes may draw everything. No other line holds a share. */
 enum { ONE_KEY_SHARE = 40, KEY_SHARE = 80, RESULT_SHARE = 170, NUMBER_SHARE = 300, WHOLE = 1000,
        SMALL_RESULT_SHARE = 210 }; /* of the small window its result is 16 percent */
 
@@ -849,10 +849,11 @@ static Before before(const Calculator *a) {
 }
 
 static int allowed(const Calculator *a, const im_event *e, const Before *b, int64_t window) {
-    if (b->page != a->page || b->menu || menu_open(a)) return WHOLE;
+    if (b->page != a->page || b->menu != menu_open(a)) return WHOLE;
+    if (b->menu) return KEY_SHARE;
     if (e->kind != IM_POINTER_UP && e->kind != IM_TOUCH_UP && e->kind != IM_TEXT_INPUT && e->kind != IM_KEY_DOWN)
-        return b->hover == RESULT || b->down == RESULT || b->focus == RESULT || a->hover == RESULT ||
-               a->down == RESULT || a->focus == RESULT
+        return (b->hover == RESULT) != (a->hover == RESULT) || (b->down == RESULT) != (a->down == RESULT) ||
+               (b->focus == RESULT) != (a->focus == RESULT)
                    ? a->page == SMALL_PAGE ? SMALL_RESULT_SHARE : RESULT_SHARE : KEY_SHARE;
     int64_t switched = 0;
     for (int i = 0; i < RESULT; i++) {
@@ -871,7 +872,7 @@ static int fed(im_window *w, im_canvas *kept, im_canvas *fresh, im_event e) {
     bool handled = w->event(w, &e);
     int most = allowed(a, &e, &b, (int64_t)kept->width * kept->height);
     whole += most == WHOLE;
-    must_match = b.hover != a->hover || b.down != a->down || b.focus != a->focus || b.revision != a->revision;
+    must_match = b.hover != a->hover || b.down != a->down || b.focus != a->focus || b.revision != a->revision || b.menu;
     int share = redraw(w, kept, fresh, handled);
     must_match = false;
     TEST(share <= most);
@@ -1083,6 +1084,40 @@ static void pressed_look(im_window *w, im_canvas *canvas) {
 }
 
 /* Every input of a person. Each is compared with a whole redraw. */
+/* What a person does in the open menu draws the menu alone, and what changes nothing draws nothing. */
+static void in_menu(im_window *w, im_canvas *kept, im_canvas *fresh, bool plain) {
+    Calculator *a = w->user;
+    im_rect box = a->result_menu->menu.levels[0]->bounds;
+    int x = (int)((int64_t)(box.left + box.right) / 2 * a->dpi / 96 / IM_ONE);
+    int y = (int)((int64_t)(box.top + box.bottom) / 2 * a->dpi / 96 / IM_ONE);
+    im_event e = {.kind = IM_POINTER_MOVE, .pointer_kind = IM_POINTER_KIND_MOUSE, .x = x, .y = y};
+    int before_it = whole;
+    TEST(fed(w, kept, fresh, e) > 0 || plain);
+    e.x++;
+    TEST(fed(w, kept, fresh, e) == 0);
+    e.kind = IM_POINTER_DOWN;
+    e.mouse_button = IM_MOUSE_BUTTON_PRIMARY;
+    TEST(fed(w, kept, fresh, e) > 0);
+    e.kind = IM_POINTER_CANCEL;
+    fed(w, kept, fresh, e);
+    e.kind = IM_POINTER_MOVE;
+    e.mouse_button = IM_MOUSE_BUTTON_NONE;
+    fed(w, kept, fresh, e);
+    e.x = e.y = 1; /* out of it, over the page */
+    TEST(fed(w, kept, fresh, e) > 0);
+    e.x++;
+    TEST(fed(w, kept, fresh, e) == 0 && a->hover == NO_CONTROL);
+    const int keys[] = {40, 38, 36, 35, 40};
+    for (int i = 0; i < 5; i++) {
+        part_count = 0;
+        im_event down = {.kind = IM_KEY_DOWN, .key = keys[i], .mods = i == 4 ? IM_MOD_ALT : 0};
+        TEST(w->event(w, &down) && part_count == 1);
+        TEST(redraw(w, kept, fresh, true) <= KEY_SHARE);
+        fed(w, kept, fresh, (im_event){.kind = IM_KEY_UP, .key = keys[i]});
+    }
+    TEST(menu_open(a) && whole == before_it);
+}
+
 static void inputs(im_window *w, im_canvas *kept, im_canvas *fresh, bool plain) {
     Calculator *a = w->user;
     whole = 0;
@@ -1124,6 +1159,9 @@ static void inputs(im_window *w, im_canvas *kept, im_canvas *fresh, bool plain) 
     a->focus = RESULT;
     part_count = 0;
     redraw(w, kept, fresh, true);
+    aimed(w, kept, fresh, 14, IM_POINTER_MOVE);
+    int between = aimed(w, kept, fresh, 13, IM_POINTER_MOVE); /* the keys alone, whatever has the focus */
+    TEST(a->focus == RESULT && between > 0 && between <= KEY_SHARE);
     aimed(w, kept, fresh, 14, IM_POINTER_MOVE);
     aimed(w, kept, fresh, 14, IM_POINTER_DOWN);
     TEST(a->focus != RESULT);
@@ -1173,6 +1211,7 @@ static void inputs(im_window *w, im_canvas *kept, im_canvas *fresh, bool plain) 
     parts[0] = (im_dirty_rect){37, 91, 301, 333};
     part_count = 1;
     redraw(w, kept, fresh, false);
+    in_menu(w, kept, fresh, plain);
     fed(w, kept, fresh, (im_event){.kind = IM_KEY_DOWN, .key = 27});
     fed(w, kept, fresh, (im_event){.kind = IM_KEY_UP, .key = 27});
     fed(w, kept, fresh, (im_event){.kind = IM_POINTER_LEAVE, .pointer_kind = IM_POINTER_KIND_MOUSE});
@@ -1189,7 +1228,7 @@ static void inputs(im_window *w, im_canvas *kept, im_canvas *fresh, bool plain) 
 }
 
 /* The small window draws no more than it has to either, and the keys it leaves out work from the keyboard. */
-static void small_inputs(im_window *w, im_canvas *kept, im_canvas *fresh) {
+static void small_inputs(im_window *w, im_canvas *kept, im_canvas *fresh, bool plain) {
     Calculator *a = w->user;
     part_count = 0;
     redraw(w, kept, fresh, true);
@@ -1231,6 +1270,13 @@ static void small_inputs(im_window *w, im_canvas *kept, im_canvas *fresh) {
         TEST((a->scroll == a->overflow) == moves[i].start && (a->scroll == 0) == moves[i].end);
     }
     TEST(!whole && a->page == SMALL_PAGE);
+    a->focus = RESULT;
+    fed(w, kept, fresh, (im_event){.kind = IM_KEY_DOWN, .key = 0x5d});
+    TEST(menu_open(a));
+    in_menu(w, kept, fresh, plain);
+    fed(w, kept, fresh, (im_event){.kind = IM_KEY_DOWN, .key = 27});
+    fed(w, kept, fresh, (im_event){.kind = IM_KEY_UP, .key = 27});
+    TEST(whole == 2 && a->page == SMALL_PAGE); /* only the menu that opens and closes */
 }
 
 /* Light, dark or contrast. */
@@ -1366,7 +1412,7 @@ static void partial_small(int theme) {
         dress(&w, theme);
         w.backdrop_active = look & 1;
         w.active = look < 3;
-        if (kept.pixels && fresh.pixels) small_inputs(&w, &kept, &fresh);
+        if (kept.pixels && fresh.pixels) small_inputs(&w, &kept, &fresh, theme == 2);
         im_free(kept.pixels);
         im_free(fresh.pixels);
     }

@@ -364,6 +364,8 @@ typedef struct {
     const char *notice;
     NoticeKind kind;
     bool menu, leading;
+    uint8_t entry; /* the one command of the open menu */
+    im_rect box;   /* and the place of that menu */
 } Look;
 
 static Look look(const Calculator *a) {
@@ -376,19 +378,35 @@ static Look look(const Calculator *a) {
         seen.control[i] = (uint8_t)(calculator_enabled(a, i) | (a->hover == i) << 1 | (a->down == i) << 2 |
                                     (a->focus == i) << 3 | chosen << 4);
     }
+    if (seen.menu) {
+        const im_menu_level *level = a->result_menu->menu.levels[0];
+        const im_menu *m = &level->menu;
+        bool pressed = (m->captured || m->pressed_key) && !m->pressed;
+        seen.entry = (uint8_t)(!m->hover | pressed << 1 | (m->keyboard && !m->focus) << 2);
+        seen.box = level->bounds;
+    }
     return seen;
+}
+
+/* The box of the open menu. Its shadow stays as it is while it is open. */
+static bool ask_menu(im_window *w, im_rect box) {
+    Calculator *a = w->user;
+    int64_t dpi = a->dpi, one = 96 * IM_ONE;
+    int right = (int)(box.right * dpi / one) + 1, bottom = (int)(box.bottom * dpi / one) + 1;
+    return a->invalidate(w, (int)(box.left * dpi / one), (int)(box.top * dpi / one), right < a->width ? right : a->width,
+                         bottom < a->height ? bottom : a->height);
 }
 
 typedef enum { SAME, PARTS, ALL } Change;
 
-/* Ask for the changed parts. An open menu lies over them and another page draws its own body. */
+/* Ask for the changed parts. A menu that opens or closes has a shadow, and another page draws its own body. */
 static Change ask(im_window *w, const Look *old) {
     Calculator *a = w->user;
     Look now = look(a);
     bool readout = now.revision != old->revision || now.scroll != old->scroll || now.notice != old->notice ||
                    now.kind != old->kind || now.leading != old->leading;
-    if (now.page != old->page || now.angle != old->angle || now.menu || old->menu ||
-        (readout && !standard_page(a)))
+    if (now.page != old->page || now.angle != old->angle || now.menu != old->menu ||
+        memcmp(&now.box, &old->box, sizeof now.box) || (readout && !standard_page(a)))
         return ALL;
     Change change = SAME;
     for (int i = 0; i <= HISTORY; i++) {
@@ -404,6 +422,10 @@ static Change ask(im_window *w, const Look *old) {
         }
         if (part.left >= part.right) continue;
         if (!a->invalidate(w, part.left, part.top, part.right, part.bottom)) return ALL;
+        change = PARTS;
+    }
+    if (now.entry != old->entry) {
+        if (!ask_menu(w, now.box)) return ALL;
         change = PARTS;
     }
     return change;
@@ -609,13 +631,17 @@ bool calculator_event(im_window *window, const im_event *e) {
         schedule_next(window);
     /* A cancelled press needs the SDK's repaint even for a modifier with no action. */
     handled = handled || (pressing && a->down == NO_CONTROL && e->kind != IM_THEME_CHANGED);
-    bool key = e->kind == IM_KEY_DOWN || e->kind == IM_TEXT_INPUT;
+    bool key = e->kind == IM_KEY_DOWN || e->kind == IM_TEXT_INPUT || (e->kind == IM_KEY_UP && old.menu);
     bool input = contact || e->kind == IM_POINTER_MOVE || e->kind == IM_POINTER_LEAVE ||
                  e->kind == IM_POINTER_CANCEL || e->kind == IM_POINTER_DOWN || e->kind == IM_POINTER_UP ||
-                 e->kind == IM_TOUCH_MOVE || (key && standard_page(a));
+                 e->kind == IM_TOUCH_MOVE || (key && standard_page(a)) || old.menu;
     /* The SDK draws the whole window after a handled input that asked for nothing, so one that leaves the picture as it
        is counts as unhandled. With Alt, Windows would then act on the key itself. */
-    if (handled && input && ask(window, &old) == SAME && !(key && (e->mods & IM_MOD_ALT))) return false;
+    if (handled && input && ask(window, &old) == SAME) {
+        /* A key belongs to the open menu, also one that changes nothing there: Windows may not act on it. */
+        if (key && old.menu) ask_menu(window, old.box);
+        else if (!key || !(e->mods & IM_MOD_ALT)) return false;
+    }
     return handled;
 }
 
