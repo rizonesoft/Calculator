@@ -73,8 +73,6 @@ jobs:
     needs: look
     if: "!cancelled() && needs.look.result == 'success'"
     uses: rizonesoft/ImpossibleSDK/.github/workflows/program-site.yml@main
-    with:
-      commit: ${{ needs.look.outputs.commit }} # and no other: a newer one is published by its own run
     permissions:
       contents: read
       pages: write
