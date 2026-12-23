@@ -987,7 +987,9 @@ The design was approved by eye, so the program is looked at too. No other sectio
 
 ## 29. Speed and resource limits
 
-> **Started:** 2026-12-23T06:37Z
+> **Started:** 2026-12-23T09:28Z
+
+**Corrected 2026-12-23:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-23T06:37Z; its review chain is kept as `docs/reviews/01-calculator/D01-T02-s29-chain2.md`.
 
 **Corrected 2026-12-23:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-22T22:44Z; its review chain is kept as `docs/reviews/01-calculator/D01-T02-s29-chain1.md`.
 
