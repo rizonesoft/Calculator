@@ -8,13 +8,16 @@ import posixpath
 import json
 import re
 import subprocess
+import sys
+import tempfile
 import unittest
 
+sys.path.insert(0, str(Path(__file__).parent))
+import guide_fixture as FIXTURE
+
 ROOT = Path(__file__).resolve().parents[1]
-GUIDE = sorted(path.relative_to(ROOT).as_posix() for path in (ROOT / 'docs/guide').glob('*.md'))
+GUIDE = [f'docs/guide/{name}.md' for name in ('standard', 'keys', 'files', 'accessibility')]
 PAGES = ['README.md', 'docs/building.md', 'docs/performance.md', *GUIDE]
-NAMED = {'27': 'Esc', '8': 'Backspace', '127': 'Delete', 'PAD_F9': 'F9',
-         "'='": 'Enter or =', "'.'": '. or your decimal sign'}
 WINDOW = {  # keys of docs/guide/keys.md and the words of src/standard.c that make them work
     'Alt+1': "e->key >= '1' && e->key <= '4') "
              "return calculator_switch(window, (Page)(e->key - '1'))",
@@ -22,7 +25,9 @@ WINDOW = {  # keys of docs/guide/keys.md and the words of src/standard.c that ma
     'Arrow keys': 'e->key >= 37 && e->key <= 40)\n            return move_key',
     'Enter, Space': '(e->key == 13 || e->key == 32) && a->focus != NO_CONTROL',
     'Ctrl+C': "e->key == 'C'", 'Ctrl+V': "e->key == 'V'",
-    'Left, Right': 'a->overflow &&', 'Home, End': 'e->key == 36 || e->key == 35'}
+    'Left, Right': 'a->overflow &&', 'Home, End': 'e->key == 36 || e->key == 35',
+    'Menu key, Shift+F10': 'im_menu_context_key(&input);\n    if (key && a->focus != RESULT) return false',
+    'Alt+H': "e->key != 'H' || !calculator_enabled(a, HISTORY)"}
 SECTIONS = {'Standard': 11, 'History': 15, 'Scientific': 16, 'Programmer': 17, 'Converter': 18, 'Date calculation': 19,
             'Settings': 20, 'Keep on top': 21}  # of the plan that builds the pages
 
@@ -44,6 +49,7 @@ def read(name):
 def broken(text, folder, files):
     """The links to files that Git does not keep in this project under exactly that name, as GitHub looks for them."""
     links = re.findall(r'\]\(([^)\s]+)\)', text) + re.findall(r'(?:src|srcset|href)="([^"]+)"', text)
+    links += re.findall(r'^\[[^\]]+\]: *<?([^\s>]+)', text, re.M)
     local = [link for link in links if not re.match(r'https?:|#', link)]
     return [link for link in local if posixpath.normpath(posixpath.join(folder, link.split('#')[0])) not in files]
 
@@ -56,22 +62,13 @@ def wrong_pages(text, plan):
                   if page not in rows or page not in SECTIONS or (rows[page] == '✅') != (SECTIONS[page] in done))
 
 
-def buttons(source):
-    """The keys of the Standard page by label, as engine/layout.c has them."""
-    keys = {}
-    for label, code in re.findall(r'\bS\("([^"]+)", (CTRL\(\'.\'\)|\S+), \w+\)', source):
-        control = re.fullmatch(r"CTRL\('(.)'\)", code)
-        keys[label] = f'Ctrl+{control[1]}' if control else NAMED.get(code, code.strip("'"))
-    return keys
-
-
-def told(text):
-    """What docs/guide/keys.md says: the keys of the buttons, and those of the window."""
-    pairs = re.findall(r'^\| ([^|]+) \| ([^|]+) \|$', text, re.M)
-    keys = {label[1:-1]: key for key, label in pairs if re.fullmatch('`[^`]+`', label)}
-    if ('0 to 9', '`0` to `9`') in pairs:
-        keys.update({digit: digit for digit in '0123456789'})
-    return keys, {key for key, does in pairs if '`' not in does and key not in ('Keyboard', '---')}
+def unfinished(text, plan):
+    """The sections that a guide calls unfinished and that are done, have another name or are not there."""
+    wrong = []
+    for number, title in re.findall(r'\[section (\d+), ([^\]]+)\]\([^)]*TODO-02[^)]*\)', text):
+        if not re.search(rf'^\| \d+ \| §{number} \| {re.escape(title)} \|.*\| \[ \] \|$', plan, re.M):
+            wrong.append(f'{number}, {title}')
+    return wrong
 
 
 class Public(unittest.TestCase):
@@ -83,8 +80,10 @@ class Public(unittest.TestCase):
             with self.subTest(page):
                 self.assertEqual(broken(read(page), posixpath.dirname(page), files), [])
                 self.assertEqual(broken(read(page).replace('\n', '\r\n'), posixpath.dirname(page), files), [])
-        bad = '[](docs/none.md) [](../SDK/README.md) [](Docs/building.md) [](docs/building.md#x) <img src="none.png">'
-        self.assertEqual(broken(bad, '', files), ['docs/none.md', '../SDK/README.md', 'Docs/building.md', 'none.png'])
+        bad = ('[](docs/none.md) [](../SDK/README.md) [](Docs/building.md) [](docs/building.md#x) '
+               '<img src="none.png">\n[one]: ../../outside.md\n')
+        self.assertEqual(broken(bad, '', files), ['docs/none.md', '../SDK/README.md', 'Docs/building.md', 'none.png',
+                                                  '../../outside.md'])
 
     def test_the_build_badge_follows_a_workflow_on_main(self):
         name = re.search(r'actions/workflows/([\w-]+\.yml)/badge\.svg\?branch=main', read('README.md')).group(1)
@@ -142,17 +141,56 @@ class Public(unittest.TestCase):
         self.assertLessEqual({*shown}, SECTIONS.keys())
 
     def test_the_guide_names_every_key(self):
-        text, layout, window = (read(name) for name in ('docs/guide/keys.md', 'engine/layout.c', 'src/standard.c'))
-        keys, others = told(text)
-        self.assertEqual(len(keys), 29)
-        self.assertEqual(keys, buttons(layout))
-        self.assertNotEqual(keys, buttons(layout.replace('CTRL(\'M\'), MS', 'CTRL(\'S\'), MS')))
-        self.assertNotEqual(told(text.replace('| F9 |', '| F8 |'))[0], buttons(layout))
-        self.assertEqual(others, WINDOW.keys() | {'Alt+2', 'Alt+3', 'Alt+4'})
-        self.assertEqual([key for key, words in WINDOW.items() if words not in window], [])
+        """tests/engine_tests.c presses every key of the buttons. Here are those of the window."""
+        text, source = read('docs/guide/keys.md'), read('src/standard.c') + read('src/clipboard.c')
+        named = {key for key, _ in FIXTURE.tables(text)[0]['Keyboard', 'What it does']}
+        self.assertEqual(named, WINDOW.keys() | {'Alt+2', 'Alt+3', 'Alt+4'})
+        self.assertEqual([key for key, words in WINDOW.items() if words not in source], [])
+        pressed = source.split('    case IM_KEY_DOWN:\n')[1].split('    case IM_TEXT_INPUT:\n')[0]
+        self.assertEqual({*re.findall(r"e->key [=!<>]= ('.'|\d+)", pressed)},  # a new one belongs in the guide
+                         {*"'1' '4' 'C' 'H' 'V' 8 9 13 27 32 35 36 37 38 39 40 256".split()})
+
+    def test_an_example_that_nobody_presses_is_refused(self):
+        text = read('docs/guide/standard.md')
+        self.assertEqual(len(FIXTURE.examples(text)), text.count('\n| `'))
+        for right, wrong in (('| `9` `√x` | 3 |', '| 9 `√x` | 3 |'), ('| `9` `√x` | 3 |', '| `9` `√x` |'),
+                             ('After an error', 'So 1 ÷ 3 × 3 is 1. After an error'),
+                             ('| You press | It shows |', '| You type | You see |')):
+            self.assertIn(right, text)
+            with self.subTest(wrong), self.assertRaises(ValueError):
+                FIXTURE.examples(text.replace(right, wrong))
+        with self.assertRaisesRegex(ValueError, 'no such key: F99'):
+            FIXTURE.bindings(read('docs/guide/keys.md').replace('| F9 |', '| F99 |'))
+        with tempfile.TemporaryDirectory() as empty, self.assertRaisesRegex(ValueError, 'standard.md: cannot be read'):
+            FIXTURE.main(empty, Path(empty) / 'out.h')
 
     def test_every_guide_can_be_reached(self):
+        self.assertEqual(sorted(GUIDE), sorted(f'docs/guide/{path.name}' for path in (ROOT / 'docs/guide').iterdir()))
         self.assertEqual([page for page in GUIDE if f']({page})' not in read('README.md')], [])
+
+    def test_the_guide_calls_nothing_unfinished_that_is_done(self):
+        plan = read('todo/01-calculator/TODO-02-windows-11-design.md')
+        for page, count in (('files', 1), ('accessibility', 3)):
+            text = read(f'docs/guide/{page}.md')
+            self.assertEqual(len(re.findall(r'\[section \d+', text)), count)
+            self.assertEqual(unfinished(text, plan), [])
+        missing = text.split('## What is missing?')[1].strip().splitlines()
+        self.assertEqual([line for line in missing if '[section ' not in line], [])
+        done = re.sub(r'(\| §23 \|.*\|) \[ \] \|', r'\1 [x] |', plan)
+        self.assertEqual(unfinished(text, done), ['23, Screen reader'])
+        self.assertEqual(unfinished(text.replace('23, Screen', '24, Screen'), plan), ['24, Screen reader'])
+
+    def test_the_program_writes_no_file_as_the_guide_says(self):
+        def writes(source):
+            calls = r'im_(?:write|publish|file|move|delete|make|app_data|settings)\w*|store_file_\w+|Reg\w+'
+            return re.findall(rf'\b(?:{calls})\(', source)
+        self.assertIn('Calculator writes no file and no setting today', read('docs/guide/files.md'))
+        program = re.search(r'set\(STANDARD ([^"]+)', read('CMakeLists.txt'))[1].split()
+        self.assertIn('src/store_file.c', program)  # built and tested, and called by nothing yet
+        for name in ['src/main.c', *program]:
+            if name != 'src/store_file.c':
+                self.assertEqual(writes(read(name)), [], name)
+        self.assertEqual(writes('store_file_open(&file); im_write('), ['store_file_open(', 'im_write('])
 
     def test_a_person_can_build_it(self):
         text = read('README.md')

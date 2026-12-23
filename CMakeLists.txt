@@ -24,8 +24,8 @@ add_custom_command(OUTPUT "${KEYPAD_FIXTURE}"
 set(GUIDE_FIXTURE "${CMAKE_CURRENT_BINARY_DIR}/guide_fixture.h")
 add_custom_command(OUTPUT "${GUIDE_FIXTURE}"
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/guide_fixture.py"
-            "${CMAKE_CURRENT_SOURCE_DIR}/docs/guide/standard.md" "${GUIDE_FIXTURE}"
-    DEPENDS tests/guide_fixture.py docs/guide/standard.md VERBATIM)
+            "${CMAKE_CURRENT_SOURCE_DIR}/docs/guide" "${GUIDE_FIXTURE}"
+    DEPENDS tests/guide_fixture.py docs/guide/standard.md docs/guide/keys.md VERBATIM)
 impossible_add_program(engine-tests CONSOLE TIER 0
     SOURCES tests/engine_tests.c "${KEYPAD_FIXTURE}" "${GUIDE_FIXTURE}" ${ENGINE})
 impossible_add_program(standard-tests WINDOW TIER 2 NOT_SHIPPED SOURCES tests/standard_tests.c ${STANDARD} ${ENGINE})

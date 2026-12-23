@@ -14,4 +14,4 @@ You can use the Standard page without a mouse, in a contrast theme and with larg
 
 - A screen reader hears nothing of the buttons and the result yet. It is planned as [section 23, Screen reader](../../todo/01-calculator/TODO-02-windows-11-design.md).
 - Larger windows with larger buttons come with [section 24, Resize and maximise](../../todo/01-calculator/TODO-02-windows-11-design.md).
-- Each combination of scale, contrast and text size is tried on every page in [section 25](../../todo/01-calculator/TODO-02-windows-11-design.md).
+- Each combination of scale, contrast and text size is tried on every page in [section 25, Every scale, contrast and size](../../todo/01-calculator/TODO-02-windows-11-design.md).

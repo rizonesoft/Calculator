@@ -84,11 +84,11 @@ Pictures of the program, never of the design's frames. The SDK's `tools/program_
 1. Name the pictures in `app.json`. Done when: the SDK takes each.
 2. Show them in `README.md`. Done when: each has alternative text.
 
-- [ ] Name the working page with its alternative text under `page.screenshots` in `app.json`, and take it at 200 percent in both themes. Done when: `docs/screenshots/` holds both, and the SDK's check fails after a pixel of one is changed. Cheaper substitute: `design/frames/`.
-- [ ] Show Standard in light and dark in `README.md`. Done when: the picture follows the reader's theme and is not wider than the page on GitHub at 390 pixels. Cheaper substitute: one theme.
+- [ ] Name the working page with its alternative text under `page.screenshots` in `app.json`, and take it at 200 percent in both themes. Done when: `docs/screenshots/` holds both, made by the SDK that `sdk.json` names from the program of this commit, which the findings file records; the check of that SDK names the picture after a pixel of it is changed, after one theme is put in the place of the other, and after a run that stopped between the two; and the next run mends each. An empty, cut or equal picture is refused by the SDK's own test, whose name and result the findings file has. Cheaper substitute: `design/frames/`.
+- [ ] Show Standard in light and dark in `README.md`. Done when: the picture follows the reader's theme, has its alternative text and is not wider than the page on GitHub at 390 pixels; and `program_pages.py readme . --check` fails after the block is taken out, the themes change places, the fallback is broken or the alternative text is emptied. Cheaper substitute: one theme.
 - [ ] Commit: `docs: pictures of the real program`
 
-**Test checkpoint:** `python3 ../SDK/tools/program_pages.py screenshots . --check` exits 0 after a build, and fails when one pixel of a picture is changed.
+**Test checkpoint:** `bosun run -- python3 ../SDK/tools/app_build.py .` ends with the pinned SDK's check of the README and the pictures and exits 0, and that check fails when one pixel of a picture is changed.
 
 ## 3. User documentation
 
@@ -104,14 +104,14 @@ What a person needs to use Calculator, for the pages that work. A page of the pr
 1. Write the pages in `docs/guide/`. Done when: `README.md` names every one.
 2. Tie the key table to the program. Done when: a changed key fails the test.
 
-- [ ] Write what it does and how to sum, repeat, keep and copy in `docs/guide/standard.md`. Done when: each example gives the stated answer in `tests/test_public.py` through the engine. Cheaper substitute: examples nobody ran.
-- [ ] Write every key of the working pages in `docs/guide/keys.md`. Done when: the test compares the table with `engine/keys.c` and `src/standard.c`. Cheaper substitute: a list from memory.
-- [ ] Write settings and where files are in `docs/guide/files.md`. Done when: it names what the program writes today, how to remove it, and what is not there yet. Cheaper substitute: the plan.
-- [ ] Write what works with keyboard, contrast, text size and screen reader in `docs/guide/accessibility.md`. Done when: each gap names the section of `todo/` that closes it. Cheaper substitute: a promise.
-- [ ] Link them from `README.md`, and from the website through the SDK. Done when: no page is without a way to it. Cheaper substitute: a folder.
+- [ ] Write what it does and how to sum, repeat, keep and copy in `docs/guide/standard.md`. Done when: `tests/guide_fixture.py` gives every example to `tests/engine_tests.c`, which presses it; an example outside the tables, a row that cannot be pressed and a wrong answer each fail; and the page says what to do after an error, a refused paste and a copy that failed, each with the test behind it in the findings file. Cheaper substitute: examples nobody ran.
+- [ ] Write every key of the working pages in `docs/guide/keys.md`. Done when: the engine's test tries every key with every modifier, and each that presses a button is in the table with the right button and no other; a key that `src/standard.c` begins to use for the window fails until the page names it. Cheaper substitute: a list from memory.
+- [ ] Write settings and where files are in `docs/guide/files.md`. Done when: it names what the program writes today, how to remove it, and what is not there yet; and the test fails when a source of the program begins to write a file or a setting while the page says that it writes none. Cheaper substitute: the plan.
+- [ ] Write what works with keyboard, contrast, text size and screen reader in `docs/guide/accessibility.md`. Done when: each gap names the section of `todo/` that closes it, the test fails when that section is done or has another name, and the findings file has the test behind each thing that works. Cheaper substitute: a promise.
+- [ ] Link the four from `README.md`. Done when: the test fails when one of the four is missing, cannot be read or has no link, when a fifth has none, and when a link of any kind leads out of the project. The website takes them in §6. Cheaper substitute: a folder.
 - [ ] Commit: `docs: guide for the people who use it`
 
-**Test checkpoint:** `python3 -m unittest tests.test_public` exits 0, and fails when a key in `docs/guide/keys.md` is changed.
+**Test checkpoint:** `tools/sanitize.sh ../SDK` and `python3 -m unittest tests.test_public` exit 0, and the first fails when a key in `docs/guide/keys.md` or an answer in `docs/guide/standard.md` is changed.
 
 ## 4. Repository facts and links
 
@@ -127,11 +127,13 @@ What GitHub shows beside the code, from the same facts as the README.
 1. Write the facts under `page` in `app.json`. Done when: every place reads them from there.
 2. Set GitHub from them. Done when: reading back gives the same.
 
-- [ ] Write the one line, topics, address, repository and highlights under `page` in `app.json`. Done when: `app_build.py` accepts it, each highlight is a claim that the findings file of §1 ties to its code or test, and no version, count or commit is typed. Cheaper substitute: text in each place.
-- [ ] Set the About box, topics and website address of the repository from them with `gh repo edit`. Done when: `program_pages.py check . --live` of the SDK finds them the same. Cheaper substitute: typing other words in the browser.
+- [ ] Write the one line, topics, repository and highlights under `page` in `app.json`, and leave `address` empty until §6 has a website to name. Done when: `app_build.py` accepts it, each highlight is a claim that the findings file of §1 ties to its code or test, and no version, count or commit is typed. Cheaper substitute: text in each place.
+- [ ] Set the About box and topics of `rizonesoft/Calculator` from them with `gh repo edit`. Done when: the repository in `app.json`, the remote `origin` and the one that `gh` answers for are the same before anything is written; the old values stand in the findings file and are what is put back if one of the writes is refused; and `program_pages.py check . --live --no-pictures` of the pinned SDK finds all the same. Cheaper substitute: typing other words in the browser.
+- [ ] Try the check against other values without touching GitHub. Done when: with the answer of GitHub replaced, a wrong description, homepage and topic are each named, no answer is told apart from a wrong one, and matching values pass. Cheaper substitute: a word changed in `app.json`, which makes the README stale as well.
+- [ ] Say in `docs/building.md` how GitHub follows `app.json`, also after a commit is taken back. Done when: the commands there set the line, the homepage and exactly the listed topics again, and running them on facts that are in step changes nothing. Cheaper substitute: a git revert, which leaves GitHub as it was.
 - [ ] Commit: `docs: one source for what GitHub says`
 
-**Test checkpoint:** `python3 ../SDK/tools/program_pages.py check . --live --no-pictures` exits 0, and exits 1 after a word of the line in `app.json` is changed.
+**Test checkpoint:** `python3 ../SDK/tools/program_pages.py check . --live --no-pictures` exits 0, and names the About box after GitHub's answer is replaced by another line.
 
 ## 5. Drift check and automatic repair
 
@@ -147,11 +149,12 @@ The operator asked for "drift detection and automatic repair". The SDK owns the 
 1. Find drift in the build. Done when: a planted fault stops it by name.
 2. Repair it on a schedule. Done when: the hosted run is green.
 
-- [ ] Call the SDK's repair once a day from `.github/workflows/site.yml`. Done when: a run started by hand is green, changes nothing when all is in step, and mends an old part of `README.md`. Cheaper substitute: running it here.
-- [ ] Hold what the shared check cannot know in `tests/test_public.py`: the state of each page against its section in the plan, the key table and the examples of the guide. Done when: a planted fault of each fails by name, and nothing in it repeats the SDK's check. Cheaper substitute: a list to read.
+- [ ] Call the SDK's repair once a day from `.github/workflows/site.yml`, with what the tests need in `tools/ci-requirements.txt` and the banners of `site/family.json` in `identity/`. Done when: a run started by hand on a commit whose README has an old part ends with a commit of the repair that mends exactly that part; its number, the commit before and after and the log of its repair job are in the findings file; a second run changes nothing; and a repair whose proof fails leaves `main` as it was and says so in an issue. Cheaper substitute: running it here.
+- [ ] Say in `docs/building.md` what the repair does alone and what it asks a person. Done when: it names the three issues that the SDK keeps (the pages, the copies, the pin), who closes them, that a repair tries again at once when somebody pushed in between, and that the next day's run takes up what was cut off; and each is tied in the findings file to the SDK's test of it. Cheaper substitute: a link to the workflow.
+- [ ] Hold what the shared check cannot know in `tests/test_public.py`: the state of each page against its section in the plan, the key table and the examples of the guide. Done when: a planted fault of each fails by name, nothing in it repeats the SDK's check, and the daily run starts these tests also on a day when nothing needs repair. Cheaper substitute: a list to read.
 - [ ] Commit: `docs: drift is found and repaired`
 
-**Test checkpoint:** `gh run list --workflow site.yml --limit 1` shows success, and `python3 ../SDK/tools/program_pages.py check . --no-pictures` exits 1 after a link of `README.md` is broken.
+**Test checkpoint:** `gh run view <the run of the findings file> --json conclusion,event,headSha,jobs` shows the repair job done on that commit, and `python3 ../SDK/tools/program_pages.py check . --no-pictures` exits 0, names the target after one link of `README.md` is broken, and exits 0 again after it is mended.
 
 ## 6. Website
 
@@ -168,11 +171,13 @@ A home page and the documentation at `calculator.impossibleos.co`, made by the S
 
 **Build order:**
 
-1. Build it with the kit. Done when: it passes the kit's checks.
+1. Name the address and build it with the kit. Done when: it passes the kit's checks.
 2. Publish it. Done when: the live copy equals the built one.
+3. Name it on GitHub. Done when: the About box answers with it.
 
 - [ ] Build the home page and `docs/guide/` with `program_pages.py site`. Done when: the kit's audit of every page passes in the hosted run, and pictures of the home page and one guide in light and dark at 390 and 1280 pixels show nothing cut or wider than the page. Cheaper substitute: a page of its own.
-- [ ] Publish it from `.github/workflows/site.yml`. Done when: HTTPS answers with the built bytes and an unknown address gives the 404 page. Cheaper substitute: the address on github.io.
+- [ ] Hold what is Calculator's own on the site in `tests/site_check.py`, which the hosted run starts on the built site. Done when: the four guides are there and reached from the home page, the index and each other, and one left out fails by name; the searches "percent", "screen reader" and "copy" find the page that the test names, and nonsense finds nothing; Copy gives the whole build command; and the home page leads to the table in the README that says what works. How search, theme and copy behave when a browser refuses storage, the clipboard or the index is the SDK's, and the findings file names its tests. Cheaper substitute: the kit's audit alone.
+- [ ] Publish it from `.github/workflows/site.yml`. Done when: the exact address `https://calculator.impossibleos.co` is in `app.json` and the test fails without it; the deploy job of the named run is green; HTTPS answers with the built bytes and an unknown address gives the 404 page; and a run that is stopped before its deploy leaves the live pages as they were, with the next one publishing the new bytes. Cheaper substitute: the address on github.io.
 - [ ] Link the website from `README.md` and the About box through `page.address`. Done when: both answer. Cheaper substitute: the README alone.
 - [ ] Commit: `site: calculator.impossibleos.co`
 

@@ -7,7 +7,7 @@ Everything on the Standard page can be done with the keyboard, and the numbers n
 | Keyboard | Button |
 | --- | --- |
 | 0 to 9 | `0` to `9` |
-| . or your decimal sign | `.` |
+| . or , or your decimal sign | `.` |
 | + | `+` |
 | - | `−` |
 | * | `×` |
@@ -23,8 +23,8 @@ Everything on the Standard page can be done with the keyboard, and the numbers n
 | Esc | `C` |
 | Ctrl+M | `MS` |
 | Ctrl+R | `MR` |
-| Ctrl+P | `M+` |
-| Ctrl+Q | `M−` |
+| Ctrl+P or Ctrl++ | `M+` |
+| Ctrl+Q or Ctrl+- | `M−` |
 | Ctrl+L | `MC` |
 
 Hold a digit or Backspace to repeat it.
@@ -44,5 +44,7 @@ Hold a digit or Backspace to repeat it.
 | Ctrl+V | Pastes a number |
 | Left, Right | Move a number that is too long for the display |
 | Home, End | Show the start or the end of such a number |
+| Menu key, Shift+F10 | Opens the menu of the result once it is chosen; Esc closes it |
+| Alt+H | Will open the history, which is still being built |
 
 Only Standard has its buttons so far. The other pages open, and are [being built](../../README.md).

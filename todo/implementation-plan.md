@@ -31,7 +31,7 @@ Sections: 8 | Checklist items: 41
 
 ### Phase 2: Window
 
-Sections: 35 | Checklist items: 212
+Sections: 35 | Checklist items: 216
 
 | Status | Reference   | Deliverable                                 | Needs                             | Items |
 | ------ | ----------- | ------------------------------------------- | --------------------------------- | ----- |
@@ -67,9 +67,9 @@ Sections: 35 | Checklist items: 212
 | [ ]    | D01 T03 §1  | Family README and banner                    | none                              | 8     |
 | [ ]    | D01 T03 §2  | Screenshots of the real program             | display-session                   | 3     |
 | [ ]    | D01 T03 §3  | User documentation                          | none                              | 6     |
-| [ ]    | D01 T03 §4  | Repository facts and links                  | none                              | 3     |
-| [ ]    | D01 T03 §5  | Drift check and automatic repair            | none                              | 3     |
-| [ ]    | D01 T03 §6  | Website                                     | none                              | 4     |
+| [ ]    | D01 T03 §4  | Repository facts and links                  | none                              | 5     |
+| [ ]    | D01 T03 §5  | Drift check and automatic repair            | none                              | 4     |
+| [ ]    | D01 T03 §6  | Website                                     | none                              | 5     |
 
 ### Phase 3: Endurance and release
 
@@ -90,4 +90,4 @@ Sections: 1 | Checklist items: 3
 
 Progress: 14/47 verified sections, 8 withdrawn, 5 ready to run now.
 
-Checklist: 91/274 items completed (includes Commit items).
+Checklist: 91/278 items completed (includes Commit items).

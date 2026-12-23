@@ -10,6 +10,7 @@
 #include <stdatomic.h>
 #include "engine.h"
 #include "../engine/text.h"
+#include "guide_fixture.h"
 
 static int checks, failures;
 
@@ -316,9 +317,7 @@ static const char *typed(const char *keys) {
 static void test_guide(void) {
     static const struct {
         const char *keys, *shown;
-    } examples[] = {
-#include "guide_fixture.h"
-    };
+    } examples[] = {GUIDE_EXAMPLES};
     for (size_t i = 0; i < sizeof examples / sizeof examples[0]; i++) {
         Standard s;
         CHECK(std_init(&s, NULL));
@@ -336,6 +335,24 @@ static void test_guide(void) {
         CHECK_TEXT(std_display(&s), examples[i].shown);
         std_free(&s);
     }
+}
+
+/* docs/guide/keys.md names every input that presses a button of Standard, and no input that does not. */
+static void test_guide_keys(void) {
+    static const struct {
+        bool text;
+        uint32_t code, mods;
+        const char *label;
+    } keys[] = {GUIDE_KEYS};
+    for (int text = 0; text < 2; text++)
+        for (uint32_t code = 0; code < 256; code++)
+            for (uint32_t mods = 0; mods < 8; mods++) {
+                const PadKey *key = pad_key(PAD_STD, pad_input(PAD_STD, text, code, mods));
+                const char *told = "";
+                for (size_t i = 0; i < sizeof keys / sizeof keys[0]; i++)
+                    if (keys[i].text == (text != 0) && keys[i].code == code && keys[i].mods == mods) told = keys[i].label;
+                CHECK_TEXT(key ? key->label : "", told);
+            }
 }
 
 static const char *typed_expression(const char *keys) {
@@ -3775,6 +3792,7 @@ int im_main(void) {
     test_numbers();
     test_standard();
     test_guide();
+    test_guide_keys();
     test_history();
     test_reference_values();
     test_expressions();

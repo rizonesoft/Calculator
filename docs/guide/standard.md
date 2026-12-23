@@ -13,8 +13,9 @@ Press the keys in the order you say them, then `=`. Each sum below starts with a
 | `2` `+` `3` `×` `4` `=` | 20 |
 | `10` `÷` `4` `=` | 2.5 |
 | `5` `−` `8` `=` | -3 |
+| `1` `÷` `3` `×` `3` `=` | 1 |
 
-The third one is 20 and not 14: 2 + 3 is already 5 when you press `×`. The numbers are exact, so 1 ÷ 3 × 3 is 1 again.
+The third one is 20 and not 14, because `×` first finishes the sum before it. The last one is 1 again, because the numbers are exact.
 
 ## How do percent, squares and roots work?
 
@@ -62,8 +63,17 @@ What you keep is gone when you close Calculator.
 | `12` `+` `3` `C` | 0 |
 | `1` `÷` `0` `=` | Cannot divide by zero |
 
-After an error, type a number or press `C`.
+After an error the operators are pale. Type a number or press `C`, and go on.
 
 ## How do I copy the result?
 
-Click it, or press Ctrl+C. You get the whole exact number, also when the display is too narrow to show it. Ctrl+V pastes a number, written as you write it in your region or with a plain point.
+Click it, press Ctrl+C, or press the right mouse button on it and choose Copy. A finger held on it opens the same menu. Esc, or a click beside it, closes the menu and copies nothing. You get the whole number, also when the display is too narrow to show it. A result that no decimal number can write exactly, such as a third, is copied as a fraction.
+
+Ctrl+V pastes a number, written as you write it in your region or with a plain point.
+
+## What if it does not copy or paste?
+
+- **Copied** stands above the result for a moment when it worked. **Copy failed. Try again.** means that another program held the clipboard; the result is still there.
+- While an error is shown there is nothing to copy, so the menu shows Copy pale.
+- **Paste unavailable** means that the clipboard could not be read or holds no text. The number on the display stays.
+- A text that is no number, such as two numbers or a word, is refused with a message, and your sum stays as it was.

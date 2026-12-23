@@ -1,20 +1,92 @@
-"""Write the examples of docs/guide/standard.md as test vectors: the labels of the keys, and what the display shows."""
+"""Write what docs/guide/ says as test vectors for the engine: the examples, and the keys of the buttons.
+
+    python3 tests/guide_fixture.py docs/guide <header to write>
+"""
 import json
 from pathlib import Path
 import re
 import sys
 
+SHIFT, CTRL = 1, 2  # PAD_SHIFT_MOD and PAD_CTRL_MOD of engine/layout.h
+KEYS = {'Enter': 13, 'Backspace': 8, 'Delete': 46, 'Esc': 27, 'F9': 120}  # the codes of Windows
+
+
+def tables(text):
+    """The rows of each table by its first heading, and the text outside them."""
+    found, rest, name = {}, [], None
+    for line in text.splitlines():
+        cells = [cell.strip() for cell in line.strip().strip('|').split(' | ')]
+        if not line.lstrip().startswith('|'):
+            name = None
+            rest.append(line)
+        elif name is None:
+            name = cells[0]
+            found.setdefault((name, *cells[1:]), [])
+            heads = (name, *cells[1:])
+        elif not re.fullmatch(r'[| :-]+', line):
+            found[heads].append(cells)
+    return found, '\n'.join(rest)
+
 
 def examples(text):
-    rows = re.findall(r'^\| (`.+`) \| ([^|]+) \|$', text, re.M)
-    return [(re.findall(r'`([^`]+)`', keys), shown.strip()) for keys, shown in rows]
+    """The labels of the keys and what the display shows. A sum that no test would press is refused."""
+    found, rest = tables(text)
+    loose = re.search(r'\d`? *`?[+−×÷]`? *`?\d.*', rest)
+    if loose:
+        raise ValueError(f'an example outside the tables: {loose[0]}')
+    rows = found.pop(('You press', 'It shows'), [])
+    bad = [' | '.join(row) for row in rows
+           if len(row) != 2 or not row[1] or not re.fullmatch(r'`[^`]+`( `[^`]+`)*', row[0])]
+    if bad or found or not rows:
+        raise ValueError(f'no example that can be pressed: {(bad or [*found] or ["none"])[0]}')
+    return [(re.findall(r'`([^`]+)`', keys), shown) for keys, shown in rows]
+
+
+def codes(key):
+    """The input of one key as (typed text, code, modifiers)."""
+    if key == 'your decimal sign':  # the window makes it a point
+        return []
+    if key in KEYS:
+        return [(False, KEYS[key], 0)]
+    if held := re.fullmatch(r'Ctrl\+(.)', key):
+        both = {'+': (0x6b, 0xbb), '-': (0x6d, 0xbd)}  # beside the numbers, and in the rows of letters
+        return [(False, code, CTRL) for code in both.get(held[1], (ord(held[1]),))]
+    if len(key) != 1:
+        raise ValueError(f'no such key: {key}')
+    return [(True, ord(way), mods) for way in sorted({key, key.lower()}) for mods in (0, SHIFT)]
+
+
+def bindings(text):
+    """Every input that docs/guide/keys.md names for a button, with the label of that button."""
+    rows = [(key, '`%d`' % digit) for digit in range(10) for key in str(digit)]
+    for key, label in tables(text)[0][('Keyboard', 'Button')]:
+        if (key, label) == ('0 to 9', '`0` to `9`'):
+            continue
+        rows += [(one, label) for one in key.split(' or ')]
+    return [(*code, label.strip('`')) for key, label in rows for code in codes(key)]
+
+
+def text_of(folder, name):
+    path = Path(folder) / name
+    try:
+        return path.read_text(encoding='utf-8')
+    except (OSError, UnicodeError) as error:
+        raise ValueError(f'{path}: cannot be read: {error}') from None
+
+
+def main(folder, out):
+    quoted = lambda text: json.dumps(text, ensure_ascii=False)
+    pressed = [f"{{{quoted(chr(10).join(keys))}, {quoted(shown)}}}"
+               for keys, shown in examples(text_of(folder, 'standard.md'))]
+    keys = [f"{{{str(typed).lower()}, {code}, {mods}, {quoted(label)}}}"
+            for typed, code, mods, label in bindings(text_of(folder, 'keys.md'))]
+    lines = [f"#define {name} \\\n    " + ', \\\n    '.join(rows) + '\n'
+             for name, rows in (('GUIDE_EXAMPLES', pressed), ('GUIDE_KEYS', keys))]
+    Path(out).write_text('\n'.join(lines), encoding='utf-8')
 
 
 if __name__ == '__main__':
-    found = examples(Path(sys.argv[1]).read_text(encoding='utf-8'))
-    if not found:
-        raise SystemExit(f'{sys.argv[1]}: has no examples')
-    with Path(sys.argv[2]).open('w', encoding='utf-8') as output:
-        for keys, shown in found:
-            pair = [json.dumps(text, ensure_ascii=False) for text in ('\n'.join(keys), shown)]
-            print(f"    {{{', '.join(pair)}}},", file=output)
+    try:
+        main(*sys.argv[1:])
+    except ValueError as error:
+        raise SystemExit(f'docs/guide: {error}') from None
