@@ -227,6 +227,8 @@ static bool capture(int count, char **args) {
     a.host.number_format = NULL; /* Keep SDK defaults even on a settings notification. */
     a.theme = light ? FORCE_LIGHT : FORCE_DARK;
     a.dpi = (96 * scale + 50) / 100;
+    a.width = (a.width * a.dpi + 48) / 96;
+    a.height = (a.height * a.dpi + 48) / 96;
     w.active = !inactive;
     bool ok = false;
     if (calculator_switch(&w, page) && (page != STANDARD_PAGE || example(&w))) {
