@@ -1202,8 +1202,9 @@ static void first_picture(im_window *w, im_canvas *kept, im_canvas *fresh) {
         PadRect r;
         if (!calculator_enabled(w->user, i) || !calculator_bounds(w->user, i, &r)) continue;
         int least = 255, most = 0;
-        for (int y = r.y + r.h / 4; y < r.y + r.h * 3 / 4; y++)
-            for (int x = r.x + r.w / 4; x < r.x + r.w * 3 / 4; x++) {
+        int edge = r.h / 6; /* the border and the round corners are no ink */
+        for (int y = r.y + edge; y < r.y + r.h - edge; y++)
+            for (int x = r.x + edge; x < r.x + r.w - edge; x++) {
                 int green = kept->pixels[y * kept->width + x] >> 8 & 255;
                 if (green < least) least = green;
                 if (green > most) most = green;

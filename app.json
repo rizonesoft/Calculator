@@ -42,7 +42,7 @@
     "screenshots": [
       {
         "name": "standard",
-        "alt": "The Standard page of Calculator: the sum 1248 times 1.15 over its result 1,435.2, a row of memory keys, and the keypad with orange operators."
+        "alt": "The Standard page of Calculator: the sum 1248 times 1.15 over its result 1,435.20, a row of memory keys, and the keypad with an orange equals key."
       }
     ]
   }

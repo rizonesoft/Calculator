@@ -45,7 +45,7 @@ A calculator for Windows 11 and Impossible OS: exact sums, one small file, no wa
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/standard-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/standard-light.png">
-  <img alt="The Standard page of Calculator: the sum 1248 times 1.15 over its result 1,435.2, a row of memory keys, and the keypad with orange operators." src="docs/screenshots/standard-light.png" width="100%">
+  <img alt="The Standard page of Calculator: the sum 1248 times 1.15 over its result 1,435.20, a row of memory keys, and the keypad with an orange equals key." src="docs/screenshots/standard-light.png" width="100%">
 </picture>
 
 <!-- /page:screenshots -->
