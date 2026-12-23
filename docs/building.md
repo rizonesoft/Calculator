@@ -1,0 +1,25 @@
+# Building Calculator
+
+The [README](../README.md) has the one command that builds and tests. This page has the rest.
+
+## What you need
+
+Windows or WSL on 64-bit x86, Python 3.12 or newer, and Pillow and NumPy to prepare the window icon and compare pictures. Clone [Impossible SDK](https://github.com/rizonesoft/ImpossibleSDK) into a folder named `SDK` beside this one. `sdk.json` names the commit that Calculator is built with, and the build uses that one whatever the folder has checked out.
+
+`engine/` has no window and calls no Windows function. `src/` is the program around it.
+
+## The design
+
+[design/SPEC.md](../design/SPEC.md) is the contract and `design/calculator.html` the working design. `python3 design/check_design.py` compares the page with its frames; it needs Playwright with Chromium, Pillow and NumPy.
+
+The interactive window runs Standard. The other pages are tracked in [the plan](../todo/implementation-plan.md).
+
+## Checking native captures
+
+From WSL run `IMPOSSIBLE_BUILD="$PWD/build/linux" python3 -m unittest discover -s tests -p test_window.py` to compare the first rows in both themes. `python3 tools/check_native.py Standard inactive-window` compares whole windows; a state of a page that is not built yet reports its differences. The checker uses `IMPOSSIBLE_BUILD` (default `build/linux`) or `--program PATH` and needs Python 3.12+, NumPy and Pillow. For Windows programs, install 64-bit Windows Python on PATH as `python.exe` or set `WINDOWS_PYTHON` to its executable path in WSL. A Windows job closes the entire capture tree on timeout or interruption. The checker prints the fresh scratch folder for each run. Use `--below-title` or `--within "Standard"` only during development.
+
+Each invocation gets `--design-state <slug> --theme <dark|light> --out <empty folder>` and writes a complete opaque `<slug>-<theme>.png` plus UTF-8 `layout.json` keyed by slug. Follow `design/layout.json`, reporting the current theme's ink and fill as strings in the same element order. The checker joins the two colours and requires identical geometry. The checker launches `Calculator-capture.exe` by default. It draws the live first row and reports its elements for Standard, Scientific, Programmer, both Date views, Converter and Settings. Keep on top has no first row. The release program refuses capture options. `python3 -m unittest tests.test_check_native` exercises the checker with a stand-in.
+
+## Fonts
+
+The program draws with [Selenium UI 1.103](../assets/fonts/OFL.txt) (Impossible Fonts v2.013, `93c45a00`) and [Argon Regular](../assets/fonts/Argon-OFL.txt), both from Impossible Fonts under the SIL Open Font License 1.1. Fixed Regular labels use the [Selenium UI 1.101](../assets/fonts/OFL.txt) of the approved preview, from Impossible Fonts `da56638`. The SDK uses Argon for characters missing from the selected face, including √, π, ˣ and ʸ in those labels. Changing readouts keep Selenium UI 1.103 with tabular digits. The SDK draws a box with the hexadecimal code point when neither face covers a character.

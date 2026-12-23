@@ -1,35 +1,75 @@
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="brand/banner-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="brand/banner-light.png">
+  <img alt="Impossible Calculator: everyday sums, science, code, dates and conversions in one calculator. Beside the name, its icon and six keys of the standard page." src="brand/banner-light.png" width="100%">
+</picture>
+
+<br>
+<br>
+
+[![Build and native input](https://github.com/rizonesoft/Calculator/actions/workflows/native-input.yml/badge.svg?branch=main)](https://github.com/rizonesoft/Calculator/actions/workflows/native-input.yml)
+[![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
+[![C without a C runtime](https://img.shields.io/badge/C-no%20C%20runtime-262D3A)](src/main.c)
+[![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4)](app.json)
+[![For Impossible OS](https://img.shields.io/badge/for-Impossible%20OS-1B6FE0)](docs/os-roadmap.md)
+
+[Impossible OS](https://impossibleos.co/) · [Impossible SDK](https://sdk.impossibleos.co/) · [Impossible Fonts](https://fonts.impossibleos.co/) · [Impossible Brand](https://brand.impossibleos.co/)
+
+</div>
+
 # Calculator
 
-A program for Windows and, later, Impossible OS, built on Impossible SDK. Status: started, no release yet.
+Calculator does everyday sums on Windows 11 and is made to run on [Impossible OS](https://impossibleos.co/) too. It is one small program file with no C runtime, built on [Impossible SDK](https://sdk.impossibleos.co/), and it answers a key in a few milliseconds.
 
-## Build
+> [!NOTE]
+> **Status: early, no release yet.** The Standard page works. The other pages are being built, and there is nothing to download so far: you build it yourself with one command.
 
-Install Pillow for Python 3 to prepare the window icon and compare native frames. Clone Impossible SDK beside this folder at the commit in `sdk.json`, then run this in Windows or WSL:
+## What works today?
+
+✅ works · 🚧 in progress · 📋 planned
+
+| Page | | Today |
+| --- | :---: | --- |
+| Standard | ✅ | Sums, percent, reciprocal, square, root and memory, by mouse, touch, pen and keyboard. |
+| Scientific | 🚧 | Opens and takes typed sums. Its keys are not there yet. |
+| Programmer | 🚧 | Opens and takes typed decimal digits. Its keys, bases and bits are not there yet. |
+| Date calculation | 🚧 | Opens with its heading only. The arithmetic is done and tested. |
+| Converter | 📋 | Not in the window yet. The units are done and tested. |
+| Settings | 📋 | Not in the window yet. |
+| History | 📋 | Not in the window yet. |
+| Keep on top | 📋 | Not in the window yet. |
+
+On the Standard page:
+
+- **Exact numbers.** 0.1 + 0.2 is 0.3. The [engine](engine/engine.h) uses no floating point.
+- **Your theme.** Light, dark and contrast themes, sharp at any display scale.
+- **Your region.** The decimal sign and the groups of digits are those of your Windows settings.
+- **Copy and paste.** Click the result to copy the whole exact number, or press Ctrl+C and Ctrl+V.
+- **Quick and light.** A digit shows in about 3 ms at 150 percent, and an idle window uses no processor time. [The measurements](docs/performance.md) are limits that every build is held to.
+
+What comes next, in order, is in [the plan](todo/implementation-plan.md).
+
+## Build it
+
+You need Windows or WSL on 64-bit x86, Python 3.12 or newer with Pillow and NumPy, and [Impossible SDK](https://github.com/rizonesoft/ImpossibleSDK) in a folder named `SDK` beside this one.
 
 ```
 python ../SDK/tools/app_build.py .
 ```
 
-`engine/` has no window and calls no Windows function. `src/` is the program around it.
+That builds the program and runs its tests. In WSL the command is `python3`. [Building Calculator](docs/building.md) has the rest: the folders, the design and how pictures are compared.
 
-## Speed
+## The family
 
-A hover shows in about 2 ms and a digit in about 3 ms at 150 percent. [docs/performance.md](docs/performance.md) has the measurements and the limits every build is held to.
-
-## Design
-
-[design/SPEC.md](design/SPEC.md) is the contract and `design/calculator.html` the working design. `python3 design/check_design.py` compares the page with its frames; it needs Playwright with Chromium, Pillow and NumPy.
-
-The interactive window runs Standard. The new first row has replaced the painted header. Switching a live window to other page sizes awaits SDK D07 T01 §25. The Windows title bar and page bodies are tracked in `todo/01-calculator/TODO-02-windows-11-design.md`.
-
-### Checking native captures
-
-From WSL run `IMPOSSIBLE_BUILD="$PWD/build/linux" python3 -m unittest discover -s tests -p test_window.py` to compare the first rows in both themes. The full-page command `python3 tools/check_native.py standard` will report differences until the page body and title bar are complete. The checker uses `IMPOSSIBLE_BUILD` (default `build/linux`) or `--program PATH` and needs Python 3.12+, NumPy and Pillow. For Windows programs, install 64-bit Windows Python on PATH as `python.exe` or set `WINDOWS_PYTHON` to its executable path in WSL. A Windows job closes the entire capture tree on timeout or interruption. The checker prints the fresh scratch folder for each run. Use `--below-title` or `--within "Standard"` only during development.
-
-Each invocation gets `--design-state <slug> --theme <dark|light> --out <empty folder>` and writes a complete opaque `<slug>-<theme>.png` plus UTF-8 `layout.json` keyed by slug. Follow `design/layout.json`, reporting the current theme's ink and fill as strings in the same element order. The checker joins the two colours and requires identical geometry. The checker launches `Calculator-capture.exe` by default. It draws the live first row and reports its elements for Standard, Scientific, Programmer, both Date views, Converter and Settings. Keep on top has no first row. The release program refuses capture options. `python3 -m unittest tests.test_check_native` exercises the checker with a stand-in.
+| | |
+| --- | --- |
+| [Impossible OS](https://impossibleos.co/) | The operating system these programs are made for |
+| [Impossible SDK](https://sdk.impossibleos.co/) | The C kit they are built with |
+| [Impossible Fonts](https://fonts.impossibleos.co/) | Selenium UI, the letters and digits in the window |
+| [Impossible Brand](https://brand.impossibleos.co/) | The icon, the banner and the colours |
 
 ## License
 
-GPL-3.0-only. See [LICENSE](LICENSE).
-
-[Selenium UI 1.103](assets/fonts/OFL.txt) (Impossible Fonts v2.013, `93c45a00`) and [Argon Regular](assets/fonts/Argon-OFL.txt) from Impossible Fonts are distributed under the SIL Open Font License 1.1. Fixed Regular labels use the approved preview’s [Selenium UI 1.101](assets/fonts/OFL.txt) from Impossible Fonts `da56638`. The SDK uses Argon for characters missing from the selected face, including √, π, ˣ and ʸ in those labels. Changing readouts retain Selenium UI 1.103 with tabular digits. The SDK draws a hexadecimal code point box when neither face covers a character.
+GPL-3.0-only. See [LICENSE](LICENSE). The fonts are under the [SIL Open Font License](assets/fonts/OFL.txt).
