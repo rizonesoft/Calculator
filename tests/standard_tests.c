@@ -847,7 +847,8 @@ static Before before(const Calculator *a) {
 static int allowed(const Calculator *a, const im_event *e, const Before *b, int64_t window) {
     if (b->page != a->page || b->menu || menu_open(a)) return 1000;
     if (e->kind != IM_POINTER_UP && e->kind != IM_TOUCH_UP && e->kind != IM_TEXT_INPUT && e->kind != IM_KEY_DOWN)
-        return b->hover == RESULT || b->down == RESULT || a->hover == RESULT || a->down == RESULT ? 170 : 80;
+        return b->hover == RESULT || b->down == RESULT || b->focus == RESULT || a->hover == RESULT ||
+               a->down == RESULT || a->focus == RESULT ? 170 : 80;
     int64_t switched = 0;
     for (int i = 0; i < RESULT; i++) {
         if (b->on[i] == calculator_enabled(a, i)) continue;
@@ -1025,6 +1026,35 @@ static void resized(im_window *w, const im_canvas *usual) {
     }
 }
 
+/* Both pictures of a comparison come from one painter, so the look of a press is held to the design here: 97 percent of
+   the size and 86 percent of the brightness. An inactive window has one flat colour behind its keys. */
+static void pressed_look(im_window *w, im_canvas *canvas) {
+    Calculator *a = w->user;
+    PadRect r;
+    TEST(calculator_bounds(a, 14, &r));
+    const uint32_t *row = canvas->pixels + (size_t)(r.y + r.h / 2) * canvas->width + r.x;
+    canvas->full_redraw = true;
+    im_event e = {.kind = IM_POINTER_MOVE, .pointer_kind = IM_POINTER_KIND_MOUSE, .x = r.x + r.w / 2,
+                  .y = r.y + r.h / 2};
+    w->event(w, &e);
+    w->paint(w, canvas);
+    int less = r.w * 3 / 200; /* what each side loses of the width */
+    uint32_t around = row[-12], hover = row[less + 9];
+    TEST(less >= 3 && row[1] == hover && hover != around && row[r.w - 2] == hover);
+    e.kind = IM_POINTER_DOWN;
+    e.mouse_button = IM_MOUSE_BUTTON_PRIMARY;
+    w->event(w, &e);
+    w->paint(w, canvas);
+    uint32_t down = row[less + 9];
+    TEST(row[less - 2] == around && row[r.w - less + 1] == around && row[less + 2] == down && down != around);
+    for (int shift = 0; shift < 24; shift += 8) {
+        int difference = (int)(down >> shift & 255) * 100 - (int)(hover >> shift & 255) * 86;
+        TEST(difference >= -150 && difference <= 150);
+    }
+    e.kind = IM_POINTER_CANCEL;
+    w->event(w, &e);
+}
+
 /* Every input of a person. Each is compared with a whole redraw. */
 static void inputs(im_window *w, im_canvas *kept, im_canvas *fresh, bool plain) {
     Calculator *a = w->user;
@@ -1061,8 +1091,16 @@ static void inputs(im_window *w, im_canvas *kept, im_canvas *fresh, bool plain) 
     part_count = 0;
     for (const char *several = "7+8"; *several; several++)
         w->event(w, &(im_event){.kind = IM_TEXT_INPUT, .codepoint = (uint32_t)*several});
-    TEST(redraw(w, kept, fresh, true) <= 3 * 300);
+    TEST(redraw(w, kept, fresh, true) <= 300); /* the same readouts, so they are drawn once */
     TEST(txt_eq(a->shown, "8"));
+    /* A press takes the focus from the result. */
+    a->focus = RESULT;
+    part_count = 0;
+    redraw(w, kept, fresh, true);
+    aimed(w, kept, fresh, 14, IM_POINTER_MOVE);
+    aimed(w, kept, fresh, 14, IM_POINTER_DOWN);
+    TEST(a->focus != RESULT);
+    fed(w, kept, fresh, (im_event){.kind = IM_POINTER_CANCEL, .pointer_kind = IM_POINTER_KIND_MOUSE});
     typed(w, kept, fresh, "9\b");
     /* Every control by mouse, finger and pen, also those that end in an error and the next one that ends it. */
     for (int device = 0; device < 3; device++)
@@ -1184,6 +1222,7 @@ static void partial_redraw(int theme) {
             inputs(&w, &kept, &fresh, theme == 2);
             kept_background(&w, &kept, &fresh);
             changes(&w, &kept, &fresh, theme);
+            if (!w.active && !w.backdrop_active && scale == 300 && theme < 2) pressed_look(&w, &kept);
             resized(&w, &kept);
             leave_waiting(&w); /* and back to the usual size */
             compare_new(&w, &kept, &fresh);

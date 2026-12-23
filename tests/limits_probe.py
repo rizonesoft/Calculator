@@ -96,7 +96,7 @@ class Probe:
         if pid.value != self.app.pid or not self.user.IsWindowVisible(self.window):
             return False
         if not self.dpi:  # Windows may open it partly below the screen, where nothing can be read.
-            self.user.SetWindowPos(self.window, None, 0, 0, 0, 0, 0x15)  # keep size, order and activation
+            self.user.SetWindowPos(self.window, None, 0, 0, 0, 0, 0x4015)  # and do not wait for it
         self.dpi = self.user.GetDpiForWindow(self.window)
         return self.inked()
 
@@ -198,9 +198,8 @@ class Probe:
         while True:
             if not self.user.GetUpdateRect(self.window, None, False):
                 self.send(0)  # The program answers once it has drawn.
-                spent = (time.perf_counter() - start) * 1000
                 if (not area or self.look(area) != before) and (not right or self.look(right[0]) == right[1]):
-                    return spent
+                    return (time.perf_counter() - start) * 1000  # Only now is it known that a person sees it.
             if time.perf_counter() - start > ANSWER:
                 raise AssertionError(f'the {name} did not show')
 
@@ -253,7 +252,7 @@ def idle(probe, seconds):
     while len(spans) < 3 and spans.count(0) < 2:
         before = probe.seconds()
         time.sleep(seconds)
-        spans.append(round((probe.seconds() - before) * 1000, 1))
+        spans.append((probe.seconds() - before) * 1000)
     return sorted(spans)[1]
 
 
@@ -276,7 +275,7 @@ def picture(probe):
         probe.send(DOWN, 1, plus)
         samples['operator'].append(probe.timed('operator', UP, 0, plus, READOUT, (PLUS, ring)))
     assert all(len(times) == ROUND for times in samples.values())
-    return {f'{name}_ms': round(statistics.median(times), 1) for name, times in samples.items()}
+    return {f'{name}_ms': statistics.median(times) for name, times in samples.items()}
 
 
 def measure(command, what):
@@ -287,7 +286,7 @@ def measure(command, what):
             probe = Probe(command)
             starts.append(probe.start_ms)
             probe.close()
-        found['start_ms'] = round(statistics.median(starts), 1)
+        found['start_ms'] = statistics.median(starts)
     probe = Probe(command)
     try:
         found['dpi'] = probe.dpi

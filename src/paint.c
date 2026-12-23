@@ -368,6 +368,18 @@ static void part(im_window *window, Paint *p, const im_appearance *appearance, A
     calculator_present(&p->surface, area, window->backdrop_active);
 }
 
+/* Several inputs before one picture ask for the same place more than once. A part inside another needs no drawing. */
+static bool covered(const im_canvas *canvas, int i) {
+    const im_dirty_rect *in = &canvas->dirty_rects[i];
+    for (int j = 0; j < canvas->dirty_count; j++) {
+        const im_dirty_rect *d = &canvas->dirty_rects[j];
+        bool within = d->left <= in->left && d->top <= in->top && d->right >= in->right && d->bottom >= in->bottom;
+        bool equal = d->left == in->left && d->top == in->top && d->right == in->right && d->bottom == in->bottom;
+        if (j != i && within && (!equal || j < i)) return true;
+    }
+    return false;
+}
+
 void calculator_paint(im_window *window, im_canvas *canvas) {
     Calculator *a = window->user;
     int dpi = (int)(canvas->scale * 96 + 0.5f);
@@ -429,7 +441,7 @@ void calculator_paint(im_window *window, im_canvas *canvas) {
             const im_dirty_rect *d = &canvas->dirty_rects[i];
             Area area = {d->left > 0 ? d->left : 0, d->top > 0 ? d->top : 0,
                          d->right < all.right ? d->right : all.right, d->bottom < all.bottom ? d->bottom : all.bottom};
-            if (area.left >= area.right || area.top >= area.bottom) continue;
+            if (area.left >= area.right || area.top >= area.bottom || covered(canvas, i)) continue;
             part(window, &p, &appearance, area);
             /* A translucent part may not lie in an opaque window, nor the other way round. */
             if (a->background.mixed && window->state) im_window_invalidate(window, 0, 0, a->width, a->height);

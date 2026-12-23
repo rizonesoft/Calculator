@@ -14,7 +14,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / 'tools'), str(ROOT / 'tests')]
 import check_native as native
-from limits_probe import publish, start_time
+from limits_probe import Probe, publish, start_time
 
 BUILD = Path(os.environ['IMPOSSIBLE_BUILD'])
 LIMITS = json.loads((ROOT / 'tests/limits.json').read_text(encoding='utf-8'))
@@ -76,6 +76,18 @@ def over(found, limits):
     return {name: (found[name], limits[name]) for name in sorted(names) if found[name] > limits[name]}
 
 
+def pixels(dpi):
+    return round(320 * dpi / 96) * round(481 * dpi / 96)
+
+
+def at_150(found):
+    """The memory limit was measured at 150 percent. The window and its background take 4 bytes for each pixel, so at
+    another scale that difference is taken out before the comparison."""
+    if 'private_bytes' not in found:
+        return found
+    return {**found, 'private_bytes': found['private_bytes'] - 8 * (pixels(found['dpi']) - pixels(144))}
+
+
 def steady(measure, limits):
     """A busy computer makes a time longer, so a time is over its limit only when it is in each of three rounds."""
     least = {}
@@ -94,6 +106,32 @@ class Limits(unittest.TestCase):
         self.assertEqual(over(LIMITS, LIMITS), {})
         for name, most in LIMITS.items():
             self.assertEqual(over({**LIMITS, name: most + 1}, LIMITS), {name: (most + 1, most)})
+
+    def test_a_hair_over_a_limit_is_over(self):
+        self.assertEqual(over({'hover_ms': 50.04}, LIMITS), {'hover_ms': (50.04, 50)})
+        text = (ROOT / 'tests/limits_probe.py').read_text(encoding='utf-8')
+        self.assertNotIn('round(statistics', text)
+
+    def test_the_memory_limit_follows_the_scale(self):
+        most = LIMITS['private_bytes']
+        self.assertEqual(at_150({'dpi': 144, 'private_bytes': most})['private_bytes'], most)
+        large = most + 8 * (960 * 1443 - 480 * 722)
+        for more, wrong in ((0, {}), (1, {'private_bytes': (most + 1, most)})):
+            self.assertEqual(over(at_150({'dpi': 288, 'private_bytes': large + more}), LIMITS), wrong)
+
+    def test_a_picture_counts_from_when_it_is_seen(self):
+        """A readout that shows only at the third look takes until that look, though the program had answered before."""
+        clock, looks = [0], iter([1, 1, 1, 2])
+
+        def look(_):
+            clock[0] += .04
+            return next(looks)
+
+        probe = Probe.__new__(Probe)
+        probe.window, probe.user = None, mock.Mock(**{'GetUpdateRect.return_value': 0})
+        probe.settle, probe.send, probe.look = mock.Mock(), mock.Mock(), look
+        with mock.patch('limits_probe.time.perf_counter', lambda: clock[0]):
+            self.assertAlmostEqual(probe.timed('digit', 0, 0, 0, 'readout'), 120)
 
     def test_a_result_cut_short_is_refused(self):
         whole = json.dumps({'dpi': 144, 'start_ms': 1, 'idle_cpu_ms': 0, 'done': 'start,idle'})
@@ -162,9 +200,9 @@ class Limits(unittest.TestCase):
         found = probe('resources', program)
         found.update(steady(lambda: probe('start,idle,picture', program), LIMITS))
         found['program_bytes'] = (BUILD / 'Calculator.exe').stat().st_size
-        print(json.dumps(found), flush=True)
+        print(json.dumps({name: round(value, 1) for name, value in found.items()}), flush=True)
         self.assertEqual(found.keys() - {'dpi'}, MEASURED)
-        self.assertEqual(over(found, LIMITS), {})
+        self.assertEqual(over(at_150(found), LIMITS), {})
 
     def test_planted_faults(self):
         faults = BUILD / 'limit-faults.exe'
@@ -178,13 +216,14 @@ class Limits(unittest.TestCase):
             runs = [(fault, caught, pool.submit(probe, what, faults, fault)) for fault, what, caught in cases]
             for fault, caught, run in runs:
                 with self.subTest(fault=fault):
-                    found = over(run.result(), LIMITS)
+                    found = over(at_150(run.result()), LIMITS)
                     self.assertLessEqual(caught, found.keys(), found)
 
     def test_a_program_that_goes_wrong_is_named_and_ended(self):
         cases = (('unringed', 'picture', 'the waiting operator has no ring'),
                  ('arithmetic', 'resources', 'the sum of action 8 is wrong'),
                  ('never', 'start', 'Calculator did not show its keys'),
+                 ('frozen', 'start', 'Calculator did not show its keys'),
                  ('x-stops', 'picture', 'Calculator stopped answering'),
                  ('picture-stops', 'picture', 'Calculator stopped answering'))
         faults = BUILD / 'limit-faults.exe'

@@ -138,6 +138,12 @@ static void slow_keys(im_window *w) {
     im_window_invalidate(w, 0, 0, w->last_width, w->last_height);
 }
 
+/* A window that hangs in its first picture. */
+static void frozen(im_window *w, im_canvas *canvas) {
+    wait_ms(w, 60000);
+    calculator_paint(w, canvas);
+}
+
 /* A plus that takes away. */
 static bool wrong_sum(im_window *w, const im_event *e) {
     im_event other = *e;
@@ -179,6 +185,7 @@ int im_main(void) {
         window.tick = catch_up;
     }
     if (fault == 'u') window.paint = unringed;
+    if (fault == 'f') window.paint = frozen;
     if (fault == 'b') {
         window.paint = background;
         window.tick = slow_keys;
