@@ -84,6 +84,11 @@ PINNED = ("""          commit = json.load(open("Calculator/sdk.json", encoding="
           [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || { echo "sdk.json: the commit is not a full hash" >&2; exit 1; }
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
 """)
+# What each workflow says, as it was last read: test_every_workflow_was_read_as_it_is.
+WORKFLOWS = {'build.yml': 'a9b7ffbad45f719a',
+             'native-input.yml': '92622c7198c0f601',
+             'site.yml': '1d25e1dc18be1acf'}
+
 
 def read(name):
     return (ROOT / name).read_text(encoding='utf-8')
@@ -108,6 +113,11 @@ def summed(text):
     return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
+def said(workflow):
+    """What a workflow tells GitHub: without the empty lines and those of comment."""
+    return '\n'.join(line.rstrip() for line in workflow.split('\n') if not re.match(r' *(#|$)', line))
+
+
 def broken(text, folder, files):
     """The links to files that Git does not keep in this project under exactly that name, as GitHub looks for them."""
     local = [link for link in links(text) if not re.match(r'https?:|#', link)]
@@ -129,10 +139,11 @@ def wrong_pages(text, plan):
     """The pages without a row or a section, and those whose state is not that of their section in the plan and that of
     the window: done, a page that opens and is not done, or none."""
     rows = dict(re.findall(r'^\| ([A-Z][\w ]+) \| (\S+) \|', text, re.M))
+    names = re.findall(r'^\| ([A-Z][\w ]+) \| \S+ \|', text, re.M)
     done = {int(n) for n in re.findall(r'^\| \d+ \| §(\d+) \|.*\| \[x\] \|', plan, re.M)}
     words = dict(re.findall(r'^\| ([A-Z][\w ]+) \| \S+ \| (.+) \|$', text, re.M))
     return sorted(page for page in rows.keys() | SECTIONS.keys()
-                  if page not in rows or page not in SECTIONS
+                  if names.count(page) != 1 or page not in SECTIONS
                   or rows[page] != ('✅' if SECTIONS[page] in done else '🚧' if page in opened() else '📋')
                   or bool(re.search(r'(?i)\bnot\b.* yet\b', words[page])) != (SECTIONS[page] not in done)
                   or rows[page] == '🚧' and not words[page].startswith('Opens')
@@ -229,6 +240,22 @@ class Public(unittest.TestCase):
         without = [shot for shot in shots if shot['name'] != 'keep-on-top']
         self.assertEqual(missing(works, {'screenshots': without}), ['Keep on top'])
 
+    def test_every_workflow_was_read_as_it_is(self):
+        """A look for single words is got round by a second space, a line further down or a step that is switched off. So
+        each workflow is held whole. Before a sum is changed here, read that workflow again: what starts it, what each job
+        may write, that a pull request gets no right and no secret, that no step is left out, and that only a commit that
+        passed is published. The two tests below name the bounds one by one."""
+        folder = ROOT / '.github/workflows'
+        ours = {path.name for path in folder.iterdir()} - {'pre-commit-commits.yml'}  # a kit of Conclave writes that one
+        self.assertEqual({name: summed(said(read(f'.github/workflows/{name}'))) for name in ours}, WORKFLOWS)
+        site = read('.github/workflows/site.yml')
+        for right, wrong in (('  workflow_dispatch:\n', '  workflow_dispatch:\n\n  pull_request:\n'),
+                             ('minutes: 20\n', 'minutes: 20\n    permissions:\n      contents:  write\n'),
+                             ('      - name: What the pages say is so\n', '      - name: What the pages say is so\n        if: false\n')):
+            self.assertEqual(site.count(right), 1)
+            self.assertNotEqual(summed(said(site.replace(right, wrong))), WORKFLOWS['site.yml'])
+        self.assertEqual(summed(said(site.replace('\njobs:', '\n\n# A comment is no change.\njobs:'))), WORKFLOWS['site.yml'])
+
     def test_the_build_on_github_keeps_its_bounds(self):
         def loose(text):
             sdk = re.findall(r'repository: rizonesoft/ImpossibleSDK\n\s+ref: (.*)', text)
@@ -300,6 +327,8 @@ class Public(unittest.TestCase):
         self.assertEqual(wrong_pages(text, plan), [])
         self.assertEqual(wrong_pages(text.replace('| Settings | 📋', '| Settings | ✅'), plan), ['Settings'])
         self.assertEqual(wrong_pages(text.replace('| History |', '| Past |'), plan), ['History', 'Past'])
+        twice = text.replace('| Scientific |', '| Scientific | 📋 | Not in the window yet. |\n| Scientific |')
+        self.assertEqual(wrong_pages(twice, plan), ['Scientific'])
         later = re.sub(r'(\| 16 \| §16 \|.*\|) \[ \] \|', r'\1 [x] |', plan)
         self.assertEqual(wrong_pages(text, later), ['Scientific'])  # The page falls behind when a section is done.
         boast = text.replace('Opens and takes typed sums. Its keys are not there yet.', 'Fully working.')

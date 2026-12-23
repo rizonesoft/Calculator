@@ -64,7 +64,7 @@ title: "TODO-02 -- Calculator on Windows 11"
 | 28 | §28 | The operator's look | §27 | [ ] |
 | 29 | §29 | Speed and resource limits | §10, §11, §31 | [ ] |
 | 30 | §30 | Build and test on GitHub | §31 | [ ] |
-| 31 | §31 | The SDK's shared limits | §10, §11 | [ ] |
+| 31 | §31 | The SDK's shared limits | §10, §11 | [x] |
 
 ## 1. Keypads of the approved design
 
@@ -1099,9 +1099,12 @@ The SDK measures speed and resources of every program itself since 8a4589b7, on 
 - [x] Write all limits in `app.json`, none above what every program holds. Done when: `app_build.py` prints the measured numbers, a program with a planted wait of 80 ms in `calculator_paint` stops it with the number and the limit, `file_kb` and `private_kb` are the number measured when the limit is set plus a tenth, a later growth of the program raises neither, because a limit is the operator's to raise, each set one below the measured number stops it too, and a computer too busy to be measured stops it with that reason, by `too_busy` in the pinned SDK's `tools/program_limits.py`, which its own test shows, and the place in `tools/app_build.py` that ends with it. Cheaper substitute: numbers nobody measures.
 - [x] Keep only digits, operators and what sums leave behind in `tests/test_limits.py`, `tests/limits_probe.py`, `tests/limits.json` and `tests/limit_faults.c`. Done when: no number has a limit in both places, a late readout, an operator without its ring, a wrong sum, a leak of each kind, a program that never shows its keys and one that stops answering still fail, and `docs/performance.md` names both and keeps the numbers of §29 with their commits. Cheaper substitute: both probes whole.
 - [x] Take a picture at any scale in `src/capture.c` with `--scale`, alone and into a folder that is there, as the SDK's `tools/program_pages.py` asks. Done when: `tests/test_window.py` finds the size at every step from 100 to 500 percent, keys in their place and digits that are drawn and not stretched at 200, and the same bytes as before at 100; a scale below 100, above 500, between the steps of 25 percent or not a number is refused, and so is a file that is there, which keeps its bytes; and `tests/test_store.py` finds nothing left but the empty lock file after a full disk or a refused name, a whole picture at the next try, also after a run that was cut off, no picture while another program holds the lock file and a whole one once it lets go, the bytes that somebody else wrote into that file as they were, no picture through a link anywhere on the way, a refused drive without a folder, and a folder that nobody can take away while the picture is written. Cheaper substitute: the design's pictures.
-- [ ] Commit: `calculator: the SDK's shared limits`
+- [x] Commit: `calculator: the SDK's shared limits`
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and prints every limit's number, and `IMPOSSIBLE_BUILD=$PWD/build/linux python3 -m unittest tests.test_window tests.test_limits` exits 0.
+
+> **Verified:** 2026-12-23 | §31 | 5fb8eb1375fc269a354352de10cabfcffbaf2d2a
+> **Review:** `docs/reviews/d01-t02-s31.json`
 
 ## Verification
 
