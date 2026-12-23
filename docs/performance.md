@@ -1,38 +1,39 @@
 # Speed and resources
 
-Calculator answers a hover in about 2 ms and a clicked digit in about 3 ms at 150 percent. The build of 2026-12-22 16:06 needed over 200 ms for each. `tests/limits.json` holds the limits and `tests/test_limits.py` measures the real program against them, so a slow or wasteful build fails.
+Calculator answers a hover in about 1 ms and a clicked digit in about 5 ms at 150 percent. The build of 2026-12-22 16:06 needed over 200 ms for each. `tests/limits.json` holds the limits and `tests/test_limits.py` measures the real program against them, so a slow or wasteful build fails.
 
 ## Before and after
 
-Measured on 2026-12-23 one after another with the same probe: Windows 11, Intel Core i5-11600K, 144 DPI (150 percent), a Standard window on a private desktop, other work running. Times are the median of 27 inputs, of 21 whole redraws and of five starts.
+Measured on 2026-12-23 in turn with the same probe: Windows 11, Intel Core i5-11600K, 144 DPI (150 percent), a Standard window on a private desktop, every processor of the computer in use. A time runs until Windows has let the program draw and the right pixels were read. Times are the middle of three rounds, each the median of 27 inputs or of five starts.
 
 | | Before | The SDK's cheaper corners alone | Now | Limit |
 | --- | --- | --- | --- | --- |
-| Calculator commit | a00befb | c89eec8 | the commit that adds this file | |
+| Calculator commit | a00befb | c89eec8 | b73f052 | |
 | SDK commit | 73a19242 | 5d562437 | 5d562437 | |
-| Hover to picture | 213.7 ms | 30.8 ms | 1.6 ms | 50 ms |
-| Press to picture | 245.7 ms | 42.6 ms | 13.5 ms | 50 ms |
-| Digit to picture | 208.0 ms | 30.4 ms | 3.3 ms | 50 ms |
-| Operator to picture | 210.6 ms | 31.0 ms | 2.9 ms | 50 ms |
+| Hover to picture | 211.0 ms | 31.5 ms | 1.1 ms | 50 ms |
+| Press to picture | 248.3 ms | 45.7 ms | 14.8 ms | 50 ms |
+| Digit to picture | 211.4 ms | 34.5 ms | 5.1 ms | 50 ms |
+| Operator to picture | 214.2 ms | 34.5 ms | 5.0 ms | 50 ms |
 | Whole redraw | 198.3 ms | 30.1 ms | 12.8 ms | none |
-| Start to first keys | 261.4 ms | 186.8 ms | 187.3 ms | 500 ms |
+| Start to first keys | 406.2 ms | 156.2 ms | 171.9 ms | 500 ms |
 | Processor time in 10 idle seconds | 0 ms | 0 ms | 0 ms | 0 ms |
-| Private memory after 1,000 actions | 8,454,144 | 8,519,680 | 9,465,856 | 10,412,441 |
-| Memory growth, 100 to 1,000 actions | 1,036,288 | 1,110,016 | 790,528 | 1,048,576 |
+| Private memory after 1,000 actions | 8,454,144 | 8,400,896 | 9,416,704 | 10,412,441 |
+| Memory growth, 100 to 1,000 actions | 1,036,288 | 823,296 | 897,024 | 1,048,576 |
 | Growth of handles | none | none | none | 0 |
 | Growth of GDI and USER objects | none | none | none | 0 |
 | Program size in bytes | 3,441,152 | 3,444,224 | 3,449,344 | 3,793,715 |
 
-The kept background costs about 0.9 MB of memory. That is the price of the faster redraw.
+The kept background costs about 1 MB of memory. That is the price of the faster redraw.
 
 ## What the numbers do not say
 
 - The growth in memory is not a leak: a run of 10,000 actions rose to 11.2 MB at 4,000 and stood at 11.4 MB at the end, with no more handles or objects.
 - The times depend on the computer and on what else it does. A time fails only when it is over its limit in three rounds. A start waits for a processor when others use them all: on the busy computer 40 starts took 476 to 2,664 ms, while the program itself worked 172 to 281 ms in each. So with less than half of the processor spare, the program's own processor time counts for the start. The count of drawn pixels in `tests/standard_tests.c` does not depend on the computer and catches a redraw of too much on any.
-- The table was measured with a picture that the probe asked for at once. Since 2026-12-23 it waits until Windows lets the program draw by itself, as for a person, and an operator counts once its ring shows. That run gave 2.5 ms for a hover, 16.2 for a press, 5.7 for a digit and 5.6 for an operator, on a computer with no processor to spare.
+- a00befb needs longer than the two minutes that a probe may take for 1,000 actions, so its idle time, memory and objects come from an earlier run without that limit. The whole redraw is from that run in all three columns: there the probe asked for the picture itself, 21 times.
+- A start is shown by the program's own processor time when less than half of the processor is spare, as it was here.
 - A window that does not show or answer within 15 seconds counts as stopped. A busy computer has held two separate windows at the same moments, for up to 2.7 seconds and once for more than 5, while neither did any work. That is no speed of Calculator, and the times above come from the middle sample.
 - Larger text moves the keys and makes the window higher. The probe finds them there too, and a run at 200 percent text proves it.
-- The limit for memory is the highest of the runs above plus a tenth, the one for size is the program plus a tenth.
+- The limit for memory is the highest of the first runs, 9,465,856, plus a tenth, the one for size is the program plus a tenth.
 - On a private desktop Windows takes the hover away before it is drawn. The hover time is therefore the time of the drawing, and the look of a hover is proved in `tests/standard_tests.c`.
 - The page looks as it did. Next to c89eec8, 121 to 157 of its 153,920 pixels differ, all in and beside the column of operators, on the edges of its symbols, each by one step of 255, because the SDK now draws through a clip.
 

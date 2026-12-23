@@ -89,10 +89,12 @@ def at_150(found):
 
 
 def steady(measure, limits):
-    """A busy computer makes a time longer, so a time is over its limit only when it is in each of three rounds."""
+    """A busy computer makes a time longer, so a time is over its limit only when it is in each of three rounds. Work in
+    an idle window is no such time: the probe has given it three spans of its own, so once over stays over."""
     least = {}
     for _ in range(3):
-        least = {name: min(value, least.get(name, value)) for name, value in measure().items()}
+        least = {name: (max if name == 'idle_cpu_ms' else min)(value, least.get(name, value))
+                 for name, value in measure().items()}
         if not over(least, limits):
             break
     return least
@@ -189,6 +191,11 @@ class Limits(unittest.TestCase):
         self.assertEqual(over(steady(lambda: next(rounds), LIMITS), LIMITS), {})
         rounds = iter([{**fast, 'press_ms': 60}, {**fast, 'press_ms': 51}, {**fast, 'press_ms': 70}])
         self.assertEqual(over(steady(lambda: next(rounds), LIMITS), LIMITS), {'press_ms': (51, 50)})
+
+    def test_an_idle_window_that_works_is_not_measured_away(self):
+        quiet = {'idle_cpu_ms': 0, 'hover_ms': 1}
+        rounds = iter([{'idle_cpu_ms': 15.6, 'hover_ms': 60}, quiet, quiet])
+        self.assertEqual(over(steady(lambda: next(rounds), LIMITS), LIMITS), {'idle_cpu_ms': (15.6, 0)})
 
     def test_a_start_that_waits_for_the_computer_counts_its_work(self):
         self.assertEqual(start_time(1500, 230, .1), 230)
