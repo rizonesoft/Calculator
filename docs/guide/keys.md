@@ -44,6 +44,7 @@ Hold Backspace to repeat it.
 | Ctrl+V | Pastes a number |
 | Left, Right | Move a number that is too long for the display |
 | Home, End | Show the start or the end of such a number |
+| Esc | Lets go of a button that you still hold down, and does not press it |
 | Menu key, Shift+F10 | Opens the menu of the result once it is chosen; Esc closes it |
 | Alt+H | Will open the history, which is still being built |
 

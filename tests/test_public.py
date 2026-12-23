@@ -41,6 +41,8 @@ WINDOW = {  # keys of docs/guide/keys.md, what they do, and the words of src/ th
     'Home, End': ('Show the start or the end of such a number',
                   '!e->mods && (e->key == 36 || e->key == 35)) {\n            '
                   'a->scroll = e->key == 36 ? a->overflow : 0'),
+    'Esc': ('Lets go of a button that you still hold down, and does not press it',
+            'if (e->key == 27 && a->down != NO_CONTROL) {\n            a->blocked[27] = true;\n            cancel(a);'),
     'Menu key, Shift+F10': ('Opens the menu of the result once it is chosen; Esc closes it',
                             'im_menu_context_key(&input);\n    if (key && a->focus != RESULT) return false'),
     'Alt+H': ('Will open the history, which is still being built',
@@ -48,8 +50,10 @@ WINDOW = {  # keys of docs/guide/keys.md, what they do, and the words of src/ th
 HEADS = {'docs/guide/standard.md': [('You press', 'It shows')],
          'docs/guide/keys.md': [('Keyboard', 'Button'), ('Keyboard', 'What it does')],
          'docs/guide/files.md': [], 'docs/guide/accessibility.md': []}
-READ = {'docs/guide/standard.md': '1ba0196691cb684b', 'docs/guide/keys.md': '8dabc3e7df3059d9',
+READ = {'docs/guide/standard.md': '1ba0196691cb684b', 'docs/guide/keys.md': 'a4c0b3628443b422',
         'docs/guide/files.md': '41b510a1596b80c3', 'docs/guide/accessibility.md': 'a56da86ac5427690'}
+TAKES = {'dispatch': '45f61a74dfbc7a6c', 'calculator_event': '48ddc99d9fe00751',
+         'page_input': 'e553bc3b281e361d', 'result_menu_input': 'a03ecbdac68ab4fb'}
 LIST = """
 ## How do I use it?
 
@@ -90,6 +94,10 @@ def links(text):
     for name, _, value in re.findall(r'\b(src|srcset|href)\s*=\s*(["\'])(.*?)\2', text, re.I | re.S):
         found += [part.split()[0] for part in value.split(',')] if name.lower() == 'srcset' else [value.strip()]
     return found
+
+
+def summed(text):
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
 def broken(text, folder, files):
@@ -166,7 +174,7 @@ class Public(unittest.TestCase):
         def sums(change=lambda text: text):
             texts = {page: change(read(page)) for page in GUIDE}
             self.assertEqual({page: [*FIXTURE.tables(text)[0]] for page, text in texts.items()}, HEADS)
-            return {page: hashlib.sha256(text.encode()).hexdigest()[:16] for page, text in texts.items()}
+            return {page: summed(text) for page, text in texts.items()}
         self.assertEqual(sums(), READ, 'Read the changed page: no sum outside a table, no link out of the project. '
                                        'Then its new sum goes into READ.')
         row = '| Ctrl+C | Copies the result |'
@@ -289,6 +297,30 @@ class Public(unittest.TestCase):
         self.assertEqual(named, {key: does for key, (does, _) in WINDOW.items()})
         self.assertEqual([key for key, (_, words) in WINDOW.items() if words not in source], [])
 
+    def test_the_keys_page_was_read_with_the_code_that_takes_the_keys(self):
+        """guide_window_keys presses the keys in many states and not in every one. So a person reads docs/guide/keys.md
+        again with every change of a function that looks at a key, and writes down the sum of what was read."""
+        looks = re.compile(r'(?:->|\.)(?:key|codepoint|mods)\b|\bIM_KEY|\bIM_TEXT_INPUT')
+
+        def takes(change=lambda text: text):
+            """The sum of each function that looks at a key, and how often a line outside a function does."""
+            found, outside = {}, 0
+            for path in sorted((ROOT / 'src').glob('*.[ch]')):
+                if path.name != 'capture.c':  # the pictures for the pages; it is not in Calculator.exe
+                    text = change(path.read_text(encoding='utf-8'))
+                    parts = re.split(r'(^[a-z][^\n;=]*\([^;]*?\) \{\n.*?^\}\n)', text, flags=re.M | re.S)
+                    outside += sum(len(looks.findall(part)) for part in parts[::2])
+                    found |= {part.partition('(')[0].split()[-1].strip('*'): summed(part)
+                              for part in parts[1::2] if looks.search(part)}
+            return found, outside
+        self.assertEqual(takes(), (TAKES, 0), 'Read docs/guide/keys.md with what changed, and press the new key in '
+                                              'tests/standard_tests.c. Then the new sum goes into TAKES.')
+        key = "if (e->key == 27 && a->down != NO_CONTROL) {"
+        self.assertIn(key, read('src/standard.c'))
+        self.assertNotEqual(takes(lambda text: text.replace(key, key.replace('27', '27 || e->key == 46')))[0], TAKES)
+        more = 'bool more(const im_event *e) {\n    return e->key == 7;\n}\n'
+        self.assertIn('more', takes(lambda text: text + more)[0])
+
     def test_an_example_that_nobody_presses_is_refused(self):
         text = read('docs/guide/standard.md')
         self.assertEqual(len(FIXTURE.examples(text)), text.count('\n| `'))
@@ -310,20 +342,20 @@ class Public(unittest.TestCase):
 
     def test_every_guide_can_be_reached(self):
         self.assertEqual(sorted(GUIDE), sorted(f'docs/guide/{path.name}' for path in (ROOT / 'docs/guide').iterdir()))
-        def shown(text):
+        def shown(text):  # code in a fence has no place before the list, so the length of a fence decides nothing
             """Whether the list of the guide stands in the page word for word, and nothing before it is still open."""
             before, _, rest = text.partition(LIST)
-            fences = re.findall(r'^ {0,3}(```|~~~)', before, re.M)
             words = re.sub(r'<!--.*?-->', '', before, flags=re.S)
             tags = Tags()
             tags.feed(words)
-            return bool(rest) and len(fences) % 2 == 0 and not re.search(r'<[!?]', words) and tags.open == []
+            return bool(rest) and not re.search(r'<[!?]|```|~~~', words) and tags.open == []
         text = read('README.md')
         self.assertTrue(shown(text))
         self.assertEqual([page for page in GUIDE if f']({page}): ' not in LIST], [])
         keys = '[Keys](docs/guide/keys.md)'
         for right, wrong in ((keys, f'`{keys}`'), (keys, f'\\{keys}'), (keys, f'<!-- {keys} -->'), (keys, 'Keys'),
-                             (LIST, f'\n```{LIST}```\n'), (LIST, f'\n<!--{LIST}-->\n'),
+                             (LIST, f'\n```{LIST}```\n'), (LIST, f'\n````\n```\n```{LIST}````\n'),
+                             (LIST, f'\n~~~{LIST}~~~\n'), (LIST, f'\n<!--{LIST}-->\n'),
                              (LIST, f'\n<pre>{LIST}</pre>\n'), (LIST, f'\n<PRE>{LIST}</PRE>\n'),
                              (LIST, f'\n<Details>{LIST}</Details>\n'), (LIST, f'\n<?x{LIST}?>\n'),
                              (LIST, f'\n<![CDATA[{LIST}]]>\n'), (LIST, f'\n<div hidden>{LIST}</div>\n'),

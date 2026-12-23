@@ -1275,10 +1275,12 @@ static void partial_redraw(int theme) {
     TEST(calc_live_bytes() == 0);
 }
 
-/* A number on the display, a page, and one place that has the focus or none. */
-static void ready(im_window *w, Page page, int focus, bool wide) {
+/* A number on the display, a page, and one place that has the focus or none; then the number is wider than the display,
+   or the mouse holds = down. A held number is left out: it repeats, and any key ends that. */
+static void ready(im_window *w, Page page, int focus, int state) {
+    bool wide = state == 1;
     Calculator *a = w->user;
-    if (menu_open(a)) result_menu_cancel(a);
+    calculator_cancel(a);
     if (a->page != page) TEST(calculator_switch(w, page));
     std_key(&a->calc, STD_KEY_C);
     std_key(&a->calc, STD_KEY_1);
@@ -1289,7 +1291,8 @@ static void ready(im_window *w, Page page, int focus, bool wide) {
     a->scroll = wide ? 50000 : 0;
     a->command = NO_CONTROL;
     a->notice = NULL;
-    a->skip_text = false;
+    if (state == 2) point(w, RESULT - 1, IM_POINTER_DOWN);
+    a->focus = focus;
 }
 
 /* Whether this input changes anything on any page, with the focus on any control or on none. That the window took it
@@ -1297,18 +1300,20 @@ static void ready(im_window *w, Page page, int focus, bool wide) {
 static bool acts(im_window *w, im_event e) {
     Calculator *a = w->user;
     enum { PLACES = HISTORY - NO_CONTROL + 1 };
-    for (int i = 0; i < PAGE_COUNT * PLACES * 2; i++) {
-        Page page = (Page)((STANDARD_PAGE + i / (PLACES * 2)) % PAGE_COUNT);
-        int place = NO_CONTROL + i / 2 % PLACES;
+    for (int i = 0; i < PAGE_COUNT * PLACES * 3; i++) {
+        Page page = (Page)((STANDARD_PAGE + i / (PLACES * 3)) % PAGE_COUNT);
+        int place = NO_CONTROL + i / 3 % PLACES;
         bool own = page == STANDARD_PAGE; /* the only one with buttons and a result */
-        if (!own && ((i & 1) || (place != NO_CONTROL && place < MODE))) continue;
-        ready(w, page, place, i & 1);
-        int focus = a->focus, copies = writes, pastes = reads;
+        if (!own && (i % 3 || (place != NO_CONTROL && place < MODE))) continue;
+        if (i % 3 == 2 && e.mods) continue; /* Esc and Backspace let go with Shift, Ctrl and Alt too */
+        ready(w, page, place, i % 3);
+        int focus = a->focus, down = a->down, copies = writes, pastes = reads;
         im_fixed scroll = a->scroll;
         unsigned revision = a->revision, angle = (unsigned)a->sci.angle;
         w->event(w, &e);
-        bool seen = focus != a->focus || scroll != a->scroll || revision != a->revision || a->notice ||
-                    a->page != page || a->command != NO_CONTROL || menu_open(a) || copies != writes ||
+        bool seen = focus != a->focus || down != a->down || scroll != a->scroll ||
+                    revision != a->revision || a->notice || a->page != page || a->command != NO_CONTROL ||
+                    menu_open(a) || copies != writes ||
                     pastes != reads || angle != (unsigned)a->sci.angle;
         if (e.kind == IM_KEY_DOWN) w->event(w, &(im_event){.kind = IM_KEY_UP, .key = e.key});
         if (seen) return true;
