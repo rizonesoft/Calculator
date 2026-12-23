@@ -125,13 +125,15 @@ def broken(text, folder, files):
 
 
 def opened(everything=False):
-    """The pages that a person can open today, by the keys of src/standard.c, or all that the window has a size for."""
+    """The pages that a person can open today, by the keys and the button of src/standard.c, or all that the window has a size for."""
     pages = re.findall(r'\[(\w+_PAGE)\] = \{"([^"]+)", (?:"([^"]+)"|NULL)', read('src/window.c'))
     assert len(pages) == read('src/window.c').count('_PAGE] = {')
-    keys = re.findall(r"if \(e->key >= '1' && e->key <= '(\d)'\) return calculator_switch\(window, \(Page\)\(e->key - '1'\)\);",
-                      read('src/standard.c'))
-    assert len(keys) == 1, 'the pages open in another way now: say here how'
-    first = re.findall(r'\b\w+_PAGE\b', read('src/window.h'))[:len(pages) if everything else int(keys[0])]
+    source = read('src/standard.c')
+    keys = re.findall(r"if \(e->key >= '1' && e->key <= '(\d)'\) \{\n +Page page = \(Page\)\(e->key - '1'\);\n(?:[^{}]*\{[^{}]*\})?"
+                      r"\n +return calculator_switch\(window, page\);", source)
+    small = source.count('calculator_small(window, app->page == STANDARD_PAGE)')
+    assert (len(keys), small) == (1, 1), 'the pages open in another way now: say here how'
+    first = re.findall(r'\b\w+_PAGE\b', read('src/window.h'))[:len(pages) if everything else int(keys[0])] + ['SMALL_PAGE']
     return {title or name.replace('-', ' ').capitalize() for page, name, title in pages if page in first}
 
 
@@ -235,7 +237,7 @@ class Public(unittest.TestCase):
         shots = page['screenshots']
         self.assertEqual(missing(text, {'screenshots': []}), [name for name in ('Standard', 'Keep on top')
                                                               if f'| {name} | ✅ |' in text])
-        works = text.replace('| Keep on top | 📋 |', '| Keep on top | ✅ |')
+        works = text.replace('| Keep on top | 🚧 |', '| Keep on top | ✅ |')
         self.assertEqual(missing(works, page), [])
         without = [shot for shot in shots if shot['name'] != 'keep-on-top']
         self.assertEqual(missing(works, {'screenshots': without}), ['Keep on top'])
@@ -341,7 +343,7 @@ class Public(unittest.TestCase):
             gone = re.sub(rf'(\| {page} \|) 🚧 \| .+ \|', r'\1 📋 | Not in the window yet. |', text)
             self.assertNotEqual(gone, text)
             self.assertEqual(wrong_pages(gone, plan), [page])
-        self.assertEqual(opened(), {'Standard', 'Scientific', 'Programmer', 'Date calculation'})
+        self.assertEqual(opened(), {'Standard', 'Scientific', 'Programmer', 'Date calculation', 'Keep on top'})
         self.assertLessEqual(opened(everything=True), SECTIONS.keys())
 
     def test_the_guide_names_every_key(self):

@@ -75,7 +75,7 @@ The Standard page works. The others are being built, in the order of [the plan](
 | Converter | 📋 | Not in the window yet. The units are done and tested. |
 | Settings | 📋 | Not in the window yet. |
 | History | 📋 | Not in the window yet. |
-| Keep on top | 📋 | Not in the window yet. |
+| Keep on top | 🚧 | Opens as a small window in front of the others. Its last checks are not done yet. |
 
 [The measurements](docs/performance.md) of its speed and size are limits that every build is held to.
 
