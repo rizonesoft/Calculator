@@ -54,6 +54,9 @@ READ = {'docs/guide/standard.md': '1ba0196691cb684b', 'docs/guide/keys.md': 'a4c
         'docs/guide/files.md': '41b510a1596b80c3', 'docs/guide/accessibility.md': 'a56da86ac5427690'}
 TAKES = {'dispatch': '45f61a74dfbc7a6c', 'calculator_event': '48ddc99d9fe00751',
          'page_input': 'e553bc3b281e361d', 'result_menu_input': 'a03ecbdac68ab4fb'}
+# All that build.yml asks GitHub for.
+ASKED = {'${{ steps.sdk.outputs.commit }}', "${{ hashFiles('SDK/toolchain.json') }}",
+         "${{ github.event_name == 'pull_request' && github.ref || github.run_id }}"}
 LIST = """
 ## How do I use it?
 
@@ -216,8 +219,9 @@ class Public(unittest.TestCase):
             sdk = re.findall(r'repository: rizonesoft/ImpossibleSDK\n\s+ref: (.*)', text)
             jobs = re.split(r'\n  (?=[\w-]+:\n)', text.split('\njobs:\n')[1])
             machines = [re.findall(r'\n    runs-on: (windows|ubuntu)-latest\n', job) for job in jobs]
-            wrong = {'writes': len(re.findall(r'\bwrite\b|write-all', text)) > 0, 'a secret': 'secrets.' in text,
-                     'pull_request_target': 'pull_request_target' in text, 
+            wrong = {'writes': len(re.findall(r'\bwrite\b|write-all', text)) > 0,
+                     'a secret': 'secret' in text.lower() or {*re.findall(r'\$\{\{.*?\}\}', text, re.S)} != ASKED,
+                     'pull_request_target': 'pull_request_target' in text,
                      'rights': ('\npermissions:\n  contents: read\n' not in text
                                 or text.count('permissions:') != 1),
                      'machine': not all(map(len, machines)) or text.count('runs-on') != len(jobs),
@@ -229,6 +233,10 @@ class Public(unittest.TestCase):
         self.assertEqual(loose(text), [])
         for right, wrong, name in (('contents: read', 'contents: write', 'writes'),
                                    ('fetch-depth: 0', 'token: ${{ secrets.KEY }}', 'a secret'),
+                                   ('fetch-depth: 0', "token: ${{ secrets['KEY'] }}", 'a secret'),
+                                   ('fetch-depth: 0', 'token: ${{ toJSON(Secrets) }}', 'a secret'),
+                                   ('fetch-depth: 0', 'token: ${{ github.token }}', 'a secret'),
+                                   ('\n  sanitizers:', '\n  own:\n    secrets: inherit\n  sanitizers:', 'a secret'),
                                    ('pull_request:', 'pull_request_target:', 'pull_request_target'),
                                    ('ubuntu-latest', 'self-hosted', 'machine'),
                                    ('\n  sanitizers:', '\n  own:\n    runs-on:\n      - own\n  sanitizers:', 'machine'),
