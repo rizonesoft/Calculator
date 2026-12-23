@@ -790,6 +790,8 @@ static void print_part(const im_canvas *kept, const im_canvas *fresh) {
 
 /* Draw what one input asked for over the last frame and the whole window beside it. Every pixel and every
  * described item must agree. Return the share of the window that was drawn, in thousandths and never less. */
+static int whole; /* inputs that may draw the whole window */
+static bool must_match; /* also when nothing was asked for, or the next input would paint over what is missing */
 static int redraw(im_window *w, im_canvas *kept, im_canvas *fresh, bool handled) {
     Calculator *a = w->user;
     int64_t pixels = 0, window = (int64_t)kept->width * kept->height;
@@ -799,8 +801,8 @@ static int redraw(im_window *w, im_canvas *kept, im_canvas *fresh, bool handled)
     for (int i = 0; i < part_count; i++)
         pixels += (int64_t)(parts[i].right - parts[i].left) * (parts[i].bottom - parts[i].top);
     if (kept->full_redraw) pixels = window;
-    if (!pixels) return 0; /* The next comparison finds what should have been drawn here. */
-    w->paint(w, kept);
+    if (!pixels && !must_match) return 0;
+    if (pixels) w->paint(w, kept);
     int count = a->body_count;
     RowItem body[sizeof a->body / sizeof *a->body];
     memcpy(body, a->body, sizeof body);
@@ -817,10 +819,55 @@ static int redraw(im_window *w, im_canvas *kept, im_canvas *fresh, bool handled)
     return (int)((pixels * 1000 + window - 1) / window);
 }
 
+/* The share in thousandths of the window that an input may draw. A hover or press gets 80, or 170 where it enters or
+   leaves the result, whose box alone is 11 percent. A release, a typed character and Backspace get 300 for the number,
+   and the keys that they switch on or off: a digit after an error lights ten of them. Only another page and a menu may
+   draw everything. */
+typedef struct Before {
+    int hover, down, focus;
+    unsigned revision;
+    Page page;
+    bool menu, on[HISTORY + 1];
+} Before;
+
+/* The menu stays in memory after its first use, so only its depth says that it is open. */
+static bool menu_open(const Calculator *a) {
+    return a->result_menu && a->result_menu->menu.depth;
+}
+
+static Before before(const Calculator *a) {
+    Before b = {.hover = a->hover, .down = a->down, .focus = a->focus, .revision = a->revision, .page = a->page,
+                .menu = menu_open(a)};
+    for (int i = 0; i <= HISTORY; i++) b.on[i] = calculator_enabled(a, i);
+    return b;
+}
+
+static int allowed(const Calculator *a, const im_event *e, const Before *b, int64_t window) {
+    if (b->page != a->page || b->menu || menu_open(a)) return 1000;
+    if (e->kind != IM_POINTER_UP && e->kind != IM_TOUCH_UP && e->kind != IM_TEXT_INPUT && e->kind != IM_KEY_DOWN)
+        return b->hover == RESULT || b->down == RESULT || a->hover == RESULT || a->down == RESULT ? 170 : 80;
+    int64_t switched = 0;
+    for (int i = 0; i < RESULT; i++) {
+        if (b->on[i] == calculator_enabled(a, i)) continue;
+        Area box = calculator_extent(a, i);
+        switched += (int64_t)(box.right - box.left) * (box.bottom - box.top);
+    }
+    return 300 + (int)((switched * 1000 + window - 1) / window);
+}
+
+/* Every input goes through here, so none escapes its share or the comparison with a whole redraw. */
 static int fed(im_window *w, im_canvas *kept, im_canvas *fresh, im_event e) {
+    Calculator *a = w->user;
+    Before b = before(a);
     part_count = 0;
     bool handled = w->event(w, &e);
-    return redraw(w, kept, fresh, handled);
+    int most = allowed(a, &e, &b, (int64_t)kept->width * kept->height);
+    whole += most == 1000;
+    must_match = b.hover != a->hover || b.down != a->down || b.focus != a->focus || b.revision != a->revision;
+    int share = redraw(w, kept, fresh, handled);
+    must_match = false;
+    TEST(share <= most);
+    return share;
 }
 
 static int aimed(im_window *w, im_canvas *kept, im_canvas *fresh, int index, im_event_kind kind) {
@@ -831,27 +878,20 @@ static int aimed(im_window *w, im_canvas *kept, im_canvas *fresh, int index, im_
                .x = r.x + r.w / 2, .y = r.y + r.h / 2});
 }
 
-/* Type characters, Escape and Backspace, and give the largest share of a picture. */
-static int typed(im_window *w, im_canvas *kept, im_canvas *fresh, const char *text) {
-    int most = 0;
+/* Type characters, Escape and Backspace. */
+static void typed(im_window *w, im_canvas *kept, im_canvas *fresh, const char *text) {
     for (; *text; text++) {
         bool key = *text == 27 || *text == 8;
         im_event e = {.kind = key ? IM_KEY_DOWN : IM_TEXT_INPUT};
         if (key) e.key = *text;
         else e.codepoint = (uint32_t)*text;
-        int share = fed(w, kept, fresh, e);
-        if (share > most) most = share;
+        fed(w, kept, fresh, e);
         e.kind = IM_KEY_UP;
-        if (key) w->event(w, &e);
+        if (key) fed(w, kept, fresh, e);
     }
-    return most;
 }
 
-/* The share in thousandths of the window that a hover or press may draw. The box of the result alone is 11 percent. */
-static int hover_share(int index) { return index == RESULT || index == RESULT + 1 ? 170 : 80; }
-
-/* A press by mouse, finger or pen that moves a little on the key before it ends. A key changes at most its number and
-   what it switches on or off. */
+/* A press by mouse, finger or pen that moves a little on the key before it ends. */
 static void pressed_by(im_window *w, im_canvas *kept, im_canvas *fresh, int index, int device) {
     const im_pointer_kind kinds[] = {IM_POINTER_KIND_MOUSE, IM_POINTER_KIND_TOUCH, IM_POINTER_KIND_PEN};
     PadRect r;
@@ -860,13 +900,13 @@ static void pressed_by(im_window *w, im_canvas *kept, im_canvas *fresh, int inde
     im_event e = {.pointer_kind = kinds[device], .pointer_id = mouse ? 0 : 7, .x = r.x + r.w / 2, .y = r.y + r.h / 2};
     if (mouse) e.mouse_button = IM_MOUSE_BUTTON_PRIMARY;
     e.kind = mouse ? IM_POINTER_DOWN : IM_TOUCH_DOWN;
-    TEST(fed(w, kept, fresh, e) <= hover_share(index));
+    fed(w, kept, fresh, e);
     e.kind = mouse ? IM_POINTER_MOVE : IM_TOUCH_MOVE;
-    TEST(fed(w, kept, fresh, e) <= hover_share(index)); /* A finger or pen has no hover before it touches. */
+    fed(w, kept, fresh, e); /* A finger or pen has no hover before it touches. */
     e.x++;
     TEST(fed(w, kept, fresh, e) == 0);
     e.kind = mouse ? IM_POINTER_UP : IM_TOUCH_UP;
-    TEST(fed(w, kept, fresh, e) <= 300);
+    fed(w, kept, fresh, e);
     TEST(((Calculator *)w->user)->down == NO_CONTROL);
 }
 
@@ -956,17 +996,18 @@ static void kept_background(im_window *w, im_canvas *kept, im_canvas *fresh) {
 static bool take_size(im_window *w, int width, int height) { return (void)w, (void)width, (void)height, true; }
 
 /* Every input of a person. Each is compared with a whole redraw. */
-static void inputs(im_window *w, im_canvas *kept, im_canvas *fresh, int look, bool plain) {
+static void inputs(im_window *w, im_canvas *kept, im_canvas *fresh, bool plain) {
     Calculator *a = w->user;
+    whole = 0;
     for (int i = 0; i <= HISTORY; i++) {
-        TEST(aimed(w, kept, fresh, i, IM_POINTER_MOVE) <= hover_share(i));
+        aimed(w, kept, fresh, i, IM_POINTER_MOVE);
         TEST(aimed(w, kept, fresh, i, IM_POINTER_MOVE) == 0);
     }
     /* Neighbouring keys: the keys alone, then a press, and a digit with its number. */
     aimed(w, kept, fresh, 13, IM_POINTER_MOVE);
     aimed(w, kept, fresh, 14, IM_POINTER_MOVE);
     TEST(aimed(w, kept, fresh, 14, IM_POINTER_DOWN) <= 40);
-    TEST(aimed(w, kept, fresh, 14, IM_POINTER_UP) <= 300);
+    aimed(w, kept, fresh, 14, IM_POINTER_UP);
     /* What is described changes with what is drawn. */
     TEST(!txt_eq(a->shown, "0"));
     aimed(w, kept, fresh, 13, IM_POINTER_MOVE);
@@ -990,21 +1031,15 @@ static void inputs(im_window *w, im_canvas *kept, im_canvas *fresh, int look, bo
     part_count = 0;
     for (const char *several = "7+8"; *several; several++)
         w->event(w, &(im_event){.kind = IM_TEXT_INPUT, .codepoint = (uint32_t)*several});
-    redraw(w, kept, fresh, true);
+    TEST(redraw(w, kept, fresh, true) <= 3 * 300);
     TEST(txt_eq(a->shown, "8"));
-    /* A typed digit and a Backspace, each within its share. */
-    TEST(typed(w, kept, fresh, "9") <= 300 && typed(w, kept, fresh, "\b") <= 300);
-    /* Every key in every look, from a number, so that none ends in an error. Mouse, finger and pen take turns: each key
-       meets each of them at every scale and in every state of the window. */
-    for (int i = 0; i < RESULT; i++) {
-        if (txt_eq(a->shown, "0")) TEST(typed(w, kept, fresh, "7") <= 300);
-        pressed_by(w, kept, fresh, i, (i + look % 5 + look / 5) % 3);
-    }
+    typed(w, kept, fresh, "9\b");
+    /* Every control by mouse, finger and pen, also those that end in an error and the next one that ends it. */
+    for (int device = 0; device < 3; device++)
+        for (int i = 0; i <= HISTORY; i++) pressed_by(w, kept, fresh, i, device);
     /* What changes nothing draws no more than the number: a clear or Backspace on 0 and a digit too many. A key that is
        off draws nothing at all. */
-    typed(w, kept, fresh, "\033");
-    TEST(typed(w, kept, fresh, "\033\b") <= 300);
-    TEST(typed(w, kept, fresh, "12345678901234567890") <= 300);
+    typed(w, kept, fresh, "\033\033\b12345678901234567890");
     typed(w, kept, fresh, "\0331/0=");
     TEST(!calculator_enabled(a, 11));
     aimed(w, kept, fresh, 11, IM_POINTER_MOVE);
@@ -1014,11 +1049,11 @@ static void inputs(im_window *w, im_canvas *kept, im_canvas *fresh, int look, bo
     int steps[] = {37, 37, 39, 36, 35, 9, 9, 9, 9, 9, 39, 9, 40, 40, 39, 38};
     for (size_t i = 0; i < sizeof steps / sizeof *steps; i++) {
         fed(w, kept, fresh, (im_event){.kind = IM_KEY_DOWN, .key = steps[i]});
-        w->event(w, &(im_event){.kind = IM_KEY_UP, .key = steps[i]});
+        fed(w, kept, fresh, (im_event){.kind = IM_KEY_UP, .key = steps[i]});
     }
     /* A notice comes and goes through the timer, and a held digit repeats. */
     fed(w, kept, fresh, (im_event){.kind = IM_KEY_DOWN, .key = 'C', .mods = IM_MOD_CTRL});
-    w->event(w, &(im_event){.kind = IM_KEY_UP, .key = 'C'});
+    fed(w, kept, fresh, (im_event){.kind = IM_KEY_UP, .key = 'C'});
     TEST(a->notice != NULL);
     clock_ms += 1300;
     part_count = 0;
@@ -1048,6 +1083,7 @@ static void inputs(im_window *w, im_canvas *kept, im_canvas *fresh, int look, bo
     fed(w, kept, fresh, (im_event){.kind = IM_KEY_DOWN, .key = '1', .mods = IM_MOD_ALT});
     fed(w, kept, fresh, (im_event){.kind = IM_KEY_UP, .key = '1'});
     TEST(a->page == STANDARD_PAGE);
+    TEST(whole == 4); /* only a menu that opens and closes, and a page and back */
 }
 
 /* Light, dark or contrast. */
@@ -1115,7 +1151,7 @@ static void partial_redraw(int theme) {
             w.active = look / 5 != 2;
             if (look) change(&w, &kept, &fresh, look % 5 ? IM_DPI_CHANGED : IM_THEME_CHANGED);
             else redraw(&w, &kept, &fresh, true);
-            inputs(&w, &kept, &fresh, look, theme == 2);
+            inputs(&w, &kept, &fresh, theme == 2);
             kept_background(&w, &kept, &fresh);
             changes(&w, &kept, &fresh, theme);
             leave_waiting(&w); /* for the next look */
