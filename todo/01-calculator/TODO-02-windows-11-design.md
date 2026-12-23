@@ -62,7 +62,7 @@ title: "TODO-02 -- Calculator on Windows 11"
 | 26 | §26 | Answers to the OS roadmap | §25 | [ ] |
 | 27 | §27 | Endurance, notices and the archive | §23, §26 | [ ] |
 | 28 | §28 | The operator's look | §27 | [ ] |
-| 29 | §29 | Speed and resource limits | §10, §11, §31 | [ ] |
+| 29 | §29 | Speed and resource limits | §10, §11, §31 | [x] |
 | 30 | §30 | Build and test on GitHub | §31 | [ ] |
 | 31 | §31 | The SDK's shared limits | §10, §11 | [x] |
 
@@ -1048,9 +1048,12 @@ On 2026-12-22 20:44 the operator decided: "Speed tests and low resource usage te
 - [x] Compare private memory, handles, GDI and USER objects after 100 and after 1,000 actions in `tests/test_limits.py`. Done when: they are equal, but for memory within the limit file's margin of 1 MB, every sum looks like the same number typed, where the nine digits and the two sums each look different, so a wrong sum and a readout that always shows one number fail (the look of a number itself is held by the approved frames), and a planted leak of each kind fails. Cheaper substitute: memory alone.
 - [x] End a program that does not answer in `tests/limits_probe.py`. Done when: a planted program that never shows its window and one that stops answering each fail within 30 seconds, and neither it nor its folder is left. Cheaper substitute: waiting for the suite's own limit.
 - [x] Record hover, press, digit, operator, whole redraw, start, idle, memory, handles, drawing objects and size before and after in `docs/performance.md`. Done when: each has its commit, SDK commit, scale and machine, and the SDK's cheaper corners have a row of their own. Cheaper substitute: a sentence that it is faster.
-- [ ] Commit: `calculator: speed and resource limits`
+- [x] Commit: `calculator: speed and resource limits`
 
 **Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit, the drawn-pixel test fails when partial redraw is reverted, the input-to-picture test fails with the planted delay, and `python3 tools/check_native.py Standard inactive-window` passes.
+
+> **Verified:** 2026-12-23 | §29 | 19fbd7a4787eb7dc087d1f52a869480e051f0d5b
+> **Review:** `docs/reviews/d01-t02-s29.json`
 
 ## 30. Build and test on GitHub
 
