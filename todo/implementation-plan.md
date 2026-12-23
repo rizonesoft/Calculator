@@ -31,7 +31,7 @@ Sections: 8 | Checklist items: 41
 
 ### Phase 2: Window
 
-Sections: 35 | Checklist items: 220
+Sections: 35 | Checklist items: 225
 
 | Status | Reference   | Deliverable                                 | Needs                             | Items |
 | ------ | ----------- | ------------------------------------------- | --------------------------------- | ----- |
@@ -50,7 +50,7 @@ Sections: 35 | Checklist items: 220
 | [x]    | D01 T02 §11 | Standard                                    | display-session, text, region     | 9     |
 | [ ]    | D01 T02 §13 | Copy and paste                              | display-session, menus, clipboard | 7     |
 | [ ]    | D01 T02 §14 | Navigation pane                             | display-session, nav              | 6     |
-| [ ]    | D01 T02 §15 | History and memory pane                     | display-session, scroll           | 7     |
+| [ ]    | D01 T02 §15 | History and memory pane                     | display-session, scroll           | 8     |
 | [ ]    | D01 T02 §16 | Scientific                                  | display-session, text             | 7     |
 | [ ]    | D01 T02 §17 | Programmer                                  | display-session, menus            | 8     |
 | [ ]    | D01 T02 §18 | Converter                                   | display-session, menus            | 6     |
@@ -59,7 +59,7 @@ Sections: 35 | Checklist items: 220
 | [ ]    | D01 T02 §23 | Screen reader                               | display-session, uia              | 8     |
 | [ ]    | D01 T02 §31 | The SDK's shared limits                     | display-session                   | 6     |
 | [ ]    | D01 T02 §29 | Speed and resource limits                   | display-session                   | 13    |
-| [ ]    | D01 T02 §21 | Keep on top                                 | display-session                   | 9     |
+| [ ]    | D01 T02 §21 | Keep on top                                 | display-session                   | 13    |
 | [ ]    | D01 T02 §22 | What waits for the next start               | display-session                   | 5     |
 | [ ]    | D01 T02 §24 | Resize and maximise                         | display-session                   | 4     |
 | [ ]    | D01 T02 §25 | Every scale, contrast and size              | display-session                   | 7     |
@@ -90,4 +90,4 @@ Sections: 1 | Checklist items: 3
 
 Progress: 14/47 verified sections, 8 withdrawn, 5 ready to run now.
 
-Checklist: 91/282 items completed (includes Commit items).
+Checklist: 91/287 items completed (includes Commit items).
