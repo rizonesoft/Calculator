@@ -15,7 +15,7 @@ title: "TODO-03 -- Public Pages"
 ## Inputs
 
 - The operator's request of 2026-12-22 20:53: "give their repos the premium treatment like SDK, Fonts, Brand, and OS", with websites, links and "drift detection and automatic repair". The Watcher's brief is `../OS/.claude/overnight/watcher/operator-request-2026-12-22-program-pages.md`.
-- `../SDK/README.md`: the family's style. `identity/`: the program's icon from Impossible Brand.
+- `../SDK/README.md`: the family's style. `identity/`: the program's icon from Impossible Icons, its banners from Impossible Brand.
 - `Calculator-capture.exe` from `src/capture.c`: draws every state of the real program.
 - -> XREF: D01 T02 §27 -- the release, which refreshes these pages with the finished program
 
