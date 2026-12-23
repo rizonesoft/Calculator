@@ -821,10 +821,12 @@ static int redraw(im_window *w, im_canvas *kept, im_canvas *fresh, bool handled)
     return (int)((pixels * 1000 + window - 1) / window);
 }
 
-/* The share in thousandths of the window that an input may draw. A hover or press gets 80, or 170 where it enters or
-   leaves the result, whose box alone is 11 percent. A release, a typed character and Backspace get 300 for the number,
-   and the keys that they switch on or off: a digit after an error lights ten of them. Only another page and a menu may
-   draw everything. */
+/* The share in thousandths of the window that an input may draw: a hover or press, the same where it enters or leaves
+   the result, whose box alone is 11 percent, and a release, a typed character and Backspace for the number, and beside
+   it the keys that they switch on or off: a digit after an error lights ten of them. Only another page and a menu may
+   draw everything. No other line holds a share. */
+enum { KEY_SHARE = 80, RESULT_SHARE = 170, NUMBER_SHARE = 300, WHOLE = 1000 };
+
 typedef struct Before {
     int hover, down, focus;
     unsigned revision;
@@ -845,17 +847,17 @@ static Before before(const Calculator *a) {
 }
 
 static int allowed(const Calculator *a, const im_event *e, const Before *b, int64_t window) {
-    if (b->page != a->page || b->menu || menu_open(a)) return 1000;
+    if (b->page != a->page || b->menu || menu_open(a)) return WHOLE;
     if (e->kind != IM_POINTER_UP && e->kind != IM_TOUCH_UP && e->kind != IM_TEXT_INPUT && e->kind != IM_KEY_DOWN)
         return b->hover == RESULT || b->down == RESULT || b->focus == RESULT || a->hover == RESULT ||
-               a->down == RESULT || a->focus == RESULT ? 170 : 80;
+               a->down == RESULT || a->focus == RESULT ? RESULT_SHARE : KEY_SHARE;
     int64_t switched = 0;
     for (int i = 0; i < RESULT; i++) {
         if (b->on[i] == calculator_enabled(a, i)) continue;
         Area box = calculator_extent(a, i);
         switched += (int64_t)(box.right - box.left) * (box.bottom - box.top);
     }
-    return 300 + (int)((switched * 1000 + window - 1) / window);
+    return NUMBER_SHARE + (int)((switched * 1000 + window - 1) / window);
 }
 
 /* Every input goes through here, so none escapes its share or the comparison with a whole redraw. */
@@ -865,7 +867,7 @@ static int fed(im_window *w, im_canvas *kept, im_canvas *fresh, im_event e) {
     part_count = 0;
     bool handled = w->event(w, &e);
     int most = allowed(a, &e, &b, (int64_t)kept->width * kept->height);
-    whole += most == 1000;
+    whole += most == WHOLE;
     must_match = b.hover != a->hover || b.down != a->down || b.focus != a->focus || b.revision != a->revision;
     int share = redraw(w, kept, fresh, handled);
     must_match = false;
@@ -1091,7 +1093,7 @@ static void inputs(im_window *w, im_canvas *kept, im_canvas *fresh, bool plain) 
     part_count = 0;
     for (const char *several = "7+8"; *several; several++)
         w->event(w, &(im_event){.kind = IM_TEXT_INPUT, .codepoint = (uint32_t)*several});
-    TEST(redraw(w, kept, fresh, true) <= 300); /* the same readouts, so they are drawn once */
+    TEST(redraw(w, kept, fresh, true) <= NUMBER_SHARE); /* the same readouts, so they are drawn once */
     TEST(txt_eq(a->shown, "8"));
     /* A press takes the focus from the result. */
     a->focus = RESULT;
@@ -1126,12 +1128,12 @@ static void inputs(im_window *w, im_canvas *kept, im_canvas *fresh, bool plain) 
     clock_ms += 1300;
     part_count = 0;
     calculator_tick(w);
-    TEST(!a->notice && redraw(w, kept, fresh, false) <= 300);
+    TEST(!a->notice && redraw(w, kept, fresh, false) <= NUMBER_SHARE);
     aimed(w, kept, fresh, 14, IM_POINTER_DOWN);
     clock_ms += 500;
     part_count = 0;
     calculator_tick(w);
-    TEST(a->repeated && part_count == 1 && redraw(w, kept, fresh, false) <= 300);
+    TEST(a->repeated && part_count == 1 && redraw(w, kept, fresh, false) <= NUMBER_SHARE);
     aimed(w, kept, fresh, 14, IM_POINTER_UP);
     /* Windows can ask for a part itself, also below an open menu. */
     a->focus = RESULT;
@@ -1189,6 +1191,29 @@ static void changes(im_window *w, im_canvas *kept, im_canvas *fresh, int theme) 
     }
 }
 
+/* The first picture of a new window is the whole keypad: it equals the next whole one, each control has ink, and
+   nothing is asked for to finish it. */
+static void first_picture(im_window *w, im_canvas *kept, im_canvas *fresh) {
+    part_count = 0;
+    redraw(w, kept, fresh, true);
+    TEST(!part_count);
+    int seen = 0;
+    for (int i = 0; i <= RESULT; i++) {
+        PadRect r;
+        if (!calculator_enabled(w->user, i) || !calculator_bounds(w->user, i, &r)) continue;
+        int least = 255, most = 0;
+        for (int y = r.y + r.h / 4; y < r.y + r.h * 3 / 4; y++)
+            for (int x = r.x + r.w / 4; x < r.x + r.w * 3 / 4; x++) {
+                int green = kept->pixels[y * kept->width + x] >> 8 & 255;
+                if (green < least) least = green;
+                if (green > most) most = green;
+            }
+        TEST(most - least >= 40);
+        seen++;
+    }
+    TEST(seen >= 24);
+}
+
 static void partial_redraw(int theme) {
     Calculator a;
     im_window w;
@@ -1218,7 +1243,7 @@ static void partial_redraw(int theme) {
             w.backdrop_active = !(look / 5 & 1);
             w.active = look / 5 < 2;
             if (look) change(&w, &kept, &fresh, look % 5 ? IM_DPI_CHANGED : IM_THEME_CHANGED);
-            else redraw(&w, &kept, &fresh, true);
+            else first_picture(&w, &kept, &fresh);
             inputs(&w, &kept, &fresh, theme == 2);
             kept_background(&w, &kept, &fresh);
             changes(&w, &kept, &fresh, theme);

@@ -196,6 +196,8 @@ class Limits(unittest.TestCase):
 
     def test_a_program_that_goes_wrong_is_named_and_ended(self):
         cases = (('unringed', 'picture', 'the waiting operator has no ring'),
+                 ('same', 'picture', 'two numbers look the same'),
+                 ('same', 'resources', 'two numbers look the same'),
                  ('arithmetic', 'resources', 'the sum of action 8 is wrong'),
                  ('never', 'picture', 'Calculator did not show its keys'),
                  ('frozen', 'picture', 'Calculator did not show its keys'),

@@ -57,13 +57,13 @@ Sections: 35 | Checklist items: 212
 | [ ]    | D01 T02 §19 | Date calculation                            | display-session, dates, menus     | 6     |
 | [ ]    | D01 T02 §20 | Settings                                    | display-session, settings         | 6     |
 | [ ]    | D01 T02 §23 | Screen reader                               | display-session, uia              | 8     |
+| [ ]    | D01 T02 §31 | The SDK's shared limits                     | display-session                   | 6     |
 | [ ]    | D01 T02 §29 | Speed and resource limits                   | display-session                   | 13    |
 | [ ]    | D01 T02 §21 | Keep on top                                 | display-session                   | 5     |
 | [ ]    | D01 T02 §22 | What waits for the next start               | display-session                   | 5     |
 | [ ]    | D01 T02 §24 | Resize and maximise                         | display-session                   | 4     |
 | [ ]    | D01 T02 §25 | Every scale, contrast and size              | display-session                   | 7     |
 | [ ]    | D01 T02 §30 | Build and test on GitHub                    | none                              | 6     |
-| [ ]    | D01 T02 §31 | The SDK's shared limits                     | display-session                   | 6     |
 | [ ]    | D01 T03 §1  | Family README and banner                    | none                              | 8     |
 | [ ]    | D01 T03 §2  | Screenshots of the real program             | display-session                   | 3     |
 | [ ]    | D01 T03 §3  | User documentation                          | none                              | 6     |

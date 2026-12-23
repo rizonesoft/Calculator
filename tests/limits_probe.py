@@ -217,6 +217,8 @@ class Probe:
         """A person's sums: each action is a click, or a typed character, with the pointer moving between."""
         keys = [self.at(*DIGITS[0]), self.at(275, 390), self.at(*DIGITS[4]), self.at(275, 435)]
         sums = [self.typed('12'), self.typed('15')]  # 7 + 5 is clicked and 7 + 8 typed
+        if sums[0] == sums[1]:
+            raise AssertionError('two numbers look the same')
         self.clear()
         empty = self.look(READOUT)
         for i in range(count):
@@ -238,6 +240,8 @@ def picture(probe):
     samples = dict(digit=[], operator=[])
     plus = probe.at(275, 390)
     numbers = [probe.typed(digit) for digit in '789456123']
+    if len(set(numbers)) != 9:
+        raise AssertionError('two numbers look the same')
     ring = probe.typed('7+', PLUS)
     assert ring != probe.typed('7', PLUS), 'the waiting operator has no ring'
     probe.clear()

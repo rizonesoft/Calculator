@@ -111,6 +111,19 @@ static void unringed(im_window *w, im_canvas *canvas) {
     a->calc.after_op = waits;
 }
 
+/* A readout that shows one number, whatever is typed or worked out. */
+static void one_number(im_window *w, im_canvas *canvas) {
+    Calculator *a = w->user;
+    if (a->shown[0] && !txt_eq(a->shown, "0")) {
+        memcpy(old, a->shown, sizeof old);
+        a->shown[0] = '1';
+        a->shown[1] = 0;
+    }
+    calculator_paint(w, canvas);
+    if (old[0]) memcpy(a->shown, old, sizeof old);
+    old[0] = 0;
+}
+
 /* A window that hangs in its first picture. */
 static void frozen(im_window *w, im_canvas *canvas) {
     wait_ms(w, 60000);
@@ -158,6 +171,7 @@ int im_main(void) {
     }
     if (fault == 'u') window.paint = unringed;
     if (fault == 'f') window.paint = frozen;
+    if (fault == 's') window.paint = one_number;
     if (!im_window_open(&window, false)) return 1;
     im_window_run_loop();
     calculator_free(&app);
