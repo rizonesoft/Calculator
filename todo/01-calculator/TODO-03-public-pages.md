@@ -36,7 +36,7 @@ title: "TODO-03 -- Public Pages"
 | 1 | §1 | Family README and banner | T02 §11 | [x] |
 | 2 | §2 | Screenshots of the real program | T02 §31 | [ ] |
 | 3 | §3 | User documentation | §1 | [x] |
-| 4 | §4 | Repository facts and links | §1 | [ ] |
+| 4 | §4 | Repository facts and links | §1 | [x] |
 | 5 | §5 | Drift check and automatic repair | §2, §3, §4 | [ ] |
 | 6 | §6 | Website | §2, §3, §4 | [ ] |
 
@@ -143,9 +143,12 @@ What GitHub shows beside the code, from the same facts as the README.
 - [x] Set the About box and topics of `rizonesoft/Calculator` from them with `tools/about.py`, which asks GitHub through `gh api` and can put back what it changed. Done when: the repository in `app.json`, the remote `origin` and the one that GitHub answers for are all `rizonesoft/Calculator` before anything is written; the old values stand in the findings file and are what is put back if a write is refused, stopped or loses its answer; and `program_pages.py check . --live --no-pictures` of the pinned SDK finds all the same. Cheaper substitute: typing other words in the browser.
 - [x] Try the check against other values without touching GitHub. Done when: with the answer of GitHub replaced, a wrong description, homepage and topic are each named, no answer is told apart from a wrong one, and matching values pass. Cheaper substitute: a word changed in `app.json`, which makes the README stale as well.
 - [x] Say in `docs/building.md` how GitHub follows `app.json`, also after a commit is taken back. Done when: the commands there set the line, the homepage and exactly the listed topics again, and running them on facts that are in step changes nothing. Cheaper substitute: a git revert, which leaves GitHub as it was.
-- [ ] Commit: `docs: one source for what GitHub says`
+- [x] Commit: `docs: one source for what GitHub says`
 
 **Test checkpoint:** `python3 ../SDK/tools/program_pages.py check . --live --no-pictures` exits 0, and names the About box after GitHub's answer is replaced by another line.
+
+> **Verified:** 2026-12-23 | §4 | 2f128bf703af1fff5e6a3745f0bcb89074ab3922
+> **Review:** `docs/reviews/d01-t03-s4.json`
 
 ## 5. Drift check and automatic repair
 

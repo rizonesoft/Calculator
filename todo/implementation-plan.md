@@ -67,7 +67,7 @@ Sections: 35 | Checklist items: 225
 | [x]    | D01 T03 §1  | Family README and banner                    | none                              | 8     |
 | [ ]    | D01 T03 §2  | Screenshots of the real program             | display-session                   | 3     |
 | [x]    | D01 T03 §3  | User documentation                          | none                              | 6     |
-| [ ]    | D01 T03 §4  | Repository facts and links                  | none                              | 5     |
+| [x]    | D01 T03 §4  | Repository facts and links                  | none                              | 5     |
 | [ ]    | D01 T03 §5  | Drift check and automatic repair            | none                              | 4     |
 | [ ]    | D01 T03 §6  | Website                                     | none                              | 5     |
 
@@ -88,6 +88,6 @@ Sections: 1 | Checklist items: 3
 | ------ | ----------- | ------------------- | -------- | ----- |
 | [ ]    | D01 T02 §28 | The operator's look | operator | 3     |
 
-Progress: 16/47 verified sections, 8 withdrawn, 5 ready to run now.
+Progress: 17/47 verified sections, 8 withdrawn, 4 ready to run now.
 
-Checklist: 119/287 items completed (includes Commit items).
+Checklist: 120/287 items completed (includes Commit items).
