@@ -152,7 +152,9 @@ What GitHub shows beside the code, from the same facts as the README.
 
 ## 5. Drift check and automatic repair
 
-> **Started:** 2026-12-23T11:17Z
+> **Started:** 2026-12-23T19:18Z
+
+**Corrected 2026-12-23:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-23T11:17Z; its review chain is kept as `docs/reviews/01-calculator/D01-T03-s5-chain2.md`. What changed: the threat model says now that a repair starts again at once from the new `main` when somebody pushed in between, three times at most, and leaves it to the next day only when that push changed `sdk.json`, and what a run leaves that is stopped before or after its push. That is what the SDK does. Nothing is built anew.
 
 **Corrected 2026-12-23:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-23T10:11Z; its review chain is kept as `docs/reviews/01-calculator/D01-T03-s5-chain1.md`.
 
