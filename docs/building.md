@@ -8,6 +8,16 @@ Windows or WSL on 64-bit x86, Python 3.12 or newer, and Pillow and NumPy to prep
 
 `engine/` has no window and calls no Windows function. `src/` is the program around it.
 
+## Where is it proved?
+
+Every push is built and tested on GitHub by `.github/workflows/build.yml`: `app_build.py` with every test on Windows, and the engine's tests on Linux through `tools/sanitize.sh`, which finds a read or write outside its memory. To prove a change before it is on `main`, push it to a branch `waiting/<name>` and delete the branch afterwards. `native-input.yml` starts Windows' own Move and Size, which take the real pointer, and runs only there.
+
+On a computer of your own stay the comparison of WSL and Windows (`../SDK/tools/prove.py`), the times on a real screen, and the test of the part you change:
+
+```
+IMPOSSIBLE_BUILD=build/linux python3 -m unittest tests.test_public
+```
+
 ## The design
 
 [design/SPEC.md](../design/SPEC.md) is the contract and `design/calculator.html` the working design. `python3 design/check_design.py` compares the page with its frames; it needs Playwright with Chromium, Pillow and NumPy.
@@ -18,7 +28,9 @@ The interactive window runs Standard. The other pages are tracked in [the plan](
 
 From WSL run `IMPOSSIBLE_BUILD="$PWD/build/linux" python3 -m unittest discover -s tests -p test_window.py` to compare the first rows in both themes. `python3 tools/check_native.py Standard inactive-window` compares whole windows; a state of a page that is not built yet reports its differences. The checker uses `IMPOSSIBLE_BUILD` (default `build/linux`) or `--program PATH` and needs Python 3.12+, NumPy and Pillow. For Windows programs, install 64-bit Windows Python on PATH as `python.exe` or set `WINDOWS_PYTHON` to its executable path in WSL. A Windows job closes the entire capture tree on timeout or interruption. The checker prints the fresh scratch folder for each run. Use `--below-title` or `--within "Standard"` only during development.
 
-Each invocation gets `--design-state <slug> --theme <dark|light> --out <empty folder>` and writes a complete opaque `<slug>-<theme>.png` plus UTF-8 `layout.json` keyed by slug. Follow `design/layout.json`, reporting the current theme's ink and fill as strings in the same element order. The checker joins the two colours and requires identical geometry. The checker launches `Calculator-capture.exe` by default. It draws the live first row and reports its elements for Standard, Scientific, Programmer, both Date views, Converter and Settings. Keep on top has no first row. The release program refuses capture options. `python3 -m unittest tests.test_check_native` exercises the checker with a stand-in.
+`--scale <percent>` before `--out` writes only the picture, at that scale, into a folder that is there: the SDK's `tools/program_pages.py screenshots` takes the pictures of the README this way.
+
+Each invocation gets `--design-state <slug> --theme <dark|light> --out <new folder>` and writes a complete opaque `<slug>-<theme>.png` plus UTF-8 `layout.json` keyed by slug. Follow `design/layout.json`, reporting the current theme's ink and fill as strings in the same element order. The checker joins the two colours and requires identical geometry. The checker launches `Calculator-capture.exe` by default. It draws the live first row and reports its elements for Standard, Scientific, Programmer, both Date views, Converter and Settings. Keep on top has no first row. The release program refuses capture options. `python3 -m unittest tests.test_check_native` exercises the checker with a stand-in.
 
 ## Fonts
 

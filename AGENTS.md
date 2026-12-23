@@ -12,6 +12,7 @@ A calculator with exact arithmetic for Windows and Impossible OS.
 
 - The repository lives in WSL, in `~/impossible`, and is written there only. `python3 ../SDK/tools/prove.py .` builds the committed work and lets Windows run the tests against the same programs, on WSL's disk.
 - Build and test: `bosun run -- python3 ../SDK/tools/app_build.py .`. It uses the SDK commit in `sdk.json`.
+- GitHub builds and tests every push with `.github/workflows/build.yml`, for nothing and beside other work. Prove a whole build there on a branch `waiting/<name>`, read it with `gh run watch`, and delete the branch afterwards. Here stay `prove.py` before a stamp that asks for it, the comparison of WSL and Windows, times on a real screen, and targeted tests. `docs/building.md` has the details.
 - Start every full build, full suite, proof, site build and browser run as `bosun run -- <command>`, in the background, with at most two parallel workers (operator, 2026-12-23). A chain goes in a script: `bosun run -- bash <script>`. A targeted test needs no queue.
 - The engine calls no system function and uses no floating point, so Impossible OS can take it.
 - The design contract is `design/SPEC.md`, and `design/calculator.html` is the working design it describes (approved by the operator, 2026-12-17). A view is right when `design/check_design.py --candidate` passes on its frame and layout, never by eye. A limit in that file is never raised to make a frame pass, and a change of look needs the operator. The window is the SDK's Windows 11 window; nothing of it is drawn here.
