@@ -47,7 +47,7 @@ On the Standard page:
 - **Your theme.** Light, dark and contrast themes, sharp at any display scale.
 - **Your region.** The decimal sign and the groups of digits are those of your Windows settings.
 - **Copy and paste.** Click the result to copy the whole exact number, or press Ctrl+C and Ctrl+V.
-- **Quick and light.** A digit shows in about 3 ms at 150 percent, and an idle window uses no processor time. [The measurements](docs/performance.md) are limits that every build is held to.
+- **Quick and light.** A digit shows in about 5 ms at 150 percent, and an idle window uses no processor time. [The measurements](docs/performance.md) are limits that every build is held to.
 
 What comes next, in order, is in [the plan](todo/implementation-plan.md).
 
