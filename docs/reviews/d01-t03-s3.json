@@ -1,0 +1,113 @@
+{
+  "ref": "D01 T03 \u00a73",
+  "title": "User documentation",
+  "implementation_sha": "f42edd97d3c3af644440fab917a02cb2c6da8c36",
+  "date": "2026-12-23",
+  "reviews": [
+    {
+      "round": 1,
+      "report": "docs/reviews/01-calculator/D01-T03-s3.md",
+      "verdict": "fixed",
+      "writer_model": "claude-opus-5-6"
+    }
+  ],
+  "checks": [
+    "python3 -m unittest tests.test_public -> 16 tests OK",
+    "GitHub build 51356540520 -> success"
+  ],
+  "completion": {
+    "report": "docs/reviews/01-calculator/D01-T03-s3.md",
+    "verdict": "capped",
+    "candidate": "02800bf35f59c734ae3079a7bb9499a180e723ca",
+    "reviewer": "astra",
+    "model": "gpt-6.3-astra",
+    "filed": [],
+    "writer_model": "claude-opus-5-6"
+  },
+  "rounds_spent": 1,
+  "round_cap": 33,
+  "plan": {
+    "report": "docs/reviews/01-calculator/D01-T03-s3.md",
+    "candidate": "d862f46732e6d24a658b79d6655febbcad6a72b7",
+    "reviewer": "astra",
+    "model": "gpt-6.3-astra",
+    "effort": "medium",
+    "lenses": [
+      "plan"
+    ],
+    "writer_model": "claude-opus-5-6"
+  },
+  "schedule_sha": "d862f46732e6d24a658b79d6655febbcad6a72b7",
+  "schedule": {
+    "policy": "three-pass",
+    "pass_cap": 33,
+    "blocking": [
+      "P1",
+      "P2"
+    ],
+    "finding_classes": true,
+    "recurrence_cap": 3,
+    "replan_cap": 2,
+    "threat_model": true,
+    "plan": {
+      "effort": "medium",
+      "lenses": [
+        "plan"
+      ]
+    },
+    "rounds": [
+      {
+        "effort": "medium",
+        "lenses": [
+          "adversarial",
+          "integration",
+          "source-defect",
+          "consistency",
+          "quality",
+          "optimization",
+          "design"
+        ]
+      }
+    ],
+    "completion": {
+      "effort": "low",
+      "lenses": [
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "reconciliation": {
+      "effort": "low",
+      "lenses": [
+        "adversarial",
+        "integration",
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "lenses": {
+      "thread-safety": "Which state is reached from two threads (UI, worker, callback, timer) without one lock or atomic owning it, and which lock order, wait, cancellation or teardown can deadlock or run after its owner is gone?",
+      "memory-safety": "Which pointer, reference, view, handle or iterator can outlive what it refers to, and which size, index or cast is trusted unchecked?"
+    }
+  },
+  "passes_spent": 6,
+  "pass_cap": 33,
+  "writer_model": "claude-opus-5-6",
+  "reconciliations": [
+    {
+      "run": "2026-12-23T11:58:56Z",
+      "candidate": "7b8e70b3d2f90202c0bbb56fba219a6cfd360f1c",
+      "writer_model": "claude-opus-5-6"
+    },
+    {
+      "run": "2026-12-23T13:07:00Z",
+      "candidate": "89e4ffeb552e6cd52d353c3802e6e8239a15013f",
+      "writer_model": "claude-opus-5-6"
+    },
+    {
+      "run": "2026-12-23T13:15:17Z",
+      "candidate": "02800bf35f59c734ae3079a7bb9499a180e723ca",
+      "writer_model": "claude-opus-5-6"
+    }
+  ]
+}

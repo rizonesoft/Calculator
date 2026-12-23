@@ -33,10 +33,10 @@ title: "TODO-03 -- Public Pages"
 
 | Order | Section | Deliverable | Depends On | Status |
 | ----- | ------- | ----------- | ---------- | ------ |
-| 1 | §1 | Family README and banner | T02 §11 | [ ] |
+| 1 | §1 | Family README and banner | T02 §11 | [x] |
 | 2 | §2 | Screenshots of the real program | T02 §31 | [ ] |
-| 3 | §3 | User documentation | §1 | [ ] |
-| 4 | §4 | Repository facts and links | §1 | [ ] |
+| 3 | §3 | User documentation | §1 | [x] |
+| 4 | §4 | Repository facts and links | §1 | [x] |
 | 5 | §5 | Drift check and automatic repair | §2, §3, §4 | [ ] |
 | 6 | §6 | Website | §2, §3, §4 | [ ] |
 
@@ -59,16 +59,19 @@ The first thing a person sees. The prose is the program's own; the layout follow
 2. Write `README.md` and `docs/building.md`. Done when: every claim in them has a test or a file behind it.
 3. Hold both in `tests/test_public.py`. Done when: each planted mistake is refused.
 
-- [ ] Copy the light and dark banner and the social preview from Impossible Brand into `identity/`. Done when: `identity/README.md` names Brand's commit, the path and the SHA-256 of each; `tests/test_public.py` compares each with its sum in every checkout and with Brand's commit where that can be read; and a changed picture fails with and without Brand's folder. Cheaper substitute: a picture made here.
-- [ ] Open `README.md` with the banner by theme, the name and one sentence. Done when: `program_pages.py readme --check` of the SDK fails if a theme or the fallback names the wrong file, the alternative text says what the program does, and pictures of the pushed page on GitHub in a headless browser, in light and dark at 390 and 1280 pixels wide, show the right banner whole and nothing wider than the page. The findings file records the four. Cheaper substitute: one picture for both.
-- [ ] Add badges for the build, licence, Windows x64 and Impossible OS to `README.md` through the SDK's part. Done when: each links to its proof, and the test fails unless the build badge follows a workflow of this repository that runs on `main` and builds the program. Cheaper substitute: a badge with typed text.
-- [ ] Link the family in `README.md`: Impossible OS, SDK, Fonts and Brand. Done when: `https://impossibleos.co/`, `https://sdk.impossibleos.co/`, `https://fonts.impossibleos.co/` and `https://brand.impossibleos.co/` are linked and every web address of the page answers 200 on the day of the commit, as recorded in the findings file. Cheaper substitute: names without links.
-- [ ] Say what works today, what is in progress and that there is no release in `README.md`. Done when: the test takes each page's state from its section in the plan, so a page said to work before its section is verified fails, and so does one still called unfinished after it; a page of the program without a row fails, and so does a README that stops saying that there is no release; a page that only shows a number is called unfinished in words; what Standard does is named with the code or test behind each claim in the findings file. Cheaper substitute: the list of the design.
-- [ ] Move the notes for builders about the design, captures and fonts from `README.md` to `docs/building.md`. Done when: the README names what has to be installed and the SDK folder beside this one, links `docs/building.md` and builds with one command; the test fails without any of these or if the command names no program of the pinned SDK; the command built a fresh clone, as recorded in the findings file; and each paragraph that leaves it is in `docs/building.md` or named with its reason in the findings file. Cheaper substitute: deleting them.
-- [ ] Hold the pages in `tests/test_public.py`. Done when: a link of `README.md`, `docs/building.md` or `docs/performance.md` to a file that is not there, to one outside the project, or in other capitals than the file that Git keeps fails by name on Windows and Linux, and text with CRLF line ends gives the same answers. Cheaper substitute: reading the page.
-- [ ] Commit: `docs: README in the style of the family`
+- [x] Copy the light and dark banner and the social preview from Impossible Brand into `identity/`. Done when: `identity/README.md` names Brand's commit, the path and the SHA-256 of each; `tests/test_public.py` compares each with its sum in every checkout and with Brand's commit where that can be read; and a changed picture fails with and without Brand's folder. Cheaper substitute: a picture made here.
+- [x] Open `README.md` with the banner by theme, the name and one sentence. Done when: `program_pages.py readme --check` of the SDK fails if a theme or the fallback names the wrong file, the alternative text says what the program does, and pictures of the pushed page on GitHub in a headless browser, in light and dark at 390 and 1280 pixels wide, show the right banner whole and nothing wider than the page. The findings file records the four. Cheaper substitute: one picture for both.
+- [x] Add badges for the build, licence, Windows x64 and Impossible OS to `README.md` through the SDK's part. Done when: each links to its proof, and the test fails unless the build badge follows a workflow of this repository that runs on `main` and builds the program. Cheaper substitute: a badge with typed text.
+- [x] Link the family in `README.md`: Impossible OS, SDK, Fonts and Brand. Done when: `https://impossibleos.co/`, `https://sdk.impossibleos.co/`, `https://fonts.impossibleos.co/` and `https://brand.impossibleos.co/` are linked and every web address of the page answers 200 on the day of the commit, as recorded in the findings file. Cheaper substitute: names without links.
+- [x] Say what works today, what is in progress and that there is no release in `README.md`. Done when: the test takes each page's state from its section in the plan, so a page said to work before its section is verified fails, and so does one still called unfinished after it; a page of the program without a row fails, and so does a README that stops saying that there is no release; a page that only shows a number is called unfinished in words; what Standard does is named with the code or test behind each claim in the findings file. Cheaper substitute: the list of the design.
+- [x] Move the notes for builders about the design, captures and fonts from `README.md` to `docs/building.md`. Done when: the README names what has to be installed and the SDK folder beside this one, links `docs/building.md` and builds with one command; the test fails without any of these or if the command names no program of the pinned SDK; the command built a fresh clone, as recorded in the findings file; and each paragraph that leaves it is in `docs/building.md` or named with its reason in the findings file. Cheaper substitute: deleting them.
+- [x] Hold the pages in `tests/test_public.py`. Done when: a link of `README.md`, `docs/building.md` or `docs/performance.md` to a file that is not there, to one outside the project, or in other capitals than the file that Git keeps fails by name on Windows and Linux, and text with CRLF line ends gives the same answers. Cheaper substitute: reading the page.
+- [x] Commit: `docs: README in the style of the family`
 
 **Test checkpoint:** `python3 -m unittest tests.test_public` exits 0, and fails when a link of `README.md` points to a file that is not there.
+
+> **Verified:** 2026-12-23 | §1 | bf6275cb02869900ceda7b852475532f784ae64e
+> **Review:** `docs/reviews/d01-t03-s1.json`
 
 ## 2. Screenshots of the real program
 
@@ -108,14 +111,17 @@ What a person needs to use Calculator, for the pages that work. A page of the pr
 1. Write the pages in `docs/guide/`. Done when: `README.md` names every one.
 2. Tie the key table to the program. Done when: a changed key fails the test.
 
-- [ ] Write what it does and how to sum, repeat, keep and copy in `docs/guide/standard.md`. Done when: `tests/guide_fixture.py` gives every example to `tests/engine_tests.c`, which presses it; an example outside the tables, a row that cannot be pressed and a wrong answer each fail; and the page says what to do after an error, a refused paste and a copy that failed, each with the test behind it in the findings file. Cheaper substitute: examples nobody ran.
-- [ ] Write every key of the working pages in `docs/guide/keys.md`. Done when: the engine's test tries every key with every modifier, and each that presses a button is in the table with the right button and no other; a key that `src/standard.c` begins to use for the window fails until the page names it. Cheaper substitute: a list from memory.
-- [ ] Write settings and where files are in `docs/guide/files.md`. Done when: it names what the program writes today, how to remove it, and what is not there yet; and the test fails when a source of the program begins to write a file or a setting while the page says that it writes none. Cheaper substitute: the plan.
-- [ ] Write what works with keyboard, contrast, text size and screen reader in `docs/guide/accessibility.md`. Done when: each gap names the section of `todo/` that closes it, the test fails when that section is done or has another name, and the findings file has the test behind each thing that works. Cheaper substitute: a promise.
-- [ ] Link the four from `README.md`. Done when: the test fails when one of the four is missing, cannot be read or has no link, when a fifth has none, and when a link of any kind leads out of the project. The website takes them in §6. Cheaper substitute: a folder.
-- [ ] Commit: `docs: guide for the people who use it`
+- [x] Write what it does and how to sum, repeat, keep and copy in `docs/guide/standard.md`. Done when: `tests/guide_fixture.py` gives every example to `tests/engine_tests.c`, which presses it; an example outside the tables, a row that cannot be pressed and a wrong answer each fail; and the page says what to do after an error, a refused paste and a copy that failed, each with the test behind it in the findings file. Cheaper substitute: examples nobody ran.
+- [x] Write every key of the working pages in `docs/guide/keys.md`. Done when: the engine's test tries every key with every modifier, and each that presses a button is in the table with the right button and no other; a key that `src/standard.c` begins to use for the window fails until the page names it. Cheaper substitute: a list from memory.
+- [x] Write settings and where files are in `docs/guide/files.md`. Done when: it names what the program writes today, how to remove it, and what is not there yet; and the test fails when a source of the program begins to write a file or a setting while the page says that it writes none. Cheaper substitute: the plan.
+- [x] Write what works with keyboard, contrast, text size and screen reader in `docs/guide/accessibility.md`. Done when: each gap names the section of `todo/` that closes it, the test fails when that section is done or has another name, and the findings file has the test behind each thing that works. Cheaper substitute: a promise.
+- [x] Link the four from `README.md`. Done when: the test fails when one of the four is missing, cannot be read or has no link, when a fifth has none, and when a link of any kind leads out of the project. The website takes them in §6. Cheaper substitute: a folder.
+- [x] Commit: `docs: guide for the people who use it`
 
 **Test checkpoint:** `tools/sanitize.sh ../SDK` and `python3 -m unittest tests.test_public` exit 0, and the first fails when a key in `docs/guide/keys.md` or an answer in `docs/guide/standard.md` is changed.
+
+> **Verified:** 2026-12-23 | §3 | f42edd97d3c3af644440fab917a02cb2c6da8c36
+> **Review:** `docs/reviews/d01-t03-s3.json`
 
 ## 4. Repository facts and links
 
@@ -133,13 +139,16 @@ What GitHub shows beside the code, from the same facts as the README.
 1. Write the facts under `page` in `app.json`. Done when: every place reads them from there.
 2. Set GitHub from them. Done when: reading back gives the same.
 
-- [ ] Write the one line, topics, repository and highlights under `page` in `app.json`, and leave `address` empty until §6 has a website to name. Done when: `app_build.py` accepts it, each highlight is a claim that the findings file of §1 ties to its code or test, and no version, count or commit is typed. Cheaper substitute: text in each place.
-- [ ] Set the About box and topics of `rizonesoft/Calculator` from them with `tools/about.py`, which asks GitHub through `gh api` and can put back what it changed. Done when: the repository in `app.json`, the remote `origin` and the one that GitHub answers for are all `rizonesoft/Calculator` before anything is written; the old values stand in the findings file and are what is put back if a write is refused, stopped or loses its answer; and `program_pages.py check . --live --no-pictures` of the pinned SDK finds all the same. Cheaper substitute: typing other words in the browser.
-- [ ] Try the check against other values without touching GitHub. Done when: with the answer of GitHub replaced, a wrong description, homepage and topic are each named, no answer is told apart from a wrong one, and matching values pass. Cheaper substitute: a word changed in `app.json`, which makes the README stale as well.
-- [ ] Say in `docs/building.md` how GitHub follows `app.json`, also after a commit is taken back. Done when: the commands there set the line, the homepage and exactly the listed topics again, and running them on facts that are in step changes nothing. Cheaper substitute: a git revert, which leaves GitHub as it was.
-- [ ] Commit: `docs: one source for what GitHub says`
+- [x] Write the one line, topics, repository and highlights under `page` in `app.json`, and leave `address` empty until §6 has a website to name. Done when: `app_build.py` accepts it, each highlight is a claim that the findings file of §1 ties to its code or test, and no version, count or commit is typed. Cheaper substitute: text in each place.
+- [x] Set the About box and topics of `rizonesoft/Calculator` from them with `tools/about.py`, which asks GitHub through `gh api` and can put back what it changed. Done when: the repository in `app.json`, the remote `origin` and the one that GitHub answers for are all `rizonesoft/Calculator` before anything is written; the old values stand in the findings file and are what is put back if a write is refused, stopped or loses its answer; and `program_pages.py check . --live --no-pictures` of the pinned SDK finds all the same. Cheaper substitute: typing other words in the browser.
+- [x] Try the check against other values without touching GitHub. Done when: with the answer of GitHub replaced, a wrong description, homepage and topic are each named, no answer is told apart from a wrong one, and matching values pass. Cheaper substitute: a word changed in `app.json`, which makes the README stale as well.
+- [x] Say in `docs/building.md` how GitHub follows `app.json`, also after a commit is taken back. Done when: the commands there set the line, the homepage and exactly the listed topics again, and running them on facts that are in step changes nothing. Cheaper substitute: a git revert, which leaves GitHub as it was.
+- [x] Commit: `docs: one source for what GitHub says`
 
 **Test checkpoint:** `python3 ../SDK/tools/program_pages.py check . --live --no-pictures` exits 0, and names the About box after GitHub's answer is replaced by another line.
+
+> **Verified:** 2026-12-23 | §4 | 2f128bf703af1fff5e6a3745f0bcb89074ab3922
+> **Review:** `docs/reviews/d01-t03-s4.json`
 
 ## 5. Drift check and automatic repair
 

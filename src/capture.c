@@ -135,9 +135,10 @@ static im_host_result fixed_style(void *ctx, im_appearance *style) {
 }
 
 /* A picture of any size goes alone into a folder that is there: no layout but that of 100 percent is compared.
-   The lock refuses a link on the whole way, and while it is open in the folder nobody can put another in its place. */
+   The lock refuses a link on the whole way, and while it is open in the folder nobody can put another in its place.
+   Its empty file stays, as everywhere in the SDK: nobody could tell for sure whose file it would delete. */
 static bool save_picture(const char *dir, const char *name, const uint8_t *bytes, size_t length) {
-    im_text path = {0}, sidecar = {0};
+    im_text path = {0};
     im_add(&path, dir);
     im_add(&path, "/");
     im_add(&path, name);
@@ -146,12 +147,8 @@ static bool save_picture(const char *dir, const char *name, const uint8_t *bytes
     if (ok) {
         (void)im_file_lock_clean_abandoned(lock, NULL); /* what an interrupted capture left */
         ok = im_file_lock_write(lock, bytes, length, false) == IM_OK;
-        im_add(&sidecar, im_file_lock_path(lock));
-        im_add(&sidecar, ".lock");
         im_file_lock_release(lock);
-        if (!sidecar.failed) (void)im_delete(sidecar.data);
     }
-    im_text_free(&sidecar);
     im_text_free(&path);
     return ok;
 }

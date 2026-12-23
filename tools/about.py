@@ -3,12 +3,14 @@
 
     python3 tools/about.py
 
-It needs `gh`, signed in as somebody who may change the repository. If GitHub refuses a part, or somebody stops this
-halfway, the old values are written back.
+It needs `gh`, signed in as somebody who may change the repository. If GitHub refuses a part, or somebody or something
+ends this halfway, the old values are written back. Only a program that is killed outright, or a computer that goes off,
+cannot do that: the old values stand on the screen by then, and the next run sets every part.
 """
 import json
 from pathlib import Path
 import re
+import signal
 import subprocess
 import sys
 
@@ -42,8 +44,23 @@ def write(facts, run):
     run(['gh', 'api', '-X', 'PUT', f'repos/{WHERE}/topics', '--input', '-'], json.dumps({'names': facts['topics']}))
 
 
-def follow(manifest, run=ask):
-    """What GitHub said before, and what it says now. Nothing is written into a repository that is not this one."""
+# Ctrl+C, `kill`, a closed terminal, and Ctrl+Break. Python ends at the last three without a word.
+ENDS = [getattr(signal, name) for name in ('SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK') if hasattr(signal, name)]
+
+
+def on_end(then):
+    for number in ENDS:
+        signal.signal(number, then)
+
+
+def stop(number, _):
+    on_end(signal.SIG_IGN)  # once is enough: nobody ends the way back
+    raise KeyboardInterrupt(signal.Signals(number).name)
+
+
+def follow(manifest, run=ask, say=lambda old: None):
+    """What GitHub said before, which `say` gets ahead of the first write, and what it says now. Nothing is written into
+    a repository that is not this one."""
     page = manifest['page']
     origin = run(['git', 'remote', 'get-url', 'origin']).strip()  # it can hold a password, so it is never shown
     if page['repository'] != f'https://github.com/{WHERE}' or not ORIGIN.fullmatch(origin):
@@ -53,15 +70,19 @@ def follow(manifest, run=ask):
         raise AboutError(f'GitHub calls {WHERE} {old["full_name"]}: nothing was changed')
     want = {'full_name': WHERE, 'description': page['line'], 'homepage': (page['address'] or '').rstrip('/'),
             'topics': sorted(page['topics'])}
+    say(old)
     if old == want:
         return old, old
+    usual = [(number, signal.getsignal(number)) for number in ENDS]
     try:
+        on_end(stop)
         write(want, run)
         now = said(run)
         if now != want:
             raise AboutError(f'GitHub kept {now}')
         return old, now
     except (Exception, KeyboardInterrupt) as error:
+        on_end(signal.SIG_IGN)
         try:
             write(old, run)  # also what may have been written: an answer can be lost after the change was made
             back = said(run) == old
@@ -69,12 +90,15 @@ def follow(manifest, run=ask):
             back = False
         state = 'the old values are back' if back else f'the old values are NOT all back: {json.dumps(old)}'
         raise AboutError(f'{str(error) or type(error).__name__}; {state}') from None
+    finally:
+        for number, handler in usual:
+            signal.signal(number, handler)
 
 
 if __name__ == '__main__':
     try:
-        before, after = follow(json.loads((ROOT / 'app.json').read_text(encoding='utf-8')))
+        before, after = follow(json.loads((ROOT / 'app.json').read_text(encoding='utf-8')), say=lambda old: print(
+            'before', json.dumps(old, ensure_ascii=False), flush=True))
     except AboutError as error:
         sys.exit(f'about: {error}')
-    print('before', json.dumps(before, ensure_ascii=False))
     print('now   ', json.dumps(after, ensure_ascii=False) if after != before else 'the same')

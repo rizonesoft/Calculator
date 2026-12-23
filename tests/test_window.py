@@ -89,15 +89,17 @@ class Window(unittest.TestCase):
                            '--out', native.windows_path(folder)], True, 12)
         with tempfile.TemporaryDirectory(prefix='scaled ', dir=native.capture_temp()) as temp:
             seen, looks = set(), {}
-            for scale, theme, size in (('100', 'light', (320, 481)), ('100', 'dark', (320, 481)),
-                                       ('125', 'dark', (400, 601)), ('150', 'dark', (480, 722)),
-                                       ('200', 'light', (640, 962)), ('200', 'dark', (640, 962)),
-                                       ('500', 'light', (1600, 2405))):
+            named = {('100', 'light'): (320, 481), ('100', 'dark'): (320, 481), ('125', 'dark'): (400, 601),
+                     ('150', 'dark'): (480, 722), ('200', 'light'): (640, 962), ('200', 'dark'): (640, 962),
+                     ('500', 'light'): (1600, 2405)}
+            rest = {(str(scale), 'light'): (scale * 16 // 5, (scale * 481 + 50) // 100)
+                    for scale in range(125, 500, 25) if scale != 200}  # every other step that Windows offers
+            for (scale, theme), size in {**named, **rest}.items():
                 folder = Path(temp) / f'{scale}-{theme}'
                 folder.mkdir()
                 take(folder, 'standard', theme, scale)
                 picture = folder / f'standard-{theme}.png'
-                self.assertEqual(list(folder.iterdir()), [picture])
+                self.assertEqual(set(folder.iterdir()), {picture, folder / f'standard-{theme}.png.lock'})
                 with Image.open(picture) as image:
                     self.assertEqual(image.size, size)
                     looks[scale, theme] = image.convert('L')
@@ -105,7 +107,7 @@ class Window(unittest.TestCase):
                 seen.add(picture.read_bytes())
                 with self.assertRaises(ValueError):  # it never writes over a file
                     take(folder, 'standard', theme, scale)
-            self.assertEqual(len(seen), 7)
+            self.assertEqual(len(seen), len(named) + len(rest))
             for theme in DESIGN.THEMES:
                 self.sharp(looks['100', theme], looks['200', theme])
                 for way in (Image.NEAREST, Image.BILINEAR):

@@ -2,6 +2,7 @@
 import copy
 import json
 from pathlib import Path
+import signal
 import sys
 import unittest
 
@@ -29,12 +30,19 @@ class GitHub:
         self.writes += 1
         fault = self.faults.get(self.writes)
         if fault and not self.late:
-            raise fault
+            self.fail(fault)
         given = json.loads(text)
         self.has.update({'topics': given['names']} if 'names' in given else given)
         if fault:
-            raise fault
+            self.fail(fault)
         return ''
+
+    @staticmethod
+    def fail(fault):
+        if isinstance(fault, signal.Signals):
+            signal.raise_signal(fault)  # as another program ends this one
+        else:
+            raise fault
 
 
 class About(unittest.TestCase):
@@ -77,6 +85,17 @@ class About(unittest.TestCase):
                          self.assertRaisesRegex(about.AboutError, '; the old values are back'):
                         about.follow(MANIFEST, hub)
                     self.assertEqual(hub.has, OLD)
+        usual = signal.getsignal(signal.SIGTERM)
+        ends = [getattr(signal, name) for name in ('SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK') if hasattr(signal, name)]
+        for first in ends:
+            for write in (1, 2):
+                for late in (False, True):
+                    seen, hub = [], GitHub({write: first, write + 1: signal.SIGTERM, write + 2: signal.SIGINT}, late)
+                    with self.subTest(first.name, write=write, late=late), \
+                         self.assertRaisesRegex(about.AboutError, f'{first.name}; the old values are back'):
+                        about.follow(MANIFEST, hub, seen.append)
+                    self.assertEqual((hub.has, seen, hub.writes), (OLD, [OLD], write + 2))  # asked again, it still ends
+        self.assertIs(signal.getsignal(signal.SIGTERM), usual)
         with self.assertRaisesRegex(about.AboutError, 'NOT all back: .*gone'):
             about.follow(MANIFEST, GitHub({2: about.AboutError('refused'), 3: KeyboardInterrupt()}))
 
