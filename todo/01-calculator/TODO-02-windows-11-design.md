@@ -784,7 +784,9 @@ Each setting acts at once and is kept.
 
 ## 21. Keep on top
 
-> **Started:** 2026-12-23T11:40Z
+> **Started:** 2026-12-23T14:30Z
+
+**Corrected 2026-12-23:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-23T11:40Z; its review chain is kept as `docs/reviews/01-calculator/D01-T02-s21-chain1.md`.
 
 A small Standard calculator that stays in front of other windows. The SDK has the window's side of it (`im_window_set_topmost`, `im_window_set_max_size`, placement).
 
