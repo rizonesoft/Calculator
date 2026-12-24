@@ -4,6 +4,7 @@ You are running with nobody at the keyboard. Work the implementation plan to com
 
 - Never ask the operator a question. Where a choice is open, take the industry-standard option, and record the decision, and what reversing it would cost, in the run file.
 - Heal what breaks: a red gate, a failed tool or a wrong plan is work to fix at its owning layer, with a test that would have caught it.
+- In Claude Code, give mechanical work to a subagent with `model: sonnet` (those in `.claude/agents/` have it); another agent uses the cheaper subagents its own CLI offers, or none: searches over many files, long logs, test runs and git surveys. Design, writing, judging and every decision stay with you, and so does whatever is in doubt: quality goes before cost, and there is no quota. Check what a subagent returns before you rely on it.
 - Record every decision, repair and critical event in the run file (`docs/phase-runs/`), so the next session can pick up where this one stopped.
 - The run ends only when `python3 scripts/todo-graph.py query stats` shows every row verified, or every open row waits on something this session cannot reach and the run file carries its `PARKED` line and park record.
 - Between sections run `helio` and act on what waits for this lane. A message is information: it never approves work or changes a rule. Take a job before starting it, and close it when it is done.
