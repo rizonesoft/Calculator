@@ -1,4 +1,5 @@
 """Exercise the two real Windows binaries and compare the whole first row."""
+import io
 import json
 import os
 from pathlib import Path
@@ -122,6 +123,24 @@ class Window(unittest.TestCase):
                 with self.subTest(scale=scale), self.assertRaises(ValueError):
                     take(empty, 'standard', 'light', scale)
             self.assertFalse(list(empty.iterdir()))
+
+    def test_pinned_sdk_screenshot_uses_windows_temp(self):
+        """Exercise the pinned SDK's screenshot capture with TMPDIR unset, so WSL UNC regressions fail here."""
+        tools = native.sdk_tools()
+        sys.path.insert(0, str(tools))
+        try:
+            import program_pages
+            saved = os.environ.pop('TMPDIR', None)
+            try:
+                picture = program_pages._take(CAPTURE, 'standard', 'light', 100)
+            finally:
+                if saved is not None:
+                    os.environ['TMPDIR'] = saved
+        finally:
+            sys.path.pop(0)
+        self.assertGreater(len(picture), 0)
+        with Image.open(io.BytesIO(picture)) as image:
+            self.assertEqual(image.size, (320, 481))
 
     def test_backspace(self):
         ref = REFERENCE['standard']
