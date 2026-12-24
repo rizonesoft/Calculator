@@ -35,6 +35,8 @@ def look(site):
         with sync_playwright() as play:
             browser = play.chromium.launch()
             page = browser.new_context(permissions=['clipboard-read', 'clipboard-write']).new_page()
+            errors = []
+            page.on('pageerror', lambda err: errors.append(str(err)))
             page.set_default_timeout(10_000)
 
             def leads(address, wanted, heading):
@@ -68,6 +70,27 @@ def look(site):
             page.wait_for_selector('#results li')
             if page.locator('#results li[data-url]').count() or 'Nothing found' not in page.inner_text('#results'):
                 faults.append('search for zebra: finds something')
+            page.route('**/docs/search.json', lambda route: route.abort())
+            page.goto(f'{base}docs/')
+            page.fill('#q', 'percent')
+            page.wait_for_selector('#results li')
+            if (page.locator('#results li[data-url]').count()
+                    or 'The search list could not be loaded' not in page.inner_text('#results')):
+                faults.append('search with unavailable index: missing refusal message')
+            page.unroute('**/docs/search.json')
+            page.reload()
+            page.fill('#q', 'percent')
+            page.wait_for_selector('#results li')
+            recovered = page.locator('#results li[data-url]')
+            if not recovered.count():
+                faults.append('search after index recovery: finds nothing')
+            else:
+                recovered.first.click()
+                page.wait_for_url(lambda url: '/docs/' in url and not url.endswith('/docs/'))
+                if page.url.removeprefix(base).split('#')[0] != SEARCHES['percent']:
+                    faults.append(
+                        f"search after index recovery: leads to {page.url.removeprefix(base)} and not to {SEARCHES['percent']}"
+                    )
             page.goto(base)
             page.click('.copy')
             page.wait_for_function("document.querySelector('.copy').textContent == 'Copied'")
@@ -75,6 +98,8 @@ def look(site):
             if [line.strip() for line in copied if line.strip()] != BUILD:
                 faults.append(f'Copy gives {copied}')
             page.wait_for_function("document.querySelector('.copy').textContent == 'Copy'")
+            if errors:
+                faults.append(f'uncaught page errors: {errors}')
             browser.close()
     finally:
         server.shutdown()
