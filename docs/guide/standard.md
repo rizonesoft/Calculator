@@ -12,7 +12,7 @@ Press the keys in the order you say them, then `=`. Each sum below starts with a
 | `0.1` `+` `0.2` `=` | 0.3 |
 | `2` `+` `3` `×` `4` `=` | 20 |
 | `10` `÷` `4` `=` | 2.5 |
-| `5` `−` `8` `=` | -3 |
+| `5` `−` `8` `=` | −3 |
 | `1` `÷` `3` `×` `3` `=` | 1 |
 
 The third one is 20 and not 14, because `×` first finishes the sum before it. The last one is 1 again, because the numbers are exact.
@@ -29,7 +29,7 @@ They act on the number that you just typed. Percent after `+` or `−` is a part
 | `5` `x²` | 25 |
 | `9` `√x` | 3 |
 | `4` `1/x` | 0.25 |
-| `7` `±` | -7 |
+| `7` `±` | −7 |
 
 ## Can I repeat a step?
 
@@ -42,7 +42,7 @@ Yes. Press `=` again, and it does the last step once more.
 
 ## How do I keep a number?
 
-`MS` keeps the number on the display and `MR` brings it back. `M+` adds to it, `M−` takes away from it, and `MC` empties the memory. `MC` and `MR` are pale while nothing is kept. In the middle of a sum the three of them take what `=` would show, and the sum goes on.
+`MS` keeps the number on the display and `MR` brings it back. `M+` adds to it, `M−` takes away from it, and `MC` empties the memory. `MC` and `MR` are pale while nothing is kept. In the middle of a sum `MS`, `M+` and `M−` take what `=` would show, and the sum goes on.
 
 | You press | It shows |
 | --- | --- |
@@ -52,11 +52,11 @@ Yes. Press `=` again, and it does the last step once more.
 | `7` `+` `3` `MS` `C` `MR` | 10 |
 | `7` `+` `3` `MS` `=` | 10 |
 
-What you keep is gone when you close Calculator.
+For now, what you keep is gone when you close Calculator; saving memory, history and settings across starts is planned (see [Files and settings](files.md)).
 
 ## How do I put a mistake right?
 
-`⌫` takes away the last digit. `CE` empties the number you are typing, and `C` starts again.
+`⌫` (Backspace) takes away the last digit. `CE` empties the number you are typing, and `C` starts again.
 
 | You press | It shows |
 | --- | --- |
@@ -69,9 +69,9 @@ After an error the operators are pale. Type a number or press `C`, and go on.
 
 ## How do I copy the result?
 
-Click it, press Ctrl+C, or press the right mouse button on it and choose Copy. A finger held on it opens the same menu. Esc, or a click beside it, closes the menu and copies nothing. You get the whole number, also when the display is too narrow to show it. A result that no decimal number can write exactly, such as a third, is copied as a fraction.
+Click it, press `Ctrl+C`, or press the right mouse button on it and choose Copy. A finger held on it opens the same menu. `Esc`, or a click beside it, closes the menu and copies nothing. You get the whole number, also when the display is too narrow to show it. A result that no decimal number can write exactly, such as a third, is copied as a fraction.
 
-Ctrl+V pastes a number as you write it in your region. A point is a decimal point too, unless your region groups digits with points: there `1.234` is one thousand two hundred and thirty-four.
+`Ctrl+V` pastes a number as you write it in your region. A point is a decimal point too, unless your region groups digits with points: there `1.234` is one thousand two hundred and thirty-four.
 
 ## What if it does not copy or paste?
 

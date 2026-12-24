@@ -339,7 +339,18 @@ static void test_guide(void) {
             CHECK_TEXT(pale ? "a pale key" : label, label);
             CHECK(pad_standard(&s, key));
         }
-        CHECK_TEXT(std_display(&s), examples[i].shown);
+        /* src/standard.c draws a leading minus as U+2212, matching design/SPEC.md. */
+        const char *raw = std_display(&s);
+        char shown[256];
+        if (raw[0] == '-') {
+            shown[0] = '\xe2';
+            shown[1] = '\x88';
+            shown[2] = '\x92';
+            txt_set(shown + 3, sizeof shown - 3, raw + 1);
+        } else {
+            txt_set(shown, sizeof shown, raw);
+        }
+        CHECK_TEXT(shown, examples[i].shown);
         std_free(&s);
     }
 }

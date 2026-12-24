@@ -50,7 +50,7 @@ WINDOW = {  # keys of docs/guide/keys.md, what they do, and the words of src/ th
 HEADS = {'docs/guide/standard.md': [('You press', 'It shows')],
          'docs/guide/keys.md': [('Keyboard', 'Button'), ('Keyboard', 'What it does')],
          'docs/guide/files.md': [], 'docs/guide/accessibility.md': []}
-READ = {'docs/guide/standard.md': '249d7cc085907a82', 'docs/guide/keys.md': 'a4c0b3628443b422',
+READ = {'docs/guide/standard.md': '22e549c1f6c4d88e', 'docs/guide/keys.md': 'a4c0b3628443b422',
         'docs/guide/files.md': '41b510a1596b80c3', 'docs/guide/accessibility.md': 'a56da86ac5427690'}
 TAKES = {'dispatch': '45f61a74dfbc7a6c', 'calculator_event': '4539ad8ed2f74a0d',
          'page_input': 'e553bc3b281e361d', 'result_menu_input': 'a03ecbdac68ab4fb'}
