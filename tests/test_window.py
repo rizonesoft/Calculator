@@ -38,7 +38,15 @@ class Window(unittest.TestCase):
                     invoke(out, state, theme)
                     layout = json.loads((out / 'layout.json').read_text(encoding='utf-8'))[state]
                     if state == 'result-menu':
-                        self.assertEqual(layout['menu'], dict(label='Copy', hint='Ctrl+C', top=158, focused=True))
+                        menu_info = layout['menu']
+                        self.assertEqual(menu_info['label'], 'Copy')
+                        self.assertEqual(menu_info['hint'], 'Ctrl+C')
+                        self.assertEqual(menu_info['top'], 158)
+                        self.assertEqual(menu_info['right'], 311)
+                        self.assertTrue(menu_info['focused'])
+                        self.assertGreater(menu_info['left'], 150)
+                        self.assertLess(menu_info['left'], 250)
+                        menu_box = menu_info
                     elif state != 'standard':
                         expected = 'Copied' if state == 'copied' else 'Copy failed. Try again.'
                         line = next(item for item in layout['items'] if item.get('text') == expected)
@@ -46,11 +54,13 @@ class Window(unittest.TestCase):
                         self.assertEqual(line['type'], [15, 400])
                     with Image.open(out / f'{state}-{theme}.png') as frame:
                         frames[state] = np.array(frame.convert('RGB'))
-                # The menu must cover the memory row with visible command text.
+                # The right-aligned keyboard menu covers the right side of the memory row with visible command text.
                 base = frames['standard']
                 menu = frames['result-menu']
-                self.assertGreater(np.count_nonzero(menu[158:185, 15:125] != base[158:185, 15:125]), 1000)
-                self.assertGreater(int(np.ptp(menu[162:183, 22:60])), 80)
+                left, right = int(menu_box['left']), int(menu_box['right'])
+                self.assertGreater(np.count_nonzero(menu[158:185, left + 6:right - 6] != base[158:185, left + 6:right - 6]), 1000)
+                self.assertGreater(int(np.ptp(menu[162:183, left + 10:left + 50])), 80)
+                self.assertTrue(np.array_equal(menu[160:185, 15:60], base[160:185, 15:60]))
                 for state in ('copied', 'copy-failed'):
                     self.assertTrue(np.array_equal(frames[state][96:], base[96:]))
                     self.assertFalse(np.array_equal(frames[state][72:96], base[72:96]))

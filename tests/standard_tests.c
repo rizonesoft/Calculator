@@ -251,6 +251,12 @@ static im_host_result appearance(void *ctx, im_appearance *style) {
     return IM_HOST_OK;
 }
 
+static im_host_result transparency(void *ctx, bool *out) {
+    (void)ctx;
+    *out = system_style.transparency_enabled;
+    return IM_HOST_OK;
+}
+
 static bool near_colour(uint32_t got, uint32_t want) {
     for (int shift = 0; shift < 24; shift += 8) {
         int difference = (int)((got >> shift) & 255) - (int)((want >> shift) & 255);
@@ -366,6 +372,7 @@ static void test_appearance(im_window *w) {
     Calculator *a = w->user;
     w->active = true;
     a->host.appearance = appearance;
+    a->host.transparency_enabled = transparency;
     a->theme = FOLLOW_SYSTEM;
     im_appearance_defaults(&system_style);
     key(w, 27, 0);
@@ -575,6 +582,7 @@ static void row_states(im_window *w) {
     system_style.palette.theme = IM_LIGHT;
     system_style.palette.slot[IM_SLOT_ACCENT] = 0xff00ff11;
     a->host.appearance = appearance;
+    a->host.transparency_enabled = transparency;
     a->focus = NO_CONTROL;
     a->hover = NO_CONTROL;
     im_canvas canvas = {.width = 320, .height = 481, .scale = 1, .pixels = im_alloc(320 * 481 * 4)};
@@ -1489,6 +1497,7 @@ static void live_erase(void) {
 static void erase_paint(im_window *w) {
     Calculator *a = w->user;
     a->host.appearance = appearance;
+    a->host.transparency_enabled = transparency;
     im_appearance_defaults(&system_style);
     for (int scale = 1; scale <= 3; ++scale) {
         im_canvas c = {.width = 320 * scale, .height = 481 * scale, .scale = scale};
@@ -2572,8 +2581,11 @@ static void clipboard_tests(void) {
     a.focus = RESULT;
     key(&w, 0x79, IM_MOD_SHIFT);
     TEST(a.result_menu && a.result_menu->menu.depth == 1 && a.result_menu->menu.levels[0]->menu.keyboard);
-    if (a.result_menu && a.result_menu->menu.depth)
-        TEST(a.result_menu->menu.levels[0]->bounds.top == 158 * IM_ONE);
+    if (a.result_menu && a.result_menu->menu.depth) {
+        im_rect box = a.result_menu->menu.levels[0]->bounds;
+        TEST(a.result_menu->manager.host == &a.host);
+        TEST(box.top == 158 * IM_ONE && box.right == 311 * IM_ONE && box.left > 150 * IM_ONE && box.left < box.right);
+    }
     key(&w, 27, 0);
     TEST(a.focus == RESULT && writes == saved && txt_eq(a.shown, "7"));
     key(&w, 0x5d, 0);
@@ -2609,7 +2621,13 @@ static void clipboard_tests(void) {
         a.dpi = 96 * scale;
         a.focus = RESULT;
         key(&w, 0x5d, 0);
-        TEST(a.result_menu->menu.depth && a.result_menu->menu.levels[0]->bounds.top == 158 * IM_ONE);
+        if (a.result_menu && a.result_menu->menu.depth) {
+            im_rect box = a.result_menu->menu.levels[0]->bounds;
+            TEST(a.result_menu->manager.host == &a.host);
+            TEST(box.top == 158 * IM_ONE && box.right == 311 * IM_ONE && box.left > 150 * IM_ONE && box.left < box.right);
+        } else {
+            TEST(false);
+        }
         key(&w, 27, 0);
         PadRect r;
         TEST(calculator_bounds(&a, RESULT, &r));

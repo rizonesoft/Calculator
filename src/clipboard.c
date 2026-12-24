@@ -153,6 +153,7 @@ static bool prepare(im_window *w) {
         if (!m) return false;
         a->result_menu = m;
         im_popup_manager_init(&m->manager, a->key_alloc, 1024 * 1024, NULL, IM_PEER_NONE);
+        im_popup_mgr_set_host(&m->manager, &a->host);
         m->copy = (im_menu_item){.kind=IM_MENU_COMMAND, .label="Copy", .hint="Ctrl+C", .icon=IM_ICON_NONE};
         m->menu.manager = &m->manager;
         m->menu.source = &m->copy;
@@ -171,8 +172,13 @@ static bool prepare(im_window *w) {
     m->menu.options = (im_menu_options){.font=&a->regular, .alloc=a->key_alloc, .palette=appearance.palette,
         .max_width=m->menu.work.right, .max_height=m->menu.work.bottom, .text_scale=a->row.text_scale,
         .reduced_motion=true};
-    m->context.keyboard_anchor = (im_rect){logical(box.x, dpi), logical(box.y, dpi),
-        logical(box.x + box.w, dpi), logical(box.y + box.h, dpi) + 4 * IM_ONE};
+    im_fixed left = logical(box.x, dpi), right = logical(box.x + box.w, dpi);
+    im_menu_layout layout;
+    im_menu_row row;
+    if (im_menu_measure(&m->menu.options, &m->copy, 1, &layout, &row) && right - layout.width > left)
+        left = right - layout.width;
+    m->context.keyboard_anchor = (im_rect){left, logical(box.y, dpi),
+        right, logical(box.y + box.h, dpi) + 4 * IM_ONE};
     return true;
 }
 

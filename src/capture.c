@@ -119,8 +119,12 @@ static void layout(im_text *out, const Calculator *a) {
         im_add(out, level->menu.items[0].label);
         im_add(out, "\",\"hint\":\"");
         im_add(out, level->menu.items[0].hint);
-        im_add(out, "\",\"top\":");
+        im_add(out, "\",\"left\":");
+        coordinate(out, level->bounds.left);
+        im_add(out, ",\"top\":");
         coordinate(out, level->bounds.top);
+        im_add(out, ",\"right\":");
+        coordinate(out, level->bounds.right);
         im_add(out, ",\"focused\":");
         im_add(out, level->menu.keyboard && !level->menu.focus && level->painted ? "true}" : "false}");
     }
@@ -131,6 +135,12 @@ static im_host_result fixed_style(void *ctx, im_appearance *style) {
     (void)ctx;
     im_appearance_defaults(style);
     style->transparency_enabled = false;
+    return IM_HOST_OK;
+}
+
+static im_host_result fixed_transparency(void *ctx, bool *out) {
+    (void)ctx;
+    *out = false;
     return IM_HOST_OK;
 }
 
@@ -232,6 +242,7 @@ static bool capture(int count, char **args) {
     if (fail_icon) a.key_alloc = (im_allocator){0};
 #endif
     a.host.appearance = fixed_style;
+    a.host.transparency_enabled = fixed_transparency;
     a.host.number_format = NULL; /* Keep SDK defaults even on a settings notification. */
     a.theme = light ? FORCE_LIGHT : FORCE_DARK;
     a.dpi = 96 * scale / 100;
