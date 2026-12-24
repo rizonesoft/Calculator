@@ -41,8 +41,10 @@ void std_free(Standard *s);
 /* A refused memory key returns its error and changes nothing. Other keys return the calculation error the key ended in (shown by the calculator, CALC_OK otherwise), or
  * CALC_MEMORY when memory ran out, in which case the calculator is exactly as it was before the key. */
 int std_key(Standard *s, StdKey key);
-/* Recall a selected value or paste a new operand. Pending binary work and memory survive. */
+/* Recall a selected value or paste a new operand. Pending binary work and memory survive.
+ * std_recall_value also recovers from error and preserves repeated equals (last_op/last_operand). */
 int std_recall(Standard *s, int index);
+int std_recall_value(Standard *s, const Num *operand);
 int std_paste(Standard *s, const Num *operand);
 
 static inline const char *std_display(const Standard *s) { return s->display; }

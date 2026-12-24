@@ -61,15 +61,7 @@ static int regional(const im_number_format *f, const char *p, size_t len, Num *o
     return display_read_exchange(raw, used, out);
 }
 
-static int copy_text(Calculator *a, char **text) {
-    char raw[RAW_CAP];
-    Standard *s = &a->calc;
-    if (s->entering) txt_set(raw, sizeof raw, s->entry);
-    else {
-        int err = display_exchange(&s->cur, raw, sizeof raw);
-        if (err) return err;
-    }
-    const im_number_format *f = &a->format;
+static int format_raw_regional(const im_number_format *f, const char *raw, char **text) {
     size_t cap = txt_len(raw) * sizeof f->decimal_sep + 1;
     *text = calc_alloc(cap);
     if (!*text) return CALC_MEMORY;
@@ -83,6 +75,41 @@ static int copy_text(Calculator *a, char **text) {
     }
     (*text)[used] = 0;
     return CALC_OK;
+}
+
+static int copy_text(Calculator *a, char **text) {
+    char raw[RAW_CAP];
+    Standard *s = &a->calc;
+    if (s->entering) txt_set(raw, sizeof raw, s->entry);
+    else {
+        int err = display_exchange(&s->cur, raw, sizeof raw);
+        if (err) return err;
+    }
+    return format_raw_regional(&a->format, raw, text);
+}
+
+void calculator_copy_value(im_window *window, const Num *value) {
+    if (!window || !window->user || !value) return;
+    Calculator *a = window->user;
+    char raw[RAW_CAP];
+    char *text = NULL;
+    int err = display_exchange(value, raw, sizeof raw);
+    if (!err) err = format_raw_regional(&a->format, raw, &text);
+    if (err) {
+        calc_free(text);
+        calculator_notify(window, calc_error_text(err));
+        return;
+    }
+    size_t len = txt_len(text);
+    im_host_result result;
+    /* Each Windows call waits up to 500 ms. Never replay a failed publication. */
+    for (int i = 0; i < 3; i++) {
+        result = im_host_clipboard_set_utf8(&a->host, text, len);
+        if (result != IM_HOST_FAILED || a->clipboard_error() != IM_CLIPBOARD_ERR_BUSY) break;
+    }
+    calc_free(text);
+    if (result == IM_HOST_OK) calculator_message(window, COPIED, "Copied");
+    else calculator_message(window, COPY_FAILED, "Copy failed. Try again.");
 }
 
 void calculator_clipboard(im_window *window, bool paste) {

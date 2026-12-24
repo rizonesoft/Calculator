@@ -5,7 +5,7 @@
 /* ICAL, u32 version, u32 total length, u32 CRC-32 over the body, then v1 fields in
  * transfer order. Append-only extensions are (u32 nonzero tag, u32 length, bytes).
  * All integers are little endian. No pointer, padding or host enum representation is stored. */
-enum { HEADER = 16, VERSION = 1 };
+enum { HEADER = 16, VERSION = 1, EXT_PLACES = 0x504C4331u };
 typedef struct {
     const uint8_t *input;
     uint8_t *output;
@@ -344,6 +344,16 @@ static void collections(Stream *r, Store *s) {
     }
 }
 
+static bool has_places(const Store *s) {
+    const Memory *m = s->standard.memory;
+    for (int i = 0; i < m->count; i++)
+        if (m->places[i]) return true;
+    uint32_t hc = history_count(&s->history);
+    for (uint32_t i = 0; i < hc; i++)
+        if (history_get(&s->history, i)->places) return true;
+    return false;
+}
+
 static void transfer(Stream *r, Store *s) {
     FIELD(s->page, PAGE_CONVERTER);
     FIELD(s->theme, 2);
@@ -368,37 +378,125 @@ static void transfer(Stream *r, Store *s) {
     conversion(r, s);
     collections(r, s);
     if (r->error) return;
-    size_t n = r->input ? r->size - r->pos : s->extension_size;
+    Memory *memory = s->standard.memory;
+    History *h = &s->history;
+    if (!r->input) {
+        size_t ext_n = s->extension_size;
+        if (ext_n > STORE_EXTENSIONS) {
+            r->error = STORE_LIMIT;
+            return;
+        }
+        if (ext_n) {
+            if (!s->extensions) {
+                r->error = STORE_DAMAGED;
+                return;
+            }
+            Stream extra = {.input = s->extensions, .size = ext_n};
+            while (extra.pos < ext_n && !extra.error) {
+                uint32_t tag = u32(&extra, 0);
+                require(&extra, tag != 0 && tag != EXT_PLACES);
+                uint32_t length = u32(&extra, 0);
+                if (room(&extra, length)) extra.pos += length;
+            }
+            if (extra.error) {
+                r->error = extra.error;
+                return;
+            }
+        }
+        size_t places_len = 0, places_block = 0;
+        if (has_places(s)) {
+            uint32_t hc = history_count(h);
+            for (int i = 0; i < memory->count; i++)
+                require(r, memory->places[i] <= NUM_SHOWN_DIGITS);
+            for (uint32_t i = 0; i < hc; i++)
+                require(r, history_get(h, i)->places <= NUM_SHOWN_DIGITS);
+            if (r->error) return;
+            places_len = (size_t)memory->count + hc;
+            places_block = 8 + places_len;
+            if (places_block > STORE_EXTENSIONS || ext_n > STORE_EXTENSIONS - places_block) {
+                r->error = STORE_LIMIT;
+                return;
+            }
+        }
+        if (!room(r, ext_n + places_block)) return;
+        if (ext_n) {
+            if (r->output) memcpy(r->output + r->pos, s->extensions, ext_n);
+            r->pos += ext_n;
+        }
+        if (places_block) {
+            u32(r, EXT_PLACES);
+            u32(r, (uint32_t)places_len);
+            if (r->output) {
+                uint32_t hc = history_count(h);
+                for (int i = 0; i < memory->count; i++)
+                    r->output[r->pos + (size_t)i] = memory->places[i];
+                for (uint32_t i = 0; i < hc; i++)
+                    r->output[r->pos + (size_t)memory->count + i] = history_get(h, i)->places;
+            }
+            r->pos += places_len;
+        }
+        return;
+    }
+    size_t n = r->size - r->pos;
     if (n > STORE_EXTENSIONS) {
         r->error = STORE_LIMIT;
         return;
     }
-    if (!n || !room(r, n)) return;
-    const uint8_t *data = r->input ? r->input + r->pos : s->extensions;
-    if (!data) {
-        r->error = STORE_DAMAGED;
-        return;
-    }
+    if (!n) return;
+    const uint8_t *data = r->input + r->pos;
     Stream extra = {.input = data, .size = n};
+    bool seen_places = false;
+    size_t places_off = 0, places_len = 0, unknown_bytes = 0;
+    size_t expected_places = (size_t)memory->count + history_count(h);
     while (extra.pos < n && !extra.error) {
-        require(&extra, u32(&extra, 0) != 0);
+        uint32_t tag = u32(&extra, 0);
+        require(&extra, tag != 0);
         uint32_t length = u32(&extra, 0);
-        if (room(&extra, length)) extra.pos += length;
+        if (!room(&extra, length)) break;
+        if (tag == EXT_PLACES) {
+            require(&extra, !seen_places && length == expected_places);
+            seen_places = true;
+            places_off = extra.pos;
+            places_len = length;
+            for (size_t i = 0; i < places_len && !extra.error; i++)
+                require(&extra, data[places_off + i] <= NUM_SHOWN_DIGITS);
+        } else {
+            unknown_bytes += 8 + (size_t)length;
+        }
+        extra.pos += length;
     }
     if (extra.error) {
         r->error = extra.error;
         return;
     }
-    if (r->input) {
-        s->extensions = calc_alloc(n);
+    if (unknown_bytes) {
+        s->extensions = calc_alloc(unknown_bytes);
         if (!s->extensions) {
             r->error = STORE_MEMORY;
             return;
         }
-        memcpy(s->extensions, data, n);
-        s->extension_size = n;
+        Stream copy = {.input = data, .size = n};
+        size_t out_pos = 0;
+        while (copy.pos < n) {
+            size_t block_start = copy.pos;
+            uint32_t tag = u32(&copy, 0);
+            uint32_t length = u32(&copy, 0);
+            copy.pos += length;
+            if (tag != EXT_PLACES) {
+                size_t block_len = copy.pos - block_start;
+                memcpy(s->extensions + out_pos, data + block_start, block_len);
+                out_pos += block_len;
+            }
+        }
+        s->extension_size = unknown_bytes;
     }
-    if (r->output) memcpy(r->output + r->pos, data, n);
+    if (seen_places) {
+        uint32_t hc = history_count(h);
+        for (int i = 0; i < memory->count; i++)
+            require(r, memory_set_places(memory, i, data[places_off + (size_t)i]));
+        for (uint32_t i = 0; i < hc; i++)
+            require(r, history_set_places(h, i, data[places_off + (size_t)memory->count + i]));
+    }
     r->pos += n;
 }
 

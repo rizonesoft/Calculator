@@ -100,10 +100,37 @@ int history_add_scientific(History *h, const char *expression, const char *resul
     return append(h, HISTORY_SCIENTIFIC, expression, result, value, (HistoryWord){0}, previous, angle);
 }
 
+bool history_set_places(History *h, uint32_t index, uint8_t places) {
+    if (index >= history_count(h) || places > NUM_SHOWN_DIGITS) return false;
+    h->items[slot(h, index)]->places = places;
+    return true;
+}
+
 bool history_word_valid(HistoryWord word) {
     if (word.base != 2 && word.base != 8 && word.base != 10 && word.base != 16) return false;
     if (word.bits != 8 && word.bits != 16 && word.bits != 32 && word.bits != 64) return false;
     return word.bits == 64 || !(word.value >> word.bits);
+}
+
+int history_word_to_num(HistoryWord word, Num *out) {
+    if (!out || !history_word_valid(word)) return CALC_INVALID;
+    bool neg = false;
+    uint64_t mag = word.value;
+    if (word.is_signed) {
+        uint64_t sign_bit = (uint64_t)1 << (word.bits - 1);
+        if (word.value & sign_bit) {
+            neg = true;
+            mag = word.bits == 64 ? (uint64_t)0 - word.value : (((uint64_t)1 << word.bits) - word.value);
+        }
+    }
+    Num r = num_make(int_from_big(big_from_u64(mag), neg), big_from_u64(1));
+    int err = num_err(&r);
+    if (err) {
+        num_free(&r);
+        return err;
+    }
+    *out = r;
+    return CALC_OK;
 }
 
 int history_add_word(History *h, const char *expression, const char *result, HistoryWord word) {

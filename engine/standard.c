@@ -403,15 +403,24 @@ static int commit_key(Standard *s, Tx *t) {
     return t->shown_error;
 }
 
-int std_paste(Standard *s, const Num *operand) {
+static int inject_value(Standard *s, const Num *operand, bool keep_repeat) {
+    if (!s || !operand) return CALC_INVALID;
     Tx t = {.n = *s};
     if (!store(&t, F_CUR, num_copy(operand))) return commit_key(s, &t);
     t.n.error = CALC_OK;
-    t.n.last_op = STD_OP_NONE;
+    if (!keep_repeat) t.n.last_op = STD_OP_NONE;
     t.n.entering = t.n.after_op = false;
     t.n.operand_text[0] = 0;
     show_pending(&t);
     return commit_key(s, &t);
+}
+
+int std_paste(Standard *s, const Num *operand) {
+    return inject_value(s, operand, false);
+}
+
+int std_recall_value(Standard *s, const Num *operand) {
+    return inject_value(s, operand, true);
 }
 
 int std_recall(Standard *s, int index) {

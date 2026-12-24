@@ -93,5 +93,6 @@ im_caption_hit calculator_caption_hit(const im_window *window, int x, int y, uns
 void calculator_notify(im_window *window, const char *text);
 void calculator_message(im_window *window, NoticeKind kind, const char *text);
 void calculator_clipboard(im_window *window, bool paste);
+void calculator_copy_value(im_window *window, const Num *value);
 bool result_menu_input(im_window *w, const im_event *e, bool over_result);
 void result_menu_cancel(Calculator *a);

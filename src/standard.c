@@ -209,6 +209,8 @@ static void activate(im_window *window, int control) {
     } else if (key != STD_KEY_EQUALS && key != STD_KEY_MC && key != STD_KEY_MS && key != STD_KEY_MPLUS &&
                key != STD_KEY_MMINUS)
         places = 0;
+    const HistoryEntry *prev_hist = history_get(&app->history, 0);
+    int prev_mem = s->memory->count;
     int err = std_key(s, key);
     if (err == CALC_UNFINISHED) {
         app->unfinished = true;
@@ -220,6 +222,16 @@ static void activate(im_window *window, int control) {
     if (err && (err == CALC_MEMORY || !s->error)) {
         calculator_notify(window, calc_error_text(err));
         return;
+    }
+    if (!s->error) {
+        uint8_t p = (uint8_t)(places > NUM_SHOWN_DIGITS ? NUM_SHOWN_DIGITS : places);
+        if (key == STD_KEY_EQUALS && p && history_get(&app->history, 0) != prev_hist)
+            history_set_places(&app->history, 0, p);
+        if (key == STD_KEY_MS)
+            memory_set_places(s->memory, 0, p);
+        if ((key == STD_KEY_MPLUS || key == STD_KEY_MMINUS) && s->memory->count > 0 &&
+            (!prev_mem || p > memory_places(s->memory, 0)))
+            memory_set_places(s->memory, 0, p);
     }
     app->notice = NULL;
     app->places = places;

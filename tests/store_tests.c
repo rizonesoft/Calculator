@@ -543,6 +543,60 @@ static int writer(StoreFile *file, const char *command) {
     return saved == FILE_SAVED ? 0 : (int)saved + 10;
 }
 
+static bool places_ext(void) {
+    Store *s = store_new();
+    CHECK(s);
+    uint8_t *plain = NULL;
+    size_t plain_n = 0;
+    CHECK(store_encode(s, &plain, &plain_n) == STORE_OK);
+    Num v = num_parse("1435.2", 6);
+    CHECK(memory_write_places(s->standard.memory, MEM_STORE, 0, &v, 0) == CALC_OK);
+    CHECK(memory_write_places(s->standard.memory, MEM_STORE, 0, &v, 2) == CALC_OK);
+    CHECK(history_add(&s->history, HISTORY_STANDARD, "1435.2", "1435.2", &v) == CALC_OK);
+    CHECK(history_add(&s->history, HISTORY_STANDARD, "1435.20", "1435.2", &v) == CALC_OK);
+    CHECK(history_set_places(&s->history, 0, 2));
+    CHECK(memory_places(s->standard.memory, 0) == 2 && memory_places(s->standard.memory, 1) == 0);
+    CHECK(history_get(&s->history, 0)->places == 2 && history_get(&s->history, 1)->places == 0);
+    static const uint8_t extra[] = {42, 0, 0, 0, 2, 0, 0, 0, 17, 18};
+    s->extensions = calc_alloc(sizeof extra);
+    CHECK(s->extensions);
+    memcpy(s->extensions, extra, sizeof extra);
+    s->extension_size = sizeof extra;
+    Store *t = cycle(s);
+    CHECK(t && t->standard.memory->count == 2 && history_count(&t->history) == 2);
+    CHECK(memory_places(t->standard.memory, 0) == 2 && memory_places(t->standard.memory, 1) == 0);
+    CHECK(history_get(&t->history, 0)->places == 2 && history_get(&t->history, 1)->places == 0);
+    CHECK(t->extension_size == sizeof extra && !memcmp(t->extensions, extra, sizeof extra));
+    uint8_t *bytes = NULL;
+    size_t n = 0;
+    CHECK(store_encode(s, &bytes, &n) == STORE_OK);
+    /* Corrupt length of EXT_PLACES (last block: tag(4), len(4), payload(4)). */
+    bytes[n - 8] = 3;
+    seal(bytes, n);
+    Store *out = s;
+    CHECK(store_decode(bytes, n, &out) == STORE_DAMAGED && out == s);
+    bytes[n - 8] = 4;
+    /* Value above NUM_SHOWN_DIGITS must fail. */
+    bytes[n - 1] = NUM_SHOWN_DIGITS + 1;
+    seal(bytes, n);
+    CHECK(store_decode(bytes, n, &out) == STORE_DAMAGED && out == s);
+    bytes[n - 1] = 0;
+    /* Duplicate EXT_PLACES block must fail. */
+    uint8_t *dup = calc_alloc(n + 12);
+    CHECK(dup);
+    memcpy(dup, bytes, n);
+    memcpy(dup + n, bytes + n - 12, 12);
+    seal(dup, n + 12);
+    CHECK(store_decode(dup, n + 12, &out) == STORE_DAMAGED && out == s);
+    calc_free(dup);
+    calc_free(bytes);
+    calc_free(plain);
+    num_free(&v);
+    store_free(t);
+    store_free(s);
+    return true;
+}
+
 int im_main(void) {
     int argc = 0;
     char **args = im_args(&argc);
@@ -554,7 +608,7 @@ int im_main(void) {
             result = writer(&file, args[1]);
         store_file_close(&file);
     } else if (argc == 1) {
-        result = repeated_error() && lists() && resume() && converter() && refusal() ? 0 : 1;
+        result = repeated_error() && lists() && resume() && converter() && refusal() && places_ext() ? 0 : 1;
     }
     im_args_free(args);
     return result;

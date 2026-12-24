@@ -9,6 +9,7 @@
 #include <impossible/thread.h>
 #include <stdatomic.h>
 #include "engine.h"
+#include "store.h"
 #include "../engine/text.h"
 #include "guide_fixture.h"
 
@@ -3789,7 +3790,219 @@ static void test_converter_pairs(void) {
     converter_free(&copy);
 }
 
+static void put_u32_le(uint8_t *buf, uint32_t value) {
+    for (int i = 0; i < 4; i++)
+        buf[i] = (uint8_t)(value >> (8 * i));
+}
+
+static void seal_store(uint8_t *buf, size_t n) {
+    uint32_t crc = UINT32_MAX;
+    put_u32_le(buf + 8, (uint32_t)n);
+    for (size_t i = 16; i < n; i++) {
+        crc ^= buf[i];
+        for (int b = 0; b < 8; b++)
+            crc = (crc >> 1) ^ (0xedb88320u * (crc & 1));
+    }
+    put_u32_le(buf + 12, ~crc);
+}
+
+static void test_s15_foundation(void) {
+    /* std_recall_value preserves repeated equals, pending op, recovers from error, and rolls back on OOM. */
+    Standard s;
+    History h;
+    history_init(&h);
+    CHECK(std_init(&s, &h));
+    press(&s, "5+2=");
+    CHECK_TEXT(s.display, "7");
+    Num ten = num_from_i64(10);
+    CHECK(std_recall_value(&s, &ten) == CALC_OK);
+    CHECK_TEXT(s.display, "10");
+    CHECK_TEXT(s.expression, "");
+    CHECK(!s.entering && !s.after_op && !s.error);
+    press(&s, "=");
+    CHECK_TEXT(s.display, "12");
+    CHECK_TEXT(s.expression, "10 + 2 =");
+
+    /* Pending binary operation preserved. */
+    press(&s, "C5+");
+    CHECK(std_recall_value(&s, &ten) == CALC_OK);
+    CHECK_TEXT(s.display, "10");
+    CHECK_TEXT(s.expression, "5 +");
+    press(&s, "=");
+    CHECK_TEXT(s.display, "15");
+
+    /* Error recovery via std_recall_value while std_recall still rejects error. */
+    CHECK(memory_write(s.memory, MEM_STORE, 0, &ten) == CALC_OK);
+    press(&s, "C1/0=");
+    CHECK(s.error == CALC_DIV_ZERO);
+    CHECK(std_recall(&s, 0) == CALC_INVALID && s.error == CALC_DIV_ZERO);
+    CHECK(std_recall_value(&s, &ten) == CALC_OK);
+    CHECK(!s.error && !s.entering);
+    CHECK_TEXT(s.display, "10");
+    CHECK_TEXT(s.expression, "");
+    press(&s, "3");
+    CHECK_TEXT(s.display, "3");
+
+    /* Allocation failure rollback on std_recall_value. */
+    Num big = num_parse("123456789012345678901234567890", 30);
+    Standard before = s;
+    calc_fail_allocation(1, true);
+    CHECK(std_recall_value(&s, &big) == CALC_MEMORY);
+    calc_fail_allocation(0, false);
+    CHECK(!memcmp(&s, &before, sizeof s));
+    CHECK(std_recall_value(&s, NULL) == CALC_INVALID);
+    CHECK(std_recall_value(NULL, &ten) == CALC_INVALID);
+    num_free(&big);
+    num_free(&ten);
+    std_free(&s);
+    history_clear(&h);
+
+    /* history_word_to_num covers unsigned 64-bit max, signed two's complement widths, invalid words, and OOM. */
+    Num sentinel = num_from_i64(42), got = num_copy(&sentinel);
+    char text[NUM_TEXT_MAX];
+    const struct {
+        HistoryWord word;
+        const char *want;
+    } word_cases[] = {
+        {{UINT64_MAX, 10, 64, false}, "18446744073709551615"},
+        {{0x8000000000000000ULL, 16, 64, true}, "-9223372036854775808"},
+        {{0xFFULL, 16, 8, true}, "-1"},
+        {{0x8000ULL, 16, 16, true}, "-32768"},
+        {{0x7FFFFFFFULL, 16, 32, true}, "2147483647"},
+        {{0xFFULL, 16, 8, false}, "255"},
+        {{0ULL, 2, 8, true}, "0"},
+    };
+    for (size_t i = 0; i < sizeof word_cases / sizeof *word_cases; i++) {
+        Num out = num_zero();
+        num_free(&out);
+        CHECK(history_word_to_num(word_cases[i].word, &out) == CALC_OK);
+        CHECK(num_to_text(&out, text, sizeof text) == CALC_OK);
+        CHECK_TEXT(text, word_cases[i].want);
+        num_free(&out);
+    }
+    const HistoryWord bad_words[] = {
+        {1, 3, 8, false},
+        {1, 10, 12, false},
+        {0x100, 16, 8, false},
+    };
+    for (size_t i = 0; i < sizeof bad_words / sizeof *bad_words; i++) {
+        CHECK(history_word_to_num(bad_words[i], &got) == CALC_INVALID);
+        CHECK(order_num(&got, &sentinel) == 0);
+    }
+    CHECK(history_word_to_num(word_cases[0].word, NULL) == CALC_INVALID);
+    calc_fail_allocation(1, true);
+    CHECK(history_word_to_num(word_cases[0].word, &got) == CALC_MEMORY);
+    calc_fail_allocation(0, false);
+    CHECK(order_num(&got, &sentinel) == 0);
+    num_free(&got);
+    num_free(&sentinel);
+
+    /* Per-entry places in Memory and History across equal values, M+/M-, removal, eviction, and clear. */
+    Memory mem = {0};
+    Num eq = num_parse("1435.2", 6);
+    CHECK(memory_write_places(&mem, MEM_STORE, 0, &eq, 0) == CALC_OK);
+    CHECK(memory_write_places(&mem, MEM_STORE, 0, &eq, 2) == CALC_OK);
+    CHECK(memory_write_places(&mem, MEM_STORE, 0, &eq, 5) == CALC_OK);
+    CHECK(memory_places(&mem, 0) == 5 && memory_places(&mem, 1) == 2 && memory_places(&mem, 2) == 0);
+    CHECK(!memory_set_places(&mem, 0, NUM_SHOWN_DIGITS + 1));
+    CHECK(memory_write_places(&mem, MEM_STORE, 0, &eq, NUM_SHOWN_DIGITS + 1) == CALC_INVALID);
+    CHECK(memory_write_places(&mem, MEM_ADD, 1, &eq, 1) == CALC_OK && memory_places(&mem, 1) == 2);
+    CHECK(memory_write_places(&mem, MEM_SUBTRACT, 1, &eq, 4) == CALC_OK && memory_places(&mem, 1) == 4);
+    CHECK(memory_remove(&mem, 1));
+    CHECK(memory_places(&mem, 0) == 5 && memory_places(&mem, 1) == 0 && memory_places(&mem, 2) == 0);
+    for (int i = 0; i < MEMORY_LIMIT; i++)
+        CHECK(memory_write_places(&mem, MEM_STORE, 0, &eq, (uint8_t)(i % (NUM_SHOWN_DIGITS + 1))) == CALC_OK);
+    CHECK(mem.count == MEMORY_LIMIT);
+    CHECK(memory_places(&mem, 0) == (uint8_t)((MEMORY_LIMIT - 1) % (NUM_SHOWN_DIGITS + 1)));
+    CHECK(memory_places(&mem, MEMORY_LIMIT - 1) == 0);
+    memory_clear(&mem);
+    CHECK(mem.count == 0 && memory_places(&mem, 0) == 0);
+
+    history_init(&h);
+    for (int i = 0; i < HISTORY_CAPACITY + 2; i++) {
+        CHECK(history_add(&h, HISTORY_STANDARD, "1435.2", "1435.2", &eq) == CALC_OK);
+        CHECK(history_set_places(&h, 0, (uint8_t)(i % (NUM_SHOWN_DIGITS + 1))));
+    }
+    CHECK(history_count(&h) == HISTORY_CAPACITY);
+    CHECK(history_get(&h, 0)->places == (uint8_t)((HISTORY_CAPACITY + 1) % (NUM_SHOWN_DIGITS + 1)));
+    CHECK(history_get(&h, HISTORY_CAPACITY - 1)->places == 2);
+    CHECK(!history_set_places(&h, 0, NUM_SHOWN_DIGITS + 1));
+    CHECK(!history_set_places(&h, HISTORY_CAPACITY, 1));
+    history_clear(&h);
+
+    /* Store round-trip of EXT_PLACES alongside unknown extensions, v1 byte identity when zero, and corruption checks. */
+    Store *st = store_new();
+    CHECK(st);
+    uint8_t *b0 = NULL, *b1 = NULL;
+    size_t n0 = 0, n1 = 0;
+    CHECK(store_encode(st, &b0, &n0) == STORE_OK);
+    CHECK(memory_write_places(st->standard.memory, MEM_STORE, 0, &eq, 0) == CALC_OK);
+    CHECK(history_add(&st->history, HISTORY_STANDARD, "1435.2", "1435.2", &eq) == CALC_OK);
+    CHECK(store_encode(st, &b1, &n1) == STORE_OK);
+    Store *dec0 = NULL;
+    CHECK(store_decode(b1, n1, &dec0) == STORE_OK && dec0->extension_size == 0);
+    CHECK(memory_places(dec0->standard.memory, 0) == 0 && history_get(&dec0->history, 0)->places == 0);
+    store_free(dec0);
+    calc_free(b0);
+    calc_free(b1);
+
+    /* Add equal-value duplicate with distinct places plus unknown extensions 42 and 77. */
+    CHECK(memory_write_places(st->standard.memory, MEM_STORE, 0, &eq, 2) == CALC_OK);
+    CHECK(history_add(&st->history, HISTORY_STANDARD, "1435.20", "1435.2", &eq) == CALC_OK);
+    CHECK(history_set_places(&st->history, 0, 2));
+    static const uint8_t unknown_ext[] = {42, 0, 0, 0, 2, 0, 0, 0, 17, 18, 77, 0, 0, 0, 1, 0, 0, 0, 255};
+    st->extensions = calc_alloc(sizeof unknown_ext);
+    CHECK(st->extensions);
+    memcpy(st->extensions, unknown_ext, sizeof unknown_ext);
+    st->extension_size = sizeof unknown_ext;
+    uint8_t *bytes = NULL;
+    size_t len = 0;
+    CHECK(store_encode(st, &bytes, &len) == STORE_OK);
+    Store *rt = NULL;
+    CHECK(store_decode(bytes, len, &rt) == STORE_OK);
+    CHECK(memory_places(rt->standard.memory, 0) == 2 && memory_places(rt->standard.memory, 1) == 0);
+    CHECK(history_get(&rt->history, 0)->places == 2 && history_get(&rt->history, 1)->places == 0);
+    CHECK(rt->extension_size == sizeof unknown_ext && !memcmp(rt->extensions, unknown_ext, sizeof unknown_ext));
+    store_free(rt);
+
+    /* Reject wrong length, out-of-range places, and duplicate EXT_PLACES. */
+    Store *bad = NULL;
+    bytes[len - 8] = 3;
+    seal_store(bytes, len);
+    CHECK(store_decode(bytes, len, &bad) == STORE_DAMAGED && !bad);
+    bytes[len - 8] = 4;
+    bytes[len - 1] = NUM_SHOWN_DIGITS + 1;
+    seal_store(bytes, len);
+    CHECK(store_decode(bytes, len, &bad) == STORE_DAMAGED && !bad);
+    bytes[len - 1] = 0;
+    seal_store(bytes, len);
+    uint8_t *dup = calc_alloc(len + 12);
+    CHECK(dup);
+    memcpy(dup, bytes, len);
+    memcpy(dup + len, bytes + len - 12, 12);
+    seal_store(dup, len + 12);
+    CHECK(store_decode(dup, len + 12, &bad) == STORE_DAMAGED && !bad);
+    calc_free(dup);
+
+    /* OOM during store_decode with both unknown extensions and EXT_PLACES leaves zero leaks. */
+    calc_fail_allocation(0, false);
+    CHECK(store_decode(bytes, len, &rt) == STORE_OK);
+    long allocs = calc_allocation_count();
+    store_free(rt);
+    CHECK(allocs > 0);
+    for (long i = 1; i <= allocs; i += allocs / 25 + 1) {
+        calc_fail_allocation(i, true);
+        StoreResult res = store_decode(bytes, len, &bad);
+        calc_fail_allocation(0, false);
+        CHECK(res == STORE_MEMORY && !bad);
+    }
+    calc_free(bytes);
+    store_free(st);
+    num_free(&eq);
+}
+
 int im_main(void) {
+    test_s15_foundation();
     test_converter();
     test_converter_pairs();
     test_dates();
