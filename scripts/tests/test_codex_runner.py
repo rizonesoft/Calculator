@@ -355,8 +355,9 @@ esac
     def test_writer_outside_tmux_is_named(self):
         import shutil
         writer = self.dir / "bin/claude"
-        writer.symlink_to(shutil.which("sleep"))
-        process = subprocess.Popen([writer, "30"], cwd=self.repo / "docs", start_new_session=True)
+        # Not `sleep`: a coreutils of one program for all commands (Ubuntu's Rust one) refuses to run under another name.
+        writer.symlink_to(shutil.which("bash"))
+        process = subprocess.Popen([writer, "-c", "read -t 30 < <(exec tail -f /dev/null)"], cwd=self.repo / "docs", start_new_session=True)
         try:
             code, output = self.start()
             self.assertNotEqual(code, 0)
