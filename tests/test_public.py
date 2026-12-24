@@ -154,6 +154,33 @@ def unfinished(text, plan):
     return wrong
 
 
+def hosted_build_proof_errors(candidate_sha, runs):
+    """Return errors when no run proves build.yml succeeded on the exact main push commit."""
+    if not isinstance(candidate_sha, str) or not re.fullmatch(r'[0-9a-f]{40}', candidate_sha):
+        return ['candidate commit is not a full hash']
+    required = ('build and test', 'engine with sanitizers')
+    matching = [run for run in runs if run.get('headSha') == candidate_sha
+                and run.get('event') == 'push' and run.get('headBranch') == 'main']
+    if not matching:
+        return [f'no push run on main for {candidate_sha}']
+    reasons = []
+    for run in matching:
+        run_id = run.get('databaseId', 'unknown')
+        if run.get('status') != 'completed' or run.get('conclusion') != 'success':
+            reasons.append(f"run {run_id} is {run.get('status')}/{run.get('conclusion')}")
+            continue
+        jobs = {job.get('name'): job.get('conclusion') for job in run.get('jobs') or []}
+        missing = [name for name in required if name not in jobs]
+        failed = [f"{name}={jobs[name]}" for name in required if name in jobs and jobs[name] != 'success']
+        if not missing and not failed:
+            return []
+        if missing:
+            reasons.append(f"run {run_id} missing jobs: {', '.join(missing)}")
+        if failed:
+            reasons.append(f"run {run_id} jobs not successful: {', '.join(failed)}")
+    return reasons
+
+
 class Tags(HTMLParser):
     """The elements of a text that no closing tag has ended."""
     def __init__(self):
@@ -279,6 +306,37 @@ class Public(unittest.TestCase):
                                    ('commit = json.load', 'commit = "0" * 40 or json.load', 'another SDK'),
                                    ('ref: ${{ steps.sdk.outputs.commit }}', 'ref: main', 'another SDK')):
             self.assertIn(name, loose(text.replace(right, wrong)))
+
+    def test_hosted_build_proof_matches_exact_main_push_commit(self):
+        sha = 'a' * 40
+        older = 'b' * 40
+        good_jobs = [{'name': 'build and test', 'conclusion': 'success'},
+                     {'name': 'engine with sanitizers', 'conclusion': 'success'}]
+        good_run = {'databaseId': 123, 'headSha': sha, 'headBranch': 'main', 'event': 'push',
+                    'status': 'completed', 'conclusion': 'success', 'jobs': good_jobs}
+        self.assertEqual(hosted_build_proof_errors(sha, [good_run]), [])
+        self.assertEqual(hosted_build_proof_errors(sha, [{**good_run, 'headSha': older}, good_run]), [])
+        for bad_sha in ('', 'abc123', 'A' * 40, None):
+            with self.subTest(bad_sha=bad_sha):
+                self.assertEqual(hosted_build_proof_errors(bad_sha, [good_run]),
+                                 ['candidate commit is not a full hash'])
+        bad_runs = [
+            ('earlier sha', {**good_run, 'headSha': older}),
+            ('other branch', {**good_run, 'headBranch': 'waiting/check'}),
+            ('pull_request event', {**good_run, 'event': 'pull_request'}),
+            ('workflow_dispatch event', {**good_run, 'event': 'workflow_dispatch'}),
+            ('in_progress status', {**good_run, 'status': 'in_progress', 'conclusion': None}),
+            ('failure conclusion', {**good_run, 'conclusion': 'failure'}),
+            ('missing sanitizers job', {**good_run, 'jobs': [good_jobs[0]]}),
+            ('missing build job', {**good_run, 'jobs': [good_jobs[1]]}),
+            ('failed job', {**good_run, 'jobs': [good_jobs[0], {**good_jobs[1], 'conclusion': 'failure'}]}),
+            ('cancelled job', {**good_run, 'jobs': [{**good_jobs[0], 'conclusion': 'cancelled'}, good_jobs[1]]}),
+            ('skipped job', {**good_run, 'jobs': [good_jobs[0], {**good_jobs[1], 'conclusion': 'skipped'}]}),
+            ('in_progress job', {**good_run, 'jobs': [good_jobs[0], {**good_jobs[1], 'conclusion': None}]}),
+        ]
+        for label, bad_run in bad_runs:
+            with self.subTest(label=label):
+                self.assertTrue(hosted_build_proof_errors(sha, [bad_run]))
 
     def test_the_daily_run_keeps_its_bounds(self):
         def loose(text):
