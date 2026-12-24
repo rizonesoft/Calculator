@@ -235,8 +235,11 @@ class Public(unittest.TestCase):
         may write, that a pull request gets no right and no secret, that no step is left out, and that only a commit that
         passed is published. The two tests below name the bounds one by one."""
         folder = ROOT / '.github/workflows'
-        ours = {path.name for path in folder.iterdir()} - {'pre-commit-commits.yml'}  # a kit of Conclave writes that one
+        kit_owned = {'pre-commit-commits.yml', 'kit-tests.yml'}  # Conclave-SDK kits write these two
+        ours = {path.name for path in folder.iterdir()} - kit_owned
         self.assertEqual({name: summed(said(read(f'.github/workflows/{name}'))) for name in ours}, WORKFLOWS)
+        extra = ours | {'unreviewed.yml'}
+        self.assertNotEqual(extra, set(WORKFLOWS))
         site = read('.github/workflows/site.yml')
         for right, wrong in (('  workflow_dispatch:\n', '  workflow_dispatch:\n\n  pull_request:\n'),
                              ('minutes: 20\n', 'minutes: 20\n    permissions:\n      contents:  write\n'),
