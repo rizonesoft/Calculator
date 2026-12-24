@@ -329,6 +329,7 @@ static void test_guide(void) {
             int key = -1;
             for (int k = 0; k < pad_count(PAD_STD); k++)
                 if (txt_eq(pad_key(PAD_STD, k)->label, label)) key = k;
+            if (key < 0 && txt_eq(label, "Backspace")) key = pad_input(PAD_STD, false, 8, 0);
             CHECK_TEXT(key < 0 ? "no such key" : label, label);
             if (key < 0) break;
             /* A pale key does nothing in the window, as calculator_enabled() of src/standard.c has it. */

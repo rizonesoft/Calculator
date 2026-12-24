@@ -2,6 +2,12 @@
 
 The Standard page works like a desk calculator: it does each step as soon as you press the next operator.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../screenshots/standard-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="../screenshots/standard-light.png">
+  <img alt="The Standard page of Calculator: the sum 1248 times 1.15 over its result 1,435.20, a row of memory keys, and the keypad with an orange equals key." src="../screenshots/standard-light.png" width="320">
+</picture>
+
 ## How do I do a sum?
 
 Press the keys in the order you say them, then `=`. Each sum below starts with an empty calculator.
@@ -56,11 +62,11 @@ For now, what you keep is gone when you close Calculator; saving memory, history
 
 ## How do I put a mistake right?
 
-`⌫` (Backspace) takes away the last digit. `CE` empties the number you are typing, and `C` starts again.
+`Backspace` takes away the last digit. `CE` empties the number you are typing, and `C` starts again.
 
 | You press | It shows |
 | --- | --- |
-| `123` `⌫` | 12 |
+| `123` `Backspace` | 12 |
 | `5` `+` `12` `CE` `3` `=` | 8 |
 | `12` `+` `3` `C` | 0 |
 | `1` `÷` `0` `=` | Cannot divide by zero |
