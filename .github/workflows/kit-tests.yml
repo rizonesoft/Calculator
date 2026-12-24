@@ -18,14 +18,9 @@ concurrency:
 
 jobs:
   kit-tests:
-    name: kit tests ${{ matrix.part }} of 4
     if: ${{ github.event.repository.private == false }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -39,18 +34,5 @@ jobs:
           sudo apt-get install -y -q tmux
           git config --global user.email ci@example.invalid
           git config --global user.name ci
-      - name: Every fourth test file, the largest shared out first
-        shell: bash
-        env:
-          PART: ${{ matrix.part }}
-        run: |
-          set -uo pipefail
-          mapfile -t files < <(ls -S scripts/tests/test*.py | awk -v part="$PART" 'NR % 4 == part % 4')
-          if [ "$(ls scripts/tests/test*.py | wc -l)" -eq 0 ]; then echo "kit-tests: scripts/tests holds no test" >&2; exit 1; fi
-          red=0
-          for file in "${files[@]}"; do
-            echo "::group::$file"
-            python -m unittest discover -s scripts/tests -p "$(basename "$file")" || { red=1; echo "::error::$file failed"; }
-            echo "::endgroup::"
-          done
-          exit $red
+      - name: Run installed kit tests
+        run: python scripts/run-kit-tests.py
