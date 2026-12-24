@@ -31,7 +31,7 @@ Sections: 8 | Checklist items: 41
 
 ### Phase 2: Window
 
-Sections: 35 | Checklist items: 225
+Sections: 35 | Checklist items: 230
 
 | Status | Reference   | Deliverable                                 | Needs                             | Items |
 | ------ | ----------- | ------------------------------------------- | --------------------------------- | ----- |
@@ -50,7 +50,7 @@ Sections: 35 | Checklist items: 225
 | [x]    | D01 T02 §11 | Standard                                    | display-session, text, region     | 9     |
 | [ ]    | D01 T02 §13 | Copy and paste                              | display-session, menus, clipboard | 7     |
 | [ ]    | D01 T02 §14 | Navigation pane                             | display-session, nav              | 6     |
-| [ ]    | D01 T02 §15 | History and memory pane                     | display-session, scroll           | 8     |
+| [ ]    | D01 T02 §15 | History and memory pane                     | display-session, scroll           | 13    |
 | [ ]    | D01 T02 §16 | Scientific                                  | display-session, text             | 7     |
 | [ ]    | D01 T02 §17 | Programmer                                  | display-session, menus            | 8     |
 | [ ]    | D01 T02 §18 | Converter                                   | display-session, menus            | 6     |
@@ -90,4 +90,4 @@ Sections: 1 | Checklist items: 3
 
 Progress: 20/47 verified sections, 8 withdrawn, 7 ready to run now.
 
-Checklist: 142/287 items completed (includes Commit items).
+Checklist: 142/292 items completed (includes Commit items).
