@@ -50,8 +50,8 @@
   ],
   "runners": {
     "agy": {
-      "model": "gemini-4-neon-medium",
-      "effort": "medium"
+      "model": "gemini-pro-orchestrator-neon",
+      "effort": null
     }
   }
 }
