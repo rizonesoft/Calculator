@@ -7,6 +7,7 @@ import hashlib
 from html.parser import HTMLParser
 import importlib
 import io
+import os
 from pathlib import Path
 import posixpath
 import json
@@ -87,7 +88,7 @@ PINNED = ("""          commit = json.load(open("Calculator/sdk.json", encoding="
 # What each workflow says, as it was last read: test_every_workflow_was_read_as_it_is.
 WORKFLOWS = {'build.yml': 'a9b7ffbad45f719a',
              'native-input.yml': '92622c7198c0f601',
-             'site.yml': '1d25e1dc18be1acf'}
+             'site.yml': '3fd70506359ecf8c'}
 
 
 def read(name):
@@ -157,6 +158,17 @@ def unfinished(text, plan):
         if not re.search(rf'^\| \d+ \| §{number} \| {re.escape(title)} \|.*\| \[ \] \|$', plan, re.M):
             wrong.append(f'{number}, {title}')
     return wrong
+
+
+def require_repair_tool(sdk_tools, env=None):
+    """Return program_repair.py when present, fail in hosted CI when missing, or return None locally."""
+    tool = Path(sdk_tools) / 'program_repair.py'
+    if tool.is_file():
+        return tool
+    if (os.environ if env is None else env).get('GITHUB_ACTIONS') == 'true':
+        raise AssertionError(
+            f'hosted CI must check out SDK beside Calculator before tests.test_public: missing {tool}')
+    return None
 
 
 def hosted_build_proof_errors(candidate_sha, runs):
@@ -362,6 +374,11 @@ class Public(unittest.TestCase):
                     '\n    needs: repair\n    if: "!cancelled()"', 'run: python -m unittest tests.test_public\n',
                     'run: Calculator/tools/sanitize.sh SDK\n', 'python Calculator/tests/site_check.py _site'))
                     or 'continue-on-error' in text,
+                'sdk checkout before public tests': not (
+                    'path: SDK\n' in job.get('look', '')
+                    and 'run: python -m unittest tests.test_public\n' in job.get('look', '')
+                    and job['look'].index('path: SDK\n') < job['look'].index(
+                        'run: python -m unittest tests.test_public\n')),
                 'a secret': 'secrets' in text}
             return [name for name, found in wrong.items() if found]
         text = read('.github/workflows/site.yml')
@@ -376,6 +393,15 @@ class Public(unittest.TestCase):
             self.assertIn(right, text)
             with self.subTest(wrong):
                 self.assertEqual(loose(text.replace(right, wrong)), [name])
+        public_step = (
+            '      - name: What the pages say is so\n'
+            '        working-directory: Calculator\n'
+            '        run: python -m unittest tests.test_public\n')
+        sdk_step = '      - name: The commit of Impossible SDK\n'
+        self.assertIn(public_step, text)
+        self.assertIn(sdk_step, text)
+        reordered = text.replace(public_step, '', 1).replace(sdk_step, public_step + sdk_step, 1)
+        self.assertEqual(loose(reordered), ['sdk checkout before public tests'])
 
     def test_every_page_has_the_state_of_its_section(self):
         text, plan = read('README.md'), read('todo/01-calculator/TODO-02-windows-11-design.md')
@@ -522,10 +548,17 @@ class Public(unittest.TestCase):
             for tool in ('bootstrap', 'app_build'):
                 self.assertEqual(git(sdk, 'cat-file', '-e', f'{pin}:tools/{tool}.py').returncode, 0, tool)
 
+    def test_repair_interruption_requires_sdk_in_hosted_ci(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            missing_dir = Path(tmp) / 'missing-tools'
+            with self.assertRaisesRegex(AssertionError, 'hosted CI must check out SDK'):
+                require_repair_tool(missing_dir, {'GITHUB_ACTIONS': 'true'})
+            self.assertIsNone(require_repair_tool(missing_dir, {}))
+
     def test_repair_interruption_before_and_after_push_reconciles_issues(self):
         sdk_tools = ROOT.parent / 'SDK' / 'tools'
-        if not (sdk_tools / 'program_repair.py').is_file():
-            return
+        if require_repair_tool(sdk_tools) is None:
+            self.skipTest('sibling SDK checkout is not present')
         prev_bytecode = sys.dont_write_bytecode
         prev_path = list(sys.path)
         try:

@@ -39,9 +39,6 @@ jobs:
       - name: The commit that is looked at
         id: main
         run: echo "commit=$(git -C Calculator rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-      - name: What the pages say is so
-        working-directory: Calculator
-        run: python -m unittest tests.test_public
       - name: The commit of Impossible SDK
         id: sdk
         run: |
@@ -54,6 +51,9 @@ jobs:
           ref: ${{ steps.sdk.outputs.commit }}
           path: SDK
           persist-credentials: false
+      - name: What the pages say is so
+        working-directory: Calculator
+        run: python -m unittest tests.test_public
       - name: A C23 compiler
         run: |
           if ! echo 'int x;' | cc -std=gnu23 -x c -c -o /dev/null - 2>/dev/null; then
