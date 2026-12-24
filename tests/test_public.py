@@ -2,16 +2,21 @@
 
 The SDK's tools/program_pages.py holds the parts that it writes itself.
 """
+import contextlib
 import hashlib
 from html.parser import HTMLParser
+import importlib
+import io
 from pathlib import Path
 import posixpath
 import json
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).parent))
 import guide_fixture as FIXTURE
@@ -516,6 +521,153 @@ class Public(unittest.TestCase):
         if git(sdk, 'cat-file', '-e', pin).returncode == 0:  # only where the SDK is beside this folder
             for tool in ('bootstrap', 'app_build'):
                 self.assertEqual(git(sdk, 'cat-file', '-e', f'{pin}:tools/{tool}.py').returncode, 0, tool)
+
+    def test_repair_interruption_before_and_after_push_reconciles_issues(self):
+        sdk_tools = ROOT.parent / 'SDK' / 'tools'
+        if not (sdk_tools / 'program_repair.py').is_file():
+            return
+        prev_bytecode = sys.dont_write_bytecode
+        prev_path = list(sys.path)
+        try:
+            sys.dont_write_bytecode = True
+            sys.path.insert(0, str(sdk_tools))
+            program_pages = importlib.import_module('program_pages')
+            program_repair = importlib.import_module('program_repair')
+            members = program_pages.family(ROOT.parent / 'SDK' / 'site' / 'family.json')
+            with tempfile.TemporaryDirectory() as tmp:
+                tmp_path = Path(tmp)
+                seed, far, near = tmp_path / 'seed', tmp_path / 'far.git', tmp_path / 'near'
+                seed.mkdir()
+                far.mkdir()
+                for rel in ('app.json', 'README.md', 'sdk.json', 'LICENSE',
+                            'docs/building.md', 'docs/performance.md', 'todo/implementation-plan.md',
+                            'todo/01-calculator/TODO-02-windows-11-design.md', 'assets/fonts/OFL.txt'):
+                    dest = seed / rel
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(ROOT / rel, dest)
+                for folder in ('docs/guide', 'docs/screenshots', 'identity'):
+                    shutil.copytree(ROOT / folder, seed / folder)
+                # Align seed README with the sibling SDK generator so only the planted edit drifts.
+                program_pages.readme(seed, write=True, members=members)
+                self.assertEqual(program_pages.check(seed, pictures=False, members=members), ([], []))
+                good_readme = (seed / 'README.md').read_text(encoding='utf-8')
+                mark = '<!-- page:what -->'
+                head, sep, tail = good_readme.partition(mark)
+                self.assertTrue(sep)
+                mutated_tail = re.sub(r'([A-Za-z]+)', r'\1X', tail, count=1)
+                self.assertNotEqual(mutated_tail, tail)
+                stale_readme = head + sep + mutated_tail
+                (seed / 'README.md').write_text(stale_readme, encoding='utf-8')
+
+                self.assertEqual(git(seed, 'init', '-q', '-b', 'main').returncode, 0)
+                self.assertEqual(git(seed, 'config', 'user.name', 'Test').returncode, 0)
+                self.assertEqual(git(seed, 'config', 'user.email', 'test@example.com').returncode, 0)
+                self.assertEqual(git(seed, 'add', '-A').returncode, 0)
+                self.assertEqual(git(seed, 'commit', '-qm', 'seed').returncode, 0)
+                self.assertEqual(git(far, 'init', '-q', '--bare', '-b', 'main').returncode, 0)
+                self.assertEqual(git(seed, 'remote', 'add', 'origin', str(far)).returncode, 0)
+                self.assertEqual(git(seed, 'push', '-q', 'origin', 'main').returncode, 0)
+                self.assertEqual(git(tmp_path, 'clone', '-q', str(far), str(near)).returncode, 0)
+
+                fact = program_pages.facts(near)
+                address = fact['address'].rstrip('/') + '/'
+                repo_slug = fact['repository'].removeprefix('https://github.com/')
+                issues = []
+
+                def fake_gh(command, **more):
+                    if command[2] == 'create':
+                        issues.append({'number': len(issues) + 1, 'title': program_repair.TITLE,
+                                       'body': more['input']})
+                    elif command[2] == 'edit':
+                        issues[0]['body'] = more['input']
+                    elif command[2] == 'close':
+                        issues.clear()
+                    return mock.Mock(stdout=json.dumps(issues))
+
+                def fake_get(url, token=None):
+                    if url.startswith(f'https://api.github.com/repos/{repo_slug}'):
+                        body = {'description': fact['line'], 'homepage': fact['address'],
+                                'topics': fact['topics']}
+                        return 200, json.dumps(body).encode('utf-8')
+                    if url.startswith(address):
+                        files = program_pages.site(near, members=members)
+                        rel = url.removeprefix(address).split('?', 1)[0]
+                        if rel.startswith('nothing-is-here-'):
+                            raw = files['404.html']
+                            return 404, raw if isinstance(raw, bytes) else raw.encode('utf-8')
+                        key = (rel + 'index.html') if (not rel or rel.endswith('/')) else rel
+                        if key in files:
+                            raw = files[key]
+                            return 200, raw if isinstance(raw, bytes) else raw.encode('utf-8')
+                        return 404, b'not found'
+                    return 200, b''
+
+                def run_repair(proof=(sys.executable, '-c', 'pass')):
+                    real_check, real_tell = program_pages.check, program_repair.tell
+                    argv = ['program_repair.py', str(near), '--repository', repo_slug, '--proof', *proof]
+                    with mock.patch.object(sys, 'argv', argv), \
+                            mock.patch.object(program_pages, 'check',
+                                              lambda *a, **kw: real_check(*a, **{**kw, 'members': members,
+                                                                                 'get': fake_get})), \
+                            mock.patch.object(program_repair, 'tell',
+                                              lambda *a, **kw: real_tell(*a, **{**kw, 'run': fake_gh})), \
+                            contextlib.redirect_stdout(io.StringIO()):
+                        return program_repair.main()
+
+                # Boundary 1: interrupted immediately before push leaves main untouched and checkout clean.
+                issues.append({'number': 1, 'title': program_repair.TITLE,
+                               'body': 'A machine cannot put this right:\n\n    stale'})
+                real_git = program_repair._git
+
+                def interrupt_before_push(root, *arguments, **more):
+                    if arguments[0] == 'push':
+                        raise KeyboardInterrupt('interrupted before push')
+                    return real_git(root, *arguments, **more)
+
+                with mock.patch.object(program_repair, '_git', interrupt_before_push):
+                    with self.assertRaises(KeyboardInterrupt):
+                        run_repair()
+                self.assertEqual(git(far, 'rev-list', '--count', 'main').stdout.decode().strip(), '1')
+                self.assertEqual(git(near, 'status', '--porcelain').stdout.decode().strip(), '')
+                self.assertEqual(len(issues), 1)
+                self.assertEqual(run_repair(), 0)
+                self.assertEqual(git(far, 'rev-list', '--count', 'main').stdout.decode().strip(), '2')
+                self.assertEqual(git(far, 'show', 'main:README.md').stdout.decode('utf-8'), good_readme)
+                self.assertEqual(issues, [])
+
+                # Boundary 2: interrupted immediately after push keeps commit and next run closes issue with no dupe.
+                self.assertEqual(git(seed, 'pull', '-q', '--rebase', 'origin', 'main').returncode, 0)
+                (seed / 'README.md').write_text(stale_readme, encoding='utf-8')
+                self.assertEqual(git(seed, 'add', 'README.md').returncode, 0)
+                self.assertEqual(git(seed, 'commit', '-qm', 'stale again').returncode, 0)
+                self.assertEqual(git(seed, 'push', '-q', 'origin', 'main').returncode, 0)
+                self.assertEqual(git(far, 'rev-list', '--count', 'main').stdout.decode().strip(), '3')
+                issues.append({'number': 2, 'title': program_repair.TITLE,
+                               'body': 'A machine cannot put this right:\n\n    stale after push'})
+
+                def interrupt_after_push(*_a, **_kw):
+                    raise KeyboardInterrupt('interrupted after push')
+
+                with mock.patch.object(program_repair, 'tell', interrupt_after_push):
+                    with self.assertRaises(KeyboardInterrupt):
+                        argv = ['program_repair.py', str(near), '--repository', repo_slug,
+                                '--proof', sys.executable, '-c', 'pass']
+                        real_check = program_pages.check
+                        with mock.patch.object(sys, 'argv', argv), \
+                                mock.patch.object(program_pages, 'check',
+                                                  lambda *a, **kw: real_check(*a, **{**kw, 'members': members,
+                                                                                     'get': fake_get})), \
+                                contextlib.redirect_stdout(io.StringIO()):
+                            program_repair.main()
+                self.assertEqual(git(far, 'rev-list', '--count', 'main').stdout.decode().strip(), '4')
+                self.assertEqual(git(far, 'show', 'main:README.md').stdout.decode('utf-8'), good_readme)
+                self.assertEqual(len(issues), 1)
+                self.assertEqual(run_repair(), 0)
+                self.assertEqual(git(far, 'rev-list', '--count', 'main').stdout.decode().strip(), '4')
+                self.assertEqual(issues, [])
+        finally:
+            sys.dont_write_bytecode = prev_bytecode
+            sys.path[:] = prev_path
 
     def test_the_pictures_are_those_of_brand(self):
         text = read('identity/README.md')
