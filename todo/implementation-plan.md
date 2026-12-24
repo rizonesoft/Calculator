@@ -65,7 +65,7 @@ Sections: 35 | Checklist items: 225
 | [ ]    | D01 T02 §25 | Every scale, contrast and size              | display-session                   | 7     |
 | [ ]    | D01 T02 §30 | Build and test on GitHub                    | none                              | 6     |
 | [x]    | D01 T03 §1  | Family README and banner                    | none                              | 8     |
-| [ ]    | D01 T03 §2  | Screenshots of the real program             | display-session                   | 3     |
+| [x]    | D01 T03 §2  | Screenshots of the real program             | display-session                   | 3     |
 | [x]    | D01 T03 §3  | User documentation                          | none                              | 6     |
 | [x]    | D01 T03 §4  | Repository facts and links                  | none                              | 5     |
 | [ ]    | D01 T03 §5  | Drift check and automatic repair            | none                              | 4     |
@@ -88,6 +88,6 @@ Sections: 1 | Checklist items: 3
 | ------ | ----------- | ------------------- | -------- | ----- |
 | [ ]    | D01 T02 §28 | The operator's look | operator | 3     |
 
-Progress: 19/47 verified sections, 8 withdrawn, 6 ready to run now.
+Progress: 20/47 verified sections, 8 withdrawn, 7 ready to run now.
 
-Checklist: 136/287 items completed (includes Commit items).
+Checklist: 137/287 items completed (includes Commit items).
