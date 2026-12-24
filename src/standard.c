@@ -6,10 +6,24 @@
 
 static int scale(const Calculator *app, int value) { return (int)((value * (int64_t)app->dpi + 48) / 96); }
 
+int calculator_main_width_px(const Calculator *app) {
+    if (app->pane.open && app->pane.docked) {
+        int w = app->width - scale(app, 240);
+        return w > 0 ? w : 1;
+    }
+    return app->width;
+}
+
+int calculator_main_width_dip(const Calculator *app) {
+    int dip = (app->width * 96 + app->dpi / 2) / app->dpi;
+    if (app->pane.open && app->pane.docked) dip -= 240;
+    return dip > 0 ? dip : 1;
+}
+
 bool calculator_bounds(const Calculator *app, int control, PadRect *r) {
     int extra = scale(app, app->row.extra);
     int x = scale(app, 9);
-    int width = app->width;
+    int width = calculator_main_width_px(app);
     if (control >= MODE) {
         for (int i = 0; i < app->row.count; ++i) {
             const RowItem *item = &app->row.items[i];
@@ -45,7 +59,8 @@ Area calculator_extent(const Calculator *a, int control) {
     if (control == RESULT) {
         /* The expression above scrolls with the result. Tall scripts pass their line, so leave room. */
         int spare = scale(a, 8);
-        return (Area){0, scale(a, 72 + a->row.extra) - spare, a->width, scale(a, 154 + a->row.extra) + spare};
+        return (Area){0, scale(a, 72 + a->row.extra) - spare, calculator_main_width_px(a),
+                      scale(a, 154 + a->row.extra) + spare};
     }
     return ringed(a, control);
 }
@@ -81,7 +96,7 @@ static bool boundary(const im_number_format *f, size_t remaining) {
 }
 
 /* Only group integer runs. Fraction and exponent digits still use the same host snapshot. */
-static void calculator_readout(const im_number_format *f, const char *p, char *out, size_t cap) {
+void calculator_format_text(const im_number_format *f, const char *p, char *out, size_t cap) {
     const char *integer_end = p;
     bool fraction = false;
     size_t used = 0;
@@ -111,6 +126,28 @@ static void calculator_readout(const im_number_format *f, const char *p, char *o
     }
 }
 
+void calculator_format_value(const im_number_format *f, const Num *value, int places, char *out, size_t cap) {
+    if (!cap) return;
+    out[0] = 0;
+    if (!value) return;
+    char raw[NUM_TEXT_MAX + STD_ENTRY_DIGITS + 1];
+    if (num_to_text(value, raw, sizeof raw) != CALC_OK) return;
+    if (places > 0) {
+        size_t i = raw[0] == '-';
+        while (raw[i] >= '0' && raw[i] <= '9') i++;
+        if (raw[i] == '.' || !raw[i]) {
+            if (!raw[i]) txt_cat_char(raw, sizeof raw, '.');
+            while (txt_len(raw) - i - 1 < (size_t)places && txt_len(raw) + 1 < sizeof raw)
+                txt_cat_char(raw, sizeof raw, '0');
+        }
+    }
+    calculator_format_text(f, raw, out, cap);
+}
+
+void calculator_bump_list(Calculator *app) {
+    app->list_gen++;
+}
+
 void calculator_present_value(Calculator *app) {
     Standard *s = &app->calc;
     app->revision++;
@@ -132,8 +169,8 @@ void calculator_present_value(Calculator *app) {
     if (s->error)
         txt_set(app->shown, sizeof app->shown, s->display);
     else
-        calculator_readout(&app->format, raw, app->shown, sizeof app->shown);
-    calculator_readout(&app->format, s->expression, app->expression, sizeof app->expression);
+        calculator_format_text(&app->format, raw, app->shown, sizeof app->shown);
+    calculator_format_text(&app->format, s->expression, app->expression, sizeof app->expression);
 }
 
 void calculator_system_numbers(Calculator *a) {
@@ -141,7 +178,7 @@ void calculator_system_numbers(Calculator *a) {
     calculator_number_fonts(a);
     a->revision++;
     if (a->unfinished)
-        calculator_readout(&a->format, a->calc.expression, a->expression, sizeof a->expression);
+        calculator_format_text(&a->format, a->calc.expression, a->expression, sizeof a->expression);
     else
         calculator_present_value(a);
 }
@@ -186,10 +223,10 @@ static void activate(im_window *window, int control) {
                 return;
             }
             app->row = row;
+        } else if (control == HISTORY) {
+            side_pane_toggle(window);
         } else if (app->page == STANDARD_PAGE) {
-            calculator_notify(window, control == MODE      ? "Navigation unavailable"
-                           : control == HISTORY ? "History unavailable"
-                                                : "Keep on top unavailable");
+            calculator_notify(window, control == MODE ? "Navigation unavailable" : "Keep on top unavailable");
         }
         app->command = control;
         return;
@@ -232,6 +269,11 @@ static void activate(im_window *window, int control) {
         if ((key == STD_KEY_MPLUS || key == STD_KEY_MMINUS) && s->memory->count > 0 &&
             (!prev_mem || p > memory_places(s->memory, 0)))
             memory_set_places(s->memory, 0, p);
+    }
+    if (history_get(&app->history, 0) != prev_hist || key == STD_KEY_MC || key == STD_KEY_MS ||
+        key == STD_KEY_MPLUS || key == STD_KEY_MMINUS) {
+        calculator_bump_list(app);
+        side_pane_on_list_mutation(window);
     }
     app->notice = NULL;
     app->places = places;
@@ -308,14 +350,16 @@ static bool repeats(int control) {
 /* The SDK owns one frame timer. A hold and a notice can both be pending. */
 static void schedule_next(im_window *w) {
     Calculator *a = w->user;
-    uint32_t now = im_host_now_ms(&a->host), delay_ms;
+    uint32_t now = im_host_now_ms(&a->host), delay_ms, pane_delay;
     bool menu = a->result_menu && im_gesture_next_deadline_ms(&a->result_menu->context.gestures, now, &delay_ms);
-    if (!menu && !a->notice && !repeats(a->down)) {
+    bool pane = side_pane_next_deadline_ms(w, now, &pane_delay);
+    if (!menu && !pane && !a->notice && !repeats(a->down)) {
         if (w->state && w->frame_timer_active) im_window_cancel_frame(w);
         return;
     }
     int32_t wait = a->notice ? (int32_t)(a->notice_until - now) : INT32_MAX;
     if (menu && (int32_t)delay_ms < wait) wait = (int32_t)delay_ms;
+    if (pane && (int32_t)pane_delay < wait) wait = (int32_t)pane_delay;
     int32_t hold = (int32_t)(a->repeat_at - now);
     if (repeats(a->down) && hold < wait) wait = hold;
     uint32_t delay = wait > 0 ? (uint32_t)wait : 1;
@@ -339,7 +383,12 @@ typedef struct {
     im_fixed scroll;
     const char *notice;
     NoticeKind kind;
-    bool menu, leading;
+    bool menu, leading, pane_open, pane_docked, pane_focus, pane_disabled;
+    PaneTab pane_tab;
+    PanePart pane_hover, pane_down, pane_focus_part;
+    int pane_hover_idx, pane_down_idx, pane_focus_idx, pane_actions_idx;
+    im_fixed pane_scroll_y;
+    uint64_t list_gen;
     uint8_t entry; /* the one command of the open menu */
     im_rect box;   /* and the place of that menu */
 } Look;
@@ -347,7 +396,15 @@ typedef struct {
 static Look look(const Calculator *a) {
     Look seen = {.page = a->page, .angle = a->sci.angle, .revision = a->revision, .scroll = a->scroll, .notice = a->notice,
                  .kind = a->notice_kind, .leading = a->show_leading,
-                 .menu = a->result_menu && a->result_menu->menu.depth};
+                 .menu = a->result_menu && a->result_menu->menu.depth,
+                 .pane_open = a->pane.open, .pane_docked = a->pane.docked, .pane_focus = a->pane.has_focus,
+                 .pane_disabled = a->history.disabled, .pane_tab = a->pane.tab,
+                 .pane_hover = a->pane.hover_part, .pane_down = a->pane.down_part,
+                 .pane_focus_part = a->pane.focus_part, .pane_hover_idx = a->pane.hover_index,
+                 .pane_down_idx = a->pane.down_index, .pane_focus_idx = a->pane.focus_index,
+                 .pane_actions_idx = a->pane.actions_index,
+                 .pane_scroll_y = a->pane.scroll.scroller.axis[IM_SCROLLER_Y].offset,
+                 .list_gen = a->list_gen};
     for (int i = 0; i <= HISTORY; i++) {
         const PadKey *k = pad_key(PAD_STD, i);
         bool chosen = k && a->calc.after_op && (int)a->calc.pending == k->action - STD_KEY_ADD + STD_OP_ADD;
@@ -382,6 +439,13 @@ static Change ask(im_window *w, const Look *old) {
     bool readout = now.revision != old->revision || now.scroll != old->scroll || now.notice != old->notice ||
                    now.kind != old->kind || now.leading != old->leading;
     if (now.page != old->page || now.angle != old->angle || now.menu != old->menu ||
+        now.pane_open != old->pane_open || now.pane_docked != old->pane_docked ||
+        (now.pane_open && (now.pane_tab != old->pane_tab || now.pane_focus != old->pane_focus ||
+                           now.pane_disabled != old->pane_disabled || now.pane_hover != old->pane_hover ||
+                           now.pane_down != old->pane_down || now.pane_focus_part != old->pane_focus_part ||
+                           now.pane_hover_idx != old->pane_hover_idx || now.pane_down_idx != old->pane_down_idx ||
+                           now.pane_focus_idx != old->pane_focus_idx || now.pane_actions_idx != old->pane_actions_idx ||
+                           now.pane_scroll_y != old->pane_scroll_y || now.list_gen != old->list_gen)) ||
         memcmp(&now.box, &old->box, sizeof now.box) || (readout && a->page != STANDARD_PAGE))
         return ALL;
     Change change = SAME;
@@ -411,6 +475,7 @@ void calculator_tick(im_window *window) {
         cancel(app);
         changed = true;
     }
+    if (side_pane_tick(window, now)) changed = true;
     if (repeats(app->down) && (int32_t)(now - app->repeat_at) >= 0) {
         changed = true;
         activate(window, app->down);
@@ -433,12 +498,18 @@ static bool dispatch(im_window *window, const im_event *e) {
     int target = hit(a, e->x, e->y);
     switch (e->kind) {
     case IM_NUMBER_FORMAT_CHANGED:
+        side_pane_on_env_change(window, e);
         calculator_system_numbers(a);
         return true;
     case IM_THEME_CHANGED:
+        side_pane_on_env_change(window, e);
         stop_repeat(a);
         /* Leave this unhandled so the SDK invalidates the entire window. */
         return false;
+    case IM_DISPLAYS_CHANGED:
+    case IM_WINDOW_MOVED:
+        side_pane_on_env_change(window, e);
+        return true;
     case IM_TOUCH_DOWN:
     case IM_POINTER_DOWN:
         if (a->held[8]) a->blocked[8] = true;
@@ -519,6 +590,9 @@ static bool dispatch(im_window *window, const im_event *e) {
             calculator_clipboard(window, e->key == 'V');
             return true;
         }
+        if (e->key == 9 && !(e->mods & ~IM_MOD_SHIFT) && a->pane.open &&
+            ((!e->mods && a->focus == RESULT - 1) || (e->mods && a->focus == MODE)))
+            return side_pane_traverse(window, e->mods != 0);
         if (e->key == 9 && !(e->mods & ~IM_MOD_SHIFT)) return traverse(a, e->mods != 0, false);
         if (a->page == STANDARD_PAGE && !e->mods && a->overflow &&
             (a->focus == NO_CONTROL || a->focus == RESULT) && (e->key == 37 || e->key == 39)) {
@@ -577,7 +651,20 @@ bool calculator_event(im_window *window, const im_event *e) {
     bool holding = repeats(a->down);
     const char *notice = a->notice;
     uint32_t deadline = a->notice_until;
-    bool handled = result_menu_input(window, e, hit(a, e->x, e->y) == RESULT) || dispatch(window, e);
+    bool is_global_shortcut = e->kind == IM_KEY_DOWN &&
+                              ((e->mods == IM_MOD_ALT && (e->key == 'H' || (e->key >= '1' && e->key <= '4'))) ||
+                               (e->mods == IM_MOD_CTRL &&
+                                (e->key == 'C' || e->key == 'V' || e->key == 'M' || e->key == 'P' ||
+                                 e->key == 'Q' || e->key == 'R' || e->key == 'L')));
+    bool env_event = e->kind == IM_DPI_CHANGED || e->kind == IM_THEME_CHANGED ||
+                     e->kind == IM_NUMBER_FORMAT_CHANGED || e->kind == IM_DISPLAYS_CHANGED ||
+                     e->kind == IM_WINDOW_MOVED || e->kind == IM_WINDOW_FOCUS_LOST ||
+                     e->kind == IM_WINDOW_ACTIVE_CHANGED || e->kind == IM_POINTER_CANCEL ||
+                     e->kind == IM_TOUCH_CANCEL;
+    if (env_event) side_pane_on_env_change(window, e);
+    bool handled = result_menu_input(window, e, hit(a, e->x, e->y) == RESULT) ||
+                   (!is_global_shortcut && side_pane_event(window, e)) ||
+                   dispatch(window, e);
     bool contact = e->kind == IM_TOUCH_DOWN || e->kind == IM_TOUCH_UP || e->kind == IM_TOUCH_CANCEL;
     if ((contact && a->result_menu) || holding != repeats(a->down) || notice != a->notice || deadline != a->notice_until)
         schedule_next(window);
@@ -620,10 +707,14 @@ bool calculator_init(Calculator *a, im_window *window) {
     a->set_caption = im_window_set_caption;
     a->set_minimum = im_window_set_min_size;
     a->set_client = im_window_set_client_size;
+    a->get_placement = im_window_get_placement;
+    a->set_placement = im_window_set_placement;
+    a->get_monitor = im_window_monitor;
     a->schedule = request_repeat;
     a->invalidate = im_window_invalidate;
     a->clipboard_error = im_clipboard_last_error;
     im_win_host_init(&a->host, window);
+    side_pane_init(&a->pane, &a->host);
     a->key_alloc = im_host_allocator(&a->host);
     history_init(&a->history);
     if (!im_win_host_add_clipboard(&a->host) || !std_init(&a->calc, &a->history)) return false;
@@ -646,6 +737,7 @@ void calculator_free(Calculator *a) {
         a->result_menu = NULL;
     }
     calculator_background_free(&a->background, im_host_allocator(&a->host));
+    side_pane_free(&a->pane);
     im_title_bar_destroy(&a->caption);
     im_font_fallback_destroy(&a->fallback);
     im_win_font_fallback_store_destroy(&a->regional_fonts);

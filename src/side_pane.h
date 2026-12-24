@@ -1,0 +1,105 @@
+#pragma once
+#include "colours.h"
+#include "controls/scroll_view.h"
+#include "host.h"
+#include "window.h"
+
+typedef enum {
+    PANE_TAB_HISTORY = 0,
+    PANE_TAB_MEMORY = 1
+} PaneTab;
+
+typedef enum {
+    PANE_PART_NONE = 0,
+    PANE_PART_TAB_HISTORY,
+    PANE_PART_TAB_MEMORY,
+    PANE_PART_CLEAR_ALL,
+    PANE_PART_ENTRY,
+    PANE_PART_ACTION_COPY,
+    PANE_PART_ACTION_REMOVE
+} PanePart;
+
+enum { PANE_LAYOUT_MAX = 64 };
+
+typedef struct {
+    bool open, requested_open, docked;
+    PaneTab tab;
+    im_scroll_view scroll;
+    im_fixed tab_scroll[2];
+
+    /* Automatic placement tracking when opening a narrow window. */
+    bool auto_grown;
+    int auto_added_dip;
+    int expected_width_dip;
+    int saved_left_px;
+    int saved_width_px;
+    int saved_dpi;
+    bool shifted_left;
+
+    /* Pointer, touch, keyboard and mutation-generation state. */
+    PanePart hover_part, down_part, focus_part;
+    int hover_index, down_index, focus_index;
+    int actions_index;
+    bool actions_pinned_touch;
+    uint32_t down_pointer;
+    uint32_t touch_hold_until;
+    bool touch_holding;
+    int touch_start_x, touch_start_y;
+    uint64_t down_gen;
+    bool has_focus;
+
+    /* Cached pane outer rect and tab/list geometry in DIPs (updated on layout/paint). */
+    im_rect bounds;
+    im_rect tab_rect[2];
+    im_rect clear_rect;
+    im_rect list_rect;
+    im_fixed tab_h;
+    im_fixed content_h;
+    uint32_t list_count;
+
+    /* Per-entry cached heights for wrapped rows (invalidated on width/scale/gen change). */
+    uint16_t cached_h[1000];
+    uint64_t cache_gen;
+    int cache_tab;
+    int cache_width_dip;
+    int cache_dpi;
+    uint32_t cache_scale;
+    bool cache_valid;
+
+    /* Snapshot of live rendered pane items for capture layout.json emission. */
+    RowItem layout_items[PANE_LAYOUT_MAX];
+    int layout_count;
+} SidePane;
+
+void side_pane_init(SidePane *pane, const im_host *host);
+void side_pane_free(SidePane *pane);
+
+/* Toggle visibility on the current page (History-capable pages only). */
+bool side_pane_toggle(im_window *window);
+
+/* Cancel any held press, touch long-press, or pending action. */
+void side_pane_cancel_pending(im_window *window);
+
+/* Called whenever history or memory is mutated (insert, M+/M-, remove, clear, disabled change). */
+void side_pane_on_list_mutation(im_window *window);
+
+/* Called on resize, DPI, display, move, focus, theme, or number-format changes. */
+void side_pane_on_env_change(im_window *window, const im_event *e);
+
+/* Sync docked vs narrow overlay placement with current window width and effective minimum width. */
+void side_pane_sync_layout(im_window *window);
+
+/* Hide pane cleanly on switch to a non-History page, or restore on return if requested_open. */
+void side_pane_on_page_switch(im_window *window, Page from, Page to);
+void side_pane_rollback_page_switch(im_window *window, Page prev, bool prev_open, bool prev_requested,
+                                    bool prev_docked, bool prev_auto_grown, int prev_width_dip);
+
+/* Event, timer, keyboard traversal and painting entry points. */
+bool side_pane_event(im_window *window, const im_event *e);
+bool side_pane_traverse(im_window *window, bool back);
+bool side_pane_escape(im_window *window);
+bool side_pane_next_deadline_ms(im_window *window, uint32_t now_ms, uint32_t *out_delay_ms);
+bool side_pane_tick(im_window *window, uint32_t now_ms);
+bool side_pane_contains_px(const im_window *window, int x, int y);
+void side_pane_paint(im_window *window, im_surface *surface, const Colors *colors, im_allocator alloc,
+                     int dpi, bool transparency);

@@ -37,6 +37,9 @@ static void ink(im_text *out, uint32_t color) {
 
 static const char *state_name(const Calculator *a) {
     if (a->result_menu && a->result_menu->menu.depth) return "result-menu";
+    if (a->pane.open && !a->pane.docked) return "narrow-history";
+    if (a->pane.open && a->pane.tab == PANE_TAB_MEMORY) return "memory-pane";
+    if (a->pane.open) return "history-pane";
     if (a->notice && a->notice_kind == COPIED) return "copied";
     if (a->notice && a->notice_kind == COPY_FAILED) return "copy-failed";
     return a->caption.options.inactive ? "inactive-window" : pages[a->page].state;
@@ -61,11 +64,15 @@ static void layout(im_text *out, const Calculator *a) {
                      .ink = im_brush_over(&o->palette, o->inactive ? IM_BRUSH_TitleBarDeactivatedForegroundBrush
                                                                  : IM_BRUSH_TitleBarForegroundBrush, 0, 0, IM_ONE)};
     if (o->inactive) win.fill = im_brush_over(&o->palette, IM_BRUSH_SolidBackgroundFillColorBase, 0, 0, IM_ONE);
-    int count = a->row.count + (a->page == STANDARD_PAGE ? a->body_count : 0);
+    int pane_count = a->pane.open ? a->pane.layout_count : 0;
+    int count = a->row.count + (a->page == STANDARD_PAGE ? a->body_count : 0) + pane_count;
     int start = o->title ? -2 : -1;
+    int body_end = a->row.count + (a->page == STANDARD_PAGE ? a->body_count : 0);
     for (int i = start; i < count; i++) {
         const RowItem *item = i == start ? &win : i < 0 ? &title :
-                              i < a->row.count ? &a->row.items[i] : &a->body[i - a->row.count];
+                              i < a->row.count ? &a->row.items[i] :
+                              i < body_end ? &a->body[i - a->row.count] :
+                              &a->pane.layout_items[i - body_end];
         if (i != start) im_add(out, ",");
         im_add(out, "{\"name\":\"");
         im_add(out, item->name);
@@ -205,6 +212,28 @@ static bool example(im_window *w) {
     return true;
 }
 
+static bool narrow_monitor(unsigned index, im_monitor *out) {
+    if (index || !out) return false;
+    *out = (im_monitor){.x = 0, .y = 0, .width = 320, .height = 481, .primary = true};
+    return true;
+}
+
+static bool example_with_memory(im_window *w) {
+    Calculator *a = w->user;
+    const char *steps[] = {"8*120=", "24*12=", "960+288=", "*1.15="};
+    const char *results[] = {"960", "288", "1248", "1435.2"};
+    for (unsigned i = 0; i < 4; ++i) {
+        for (const char *s = steps[i]; *s; ++s)
+            if (!w->event(w, &(im_event){.kind = IM_TEXT_INPUT, .codepoint = (uint32_t)*s})) return false;
+        const HistoryEntry *entry = history_get(&a->history, 0);
+        if (history_count(&a->history) != i + 1 || !entry || !im_equal(entry->result, results[i])) return false;
+        if (i == 1 || i == 3) {
+            if (!w->event(w, &(im_event){.kind = IM_KEY_DOWN, .key = 'M', .mods = IM_MOD_CTRL})) return false;
+        }
+    }
+    return true;
+}
+
 /* Capture never writes to the user's clipboard. */
 static im_host_result capture_copy(void *ctx, const char *text, size_t n) {
     (void)ctx;
@@ -231,7 +260,11 @@ static bool capture(int count, char **args) {
     bool inactive = im_equal(args[2], "inactive-window");
     bool menu = im_equal(args[2], "result-menu");
     bool copied = im_equal(args[2], "copied"), failed = im_equal(args[2], "copy-failed");
-    while (!inactive && !menu && !copied && !failed && page < PAGE_COUNT && !im_equal(args[2], pages[page].state))
+    bool hist_pane = im_equal(args[2], "history-pane");
+    bool mem_pane = im_equal(args[2], "memory-pane");
+    bool narrow_hist = im_equal(args[2], "narrow-history");
+    while (!inactive && !menu && !copied && !failed && !hist_pane && !mem_pane && !narrow_hist &&
+           page < PAGE_COUNT && !im_equal(args[2], pages[page].state))
         page++;
     bool light = im_equal(args[4], "light");
     if (page == PAGE_COUNT || (!light && !im_equal(args[4], "dark"))) return false;
@@ -250,8 +283,17 @@ static bool capture(int count, char **args) {
     a.height = (a.height * a.dpi + 48) / 96;
     w.active = !inactive;
     bool ok = false;
-    if (calculator_switch(&w, page) && (page != STANDARD_PAGE || example(&w))) {
-        if (menu) {
+    if (calculator_switch(&w, page) && (page != STANDARD_PAGE || (mem_pane ? example_with_memory(&w) : example(&w)))) {
+        if (narrow_hist) a.get_monitor = narrow_monitor;
+        if (hist_pane || mem_pane || narrow_hist) {
+            w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 'H', .mods = IM_MOD_ALT});
+            if (mem_pane && a.pane.open) {
+                int mx = (int)(((int64_t)(a.pane.tab_rect[1].left + a.pane.tab_rect[1].right) / 2) * a.dpi / (96 * IM_ONE));
+                int my = (int)(((int64_t)(a.pane.tab_rect[1].top + a.pane.tab_rect[1].bottom) / 2) * a.dpi / (96 * IM_ONE));
+                w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .x = mx, .y = my, .mouse_button = IM_MOUSE_BUTTON_PRIMARY});
+                w.event(&w, &(im_event){.kind = IM_POINTER_UP, .x = mx, .y = my, .mouse_button = IM_MOUSE_BUTTON_PRIMARY});
+            }
+        } else if (menu) {
             a.focus = RESULT;
             w.event(&w, &(im_event){.kind=IM_KEY_DOWN, .key=0x5d});
         } else if (copied || failed) {

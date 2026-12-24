@@ -11,6 +11,7 @@
 #include <impossible/fonts.h>
 
 #include "surface.h"
+#include "side_pane.h"
 #include "window.h"
 
 typedef struct {
@@ -50,6 +51,11 @@ typedef struct {
     bool (*invalidate)(im_window *, int, int, int, int);
     bool (*set_minimum)(im_window *, int, int);
     bool (*set_client)(im_window *, int, int);
+    bool (*get_placement)(const im_window *, im_window_placement *);
+    bool (*set_placement)(im_window *, const im_window_placement *);
+    bool (*get_monitor)(unsigned, im_monitor *);
+    SidePane pane;
+    uint64_t list_gen;
     int category, command;
     bool blocked[256];
     History history;
@@ -85,6 +91,11 @@ bool calculator_switch(im_window *w, Page page);
 bool calculator_row(Calculator *app, Page page, int width, uint32_t scale, FirstRow *row);
 void calculator_cancel(Calculator *app);
 void calculator_present_value(Calculator *app);
+void calculator_format_text(const im_number_format *f, const char *raw, char *out, size_t cap);
+void calculator_format_value(const im_number_format *f, const Num *value, int places, char *out, size_t cap);
+int calculator_main_width_px(const Calculator *app);
+int calculator_main_width_dip(const Calculator *app);
+void calculator_bump_list(Calculator *app);
 bool page_input(Calculator *app, const im_event *event);
 Area calculator_extent(const Calculator *app, int control);
 PadRect row_bounds(const RowItem *item, int dpi);

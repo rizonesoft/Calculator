@@ -613,7 +613,9 @@ static void row_states(im_window *w) {
     TEST(a->command == NO_CONTROL);
     a->command = NO_CONTROL;
     click(w, HISTORY);
-    TEST(a->command == HISTORY && txt_eq(a->notice, "History unavailable"));
+    TEST(a->command == HISTORY && a->pane.open);
+    click(w, HISTORY);
+    TEST(!a->pane.open);
     a->command = NO_CONTROL;
     point(w, HISTORY, IM_POINTER_UP);
     TEST(a->command == NO_CONTROL);
@@ -675,7 +677,9 @@ static void pages_test(im_window *w) {
     click(w, MODE);
     TEST(a->command == MODE);
     key(w, 'H', IM_MOD_ALT);
-    TEST(a->command == HISTORY && txt_eq(a->notice, "History unavailable"));
+    TEST(a->command == HISTORY && a->pane.open);
+    key(w, 'H', IM_MOD_ALT);
+    TEST(!a->pane.open);
     key(w, 9, 0);
     TEST(a->focus == MODE);
     key(w, 39, 0);
@@ -840,7 +844,7 @@ typedef struct Before {
     int hover, down, focus;
     unsigned revision;
     Page page;
-    bool menu, on[HISTORY + 1];
+    bool menu, pane, on[HISTORY + 1];
 } Before;
 
 /* The menu stays in memory after its first use, so only its depth says that it is open. */
@@ -850,13 +854,13 @@ static bool menu_open(const Calculator *a) {
 
 static Before before(const Calculator *a) {
     Before b = {.hover = a->hover, .down = a->down, .focus = a->focus, .revision = a->revision, .page = a->page,
-                .menu = menu_open(a)};
+                .menu = menu_open(a), .pane = a->pane.open};
     for (int i = 0; i <= HISTORY; i++) b.on[i] = calculator_enabled(a, i);
     return b;
 }
 
 static int allowed(const Calculator *a, const im_event *e, const Before *b, int64_t window) {
-    if (b->page != a->page || b->menu != menu_open(a)) return WHOLE;
+    if (b->page != a->page || b->menu != menu_open(a) || b->pane != a->pane.open) return WHOLE;
     if (b->menu) return KEY_SHARE;
     if (e->kind != IM_POINTER_UP && e->kind != IM_TOUCH_UP && e->kind != IM_TEXT_INPUT && e->kind != IM_KEY_DOWN)
         return (b->hover == RESULT) != (a->hover == RESULT) || (b->down == RESULT) != (a->down == RESULT) ||
@@ -1166,7 +1170,10 @@ static void inputs(im_window *w, im_canvas *kept, im_canvas *fresh, bool plain) 
     typed(w, kept, fresh, "9\b");
     /* Every control by mouse, finger and pen, also those that end in an error and the next one that ends it. */
     for (int device = 0; device < 3; device++)
-        for (int i = 0; i <= HISTORY; i++) pressed_by(w, kept, fresh, i, device);
+        for (int i = 0; i <= HISTORY; i++) {
+            pressed_by(w, kept, fresh, i, device);
+            if (i == HISTORY && a->pane.open) pressed_by(w, kept, fresh, HISTORY, device);
+        }
     /* What changes nothing draws no more than the number: a clear or Backspace on 0 and a digit too many. A key that is
        off draws nothing at all. */
     typed(w, kept, fresh, "\033\033\b12345678901234567890");
@@ -1328,6 +1335,10 @@ static void ready(im_window *w, Page page, int focus, int state) {
     bool wide = state == 1;
     Calculator *a = w->user;
     calculator_cancel(a);
+    if (a->pane.open) {
+        side_pane_toggle(w);
+        if (!w->state) a->width = (pages[a->page].width * a->dpi + 48) / 96;
+    }
     if (a->page != page) TEST(calculator_switch(w, page));
     std_key(&a->calc, STD_KEY_C);
     std_key(&a->calc, STD_KEY_1);
@@ -1355,12 +1366,13 @@ static bool acts(im_window *w, im_event e) {
         if (i % 3 == 2 && e.mods) continue; /* Esc and Backspace let go with Shift, Ctrl and Alt too */
         ready(w, page, place, i % 3);
         int focus = a->focus, down = a->down, copies = writes, pastes = reads;
+        bool pane = a->pane.open;
         im_fixed scroll = a->scroll;
         unsigned revision = a->revision, angle = (unsigned)a->sci.angle;
         w->event(w, &e);
         bool seen = focus != a->focus || down != a->down || scroll != a->scroll ||
                     revision != a->revision || a->notice || a->page != page || a->command != NO_CONTROL ||
-                    menu_open(a) || copies != writes ||
+                    menu_open(a) || pane != a->pane.open || copies != writes ||
                     pastes != reads || angle != (unsigned)a->sci.angle;
         if (e.kind == IM_KEY_DOWN) w->event(w, &(im_event){.kind = IM_KEY_UP, .key = e.key});
         if (seen) return true;
@@ -2662,6 +2674,193 @@ static void clipboard_tests(void) {
     clock_ms = 0;
 }
 
+static int test_mon_w = 1920, test_mon_h = 1080;
+static bool pane_test_monitor(unsigned index, im_monitor *out) {
+    if (index || !out) return false;
+    *out = (im_monitor){.x = 0, .y = 0, .width = test_mon_w, .height = test_mon_h, .primary = true};
+    return true;
+}
+
+static void pane_paint_now(im_window *w) {
+    Calculator *a = w->user;
+    im_canvas c = {.width = a->width, .height = a->height, .scale = (float)a->dpi / 96.0f,
+                   .pixels = im_alloc((size_t)a->width * (size_t)a->height * 4)};
+    TEST(c.pixels != NULL);
+    if (c.pixels) {
+        c.full_redraw = true;
+        w->paint(w, &c);
+        im_free(c.pixels);
+    }
+}
+
+static void pane_tests(void) {
+    Calculator a;
+    im_window w;
+    if (!calculator_init(&a, &w)) {
+        TEST(false);
+        return;
+    }
+    a.host.clipboard_get_utf8 = read_text;
+    a.host.clipboard_set_utf8 = write_text;
+    a.clipboard_error = test_clipboard_error;
+    a.get_monitor = pane_test_monitor;
+    test_mon_w = 1920;
+    test_mon_h = 1080;
+
+    /* Toggle docked on wide monitor, auto-grow and restore. */
+    key(&w, 'H', IM_MOD_ALT);
+    TEST(a.pane.open && a.pane.docked && a.pane.auto_grown && a.width == 560);
+    pane_paint_now(&w);
+    TEST(!a.failed && a.pane.layout_count >= 4);
+    key(&w, 'H', IM_MOD_ALT);
+    TEST(!a.pane.open && a.width == 320);
+
+    /* Manual resize past expected_width clears auto_grown and keeps user width on close. */
+    key(&w, 'H', IM_MOD_ALT);
+    TEST(a.pane.open && a.pane.auto_grown && a.width == 560);
+    a.width = 600;
+    side_pane_sync_layout(&w);
+    TEST(a.pane.docked && !a.pane.auto_grown);
+    key(&w, 'H', IM_MOD_ALT);
+    TEST(!a.pane.open && a.width == 600);
+
+    /* Docking threshold boundary: 559 overlays, 560 docks, preserving active tab and scroll. */
+    a.width = 320;
+    test_mon_w = 320;
+    test_mon_h = 481;
+    key(&w, 'H', IM_MOD_ALT);
+    TEST(a.pane.open && !a.pane.docked && a.width == 320);
+    pane_paint_now(&w);
+    TEST(!a.failed);
+    /* Exclusive overlay hit testing: clicking covered keypad '=' does not mutate display. */
+    type(&w, "5+2=");
+    TEST(txt_eq(a.shown, "7") && history_count(&a.history) == 1);
+    w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .x = 270, .y = 450});
+    w.event(&w, &(im_event){.kind = IM_POINTER_UP, .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .x = 270, .y = 450});
+    TEST(txt_eq(a.shown, "7"));
+    /* Escape closes narrow overlay and restores focus to HISTORY. */
+    key(&w, 27, 0);
+    TEST(!a.pane.open && a.focus == HISTORY);
+
+    /* Recall preserves repeated equals (5+2=, recall 10, = -> 12) and recovers from error. */
+    test_mon_w = 1920;
+    test_mon_h = 1080;
+    a.width = 320;
+    key(&w, 'H', IM_MOD_ALT);
+    TEST(a.pane.open && a.pane.docked);
+    type(&w, "C10=");
+    TEST(history_count(&a.history) == 2);
+    type(&w, "C5+2=");
+    TEST(txt_eq(a.shown, "7") && history_count(&a.history) == 3);
+    /* Entry index 1 is "10"; recall via keyboard Tab -> History -> Memory -> Clear all -> Entry 0 -> Down. */
+    a.focus = RESULT - 1;
+    key(&w, 9, 0);
+    TEST(a.pane.has_focus && a.pane.focus_part == PANE_PART_TAB_HISTORY);
+    key(&w, 9, 0);
+    TEST(a.pane.focus_part == PANE_PART_TAB_MEMORY);
+    key(&w, 9, 0);
+    TEST(a.pane.focus_part == PANE_PART_CLEAR_ALL);
+    key(&w, 9, 0);
+    TEST(a.pane.focus_part == PANE_PART_ENTRY && a.pane.focus_index == 0);
+    key(&w, 40, 0);
+    TEST(a.pane.focus_index == 1);
+    key(&w, 13, 0);
+    TEST(txt_eq(a.shown, "10"));
+    type(&w, "=");
+    TEST(txt_eq(a.shown, "12"));
+
+    /* Copy value independent of error / entering / RESULT disabled state. */
+    type(&w, "C1/0=");
+    TEST(a.calc.error == CALC_DIV_ZERO && !calculator_enabled(&a, RESULT));
+    int before_w = writes;
+    const HistoryEntry *he = history_get(&a.history, 0);
+    TEST(he != NULL);
+    if (he) calculator_copy_value(&w, &he->exact);
+    TEST(writes == before_w + 1 && a.calc.error == CALC_DIV_ZERO && txt_eq(clipboard, "12"));
+
+    /* Memory duplicate with distinct per-entry places, remove by index, Clear all preserves History. */
+    type(&w, "C1435.2");
+    key(&w, 'M', IM_MOD_CTRL);
+    TEST(a.calc.memory->count == 1);
+    type(&w, "C1435.20");
+    memory_write_places(a.calc.memory, MEM_STORE, 0, &a.calc.cur, 2);
+    calculator_bump_list(&a);
+    side_pane_on_list_mutation(&w);
+    memory_set_places(a.calc.memory, 0, 2);
+    TEST(a.calc.memory->count == 2 && memory_places(a.calc.memory, 0) == 2 && memory_places(a.calc.memory, 1) == 0);
+    TEST(memory_remove(a.calc.memory, 0));
+    calculator_bump_list(&a);
+    side_pane_on_list_mutation(&w);
+    TEST(a.calc.memory->count == 1 && memory_places(a.calc.memory, 0) == 0);
+    uint32_t saved_hist = history_count(&a.history);
+    a.pane.tab = PANE_TAB_MEMORY;
+    pane_paint_now(&w);
+    /* Press Clear all and interrupt with Ctrl+P (M+) before release: mutation generation must cancel. */
+    int cx = (int)(((int64_t)(a.pane.clear_rect.left + a.pane.clear_rect.right) / 2) * a.dpi / (96 * IM_ONE));
+    int cy = (int)(((int64_t)(a.pane.clear_rect.top + a.pane.clear_rect.bottom) / 2) * a.dpi / (96 * IM_ONE));
+    w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .x = cx, .y = cy});
+    TEST(a.pane.down_part == PANE_PART_CLEAR_ALL);
+    key(&w, 'P', IM_MOD_CTRL);
+    TEST(a.pane.down_part == PANE_PART_NONE);
+    w.event(&w, &(im_event){.kind = IM_POINTER_UP, .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .x = cx, .y = cy});
+    TEST(a.calc.memory->count == 1);
+    /* Clean Clear all on Memory preserves History. */
+    w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .x = cx, .y = cy});
+    w.event(&w, &(im_event){.kind = IM_POINTER_UP, .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .x = cx, .y = cy});
+    TEST(a.calc.memory->count == 0 && history_count(&a.history) == saved_hist);
+
+    /* Crossing docking threshold cancels pending action and preserves tab. */
+    a.pane.tab = PANE_TAB_HISTORY;
+    a.pane.down_part = PANE_PART_CLEAR_ALL;
+    a.width = 559;
+    side_pane_sync_layout(&w);
+    TEST(!a.pane.docked && a.pane.down_part == PANE_PART_NONE && a.pane.tab == PANE_TAB_HISTORY);
+    a.width = 560;
+    side_pane_sync_layout(&w);
+    TEST(a.pane.docked && a.pane.tab == PANE_TAB_HISTORY);
+
+    /* Page switches to non-History pages hide pane and restore it on return to Standard. */
+    TEST(calculator_switch(&w, SMALL_PAGE));
+    TEST(!a.pane.open && a.pane.requested_open);
+    TEST(calculator_switch(&w, STANDARD_PAGE));
+    TEST(a.pane.open);
+    TEST(calculator_switch(&w, DATE_PAGE));
+    TEST(!a.pane.open && a.pane.requested_open);
+    TEST(calculator_switch(&w, SETTINGS_PAGE));
+    TEST(!a.pane.open && a.pane.requested_open);
+    TEST(calculator_switch(&w, STANDARD_PAGE));
+    TEST(a.pane.open);
+
+    /* History disabled state and empty Memory paint cleanly. */
+    history_set_enabled(&a.history, false);
+    calculator_bump_list(&a);
+    side_pane_on_list_mutation(&w);
+    pane_paint_now(&w);
+    TEST(!a.failed && history_count(&a.history) == 0);
+    history_set_enabled(&a.history, true);
+    calculator_bump_list(&a);
+    side_pane_on_list_mutation(&w);
+
+    /* 1,000 History + 100 Memory bounds paint cleanly (O(visible) virtualization). */
+    Num one = num_from_i64(1);
+    for (int i = 0; i < HISTORY_CAPACITY + 5; i++)
+        TEST(history_add(&a.history, HISTORY_STANDARD, "1+0", "1", &one) == CALC_OK);
+    for (int i = 0; i < MEMORY_LIMIT + 5; i++)
+        TEST(memory_write(a.calc.memory, MEM_STORE, 0, &one) == CALC_OK);
+    num_free(&one);
+    calculator_bump_list(&a);
+    side_pane_on_list_mutation(&w);
+    a.pane.tab = PANE_TAB_HISTORY;
+    pane_paint_now(&w);
+    TEST(!a.failed && history_count(&a.history) == HISTORY_CAPACITY);
+    a.pane.tab = PANE_TAB_MEMORY;
+    pane_paint_now(&w);
+    TEST(!a.failed && a.calc.memory->count == MEMORY_LIMIT);
+
+    calculator_free(&a);
+    TEST(calc_live_bytes() == 0);
+}
+
 int im_main(void) {
     int count = 0;
     char **args = im_args(&count);
@@ -2691,6 +2890,7 @@ int im_main(void) {
     clipboard_tests();
     erase_tests();
     interactions();
+    pane_tests();
     guide_window_keys();
     if (!controls) {
         fitting(false);

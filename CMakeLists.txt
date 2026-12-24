@@ -13,7 +13,7 @@ add_custom_command(OUTPUT "${ICON_HEADER}"
             "${CMAKE_CURRENT_SOURCE_DIR}/identity/icon-64.png" "${ICON_HEADER}"
     DEPENDS tools/identity.py identity/icon-64.png VERBATIM)
 include_directories("${CMAKE_CURRENT_BINARY_DIR}")
-set(STANDARD src/clipboard.c src/window.c src/store_file.c src/colours.c src/surface.c src/standard.c src/paint.c src/faces.c "${ICON_HEADER}")
+set(STANDARD src/clipboard.c src/window.c src/store_file.c src/colours.c src/surface.c src/standard.c src/side_pane.c src/paint.c src/faces.c "${ICON_HEADER}")
 impossible_add_program(Calculator WINDOW TIER 2 SOURCES src/main.c ${STANDARD} ${ENGINE})
 impossible_add_program(Calculator-capture WINDOW TIER 2 NOT_SHIPPED SOURCES src/capture.c ${STANDARD} ${ENGINE})
 set(KEYPAD_FIXTURE "${CMAKE_CURRENT_BINARY_DIR}/keypad_fixture.h")

@@ -159,6 +159,10 @@ bool calculator_switch(im_window *w, Page page) {
 
     /* Stage only the operand being replaced. Other numbers, history and memory stay
      * borrowed until the SDK accepts the entire window change. */
+    Page prev_page = a->page;
+    bool prev_open = a->pane.open, prev_requested = a->pane.requested_open;
+    bool prev_docked = a->pane.docked, prev_auto_grown = a->pane.auto_grown;
+    int prev_width_dip = a->pane.expected_width_dip;
     Standard *s = &a->calc;
     Scientific *sci = &a->sci;
     bool valid = !s->error && !sci->error;
@@ -172,6 +176,8 @@ bool calculator_switch(im_window *w, Page page) {
         num_free(&typed);
         if (err || !resize_page(w, spec)) {
             num_free(&staged.ans);
+            side_pane_rollback_page_switch(w, prev_page, prev_open, prev_requested, prev_docked, prev_auto_grown,
+                                           prev_width_dip);
             return false;
         }
         num_free(&sci->ans);
@@ -182,12 +188,16 @@ bool calculator_switch(im_window *w, Page page) {
         staged.cur = (Num){0};
         if (std_paste(&staged, &sci->ans) || !resize_page(w, spec)) {
             num_free(&staged.cur);
+            side_pane_rollback_page_switch(w, prev_page, prev_open, prev_requested, prev_docked, prev_auto_grown,
+                                           prev_width_dip);
             return false;
         }
         num_free(&s->cur);
         *s = staged;
         a->places = 0;
     } else if (!resize_page(w, spec)) {
+        side_pane_rollback_page_switch(w, prev_page, prev_open, prev_requested, prev_docked, prev_auto_grown,
+                                       prev_width_dip);
         return false;
     }
     /* A rejected transition keeps the outgoing press. Only a committed switch releases capture. */
@@ -204,6 +214,7 @@ bool calculator_switch(im_window *w, Page page) {
         a->width = (spec->width * a->dpi + 48) / 96;
         a->height = (spec->height * a->dpi + 48) / 96;
     }
+    side_pane_on_page_switch(w, prev_page, page);
     if (page == STANDARD_PAGE) calculator_present_value(a);
     if (w->state) im_window_invalidate(w, 0, 0, a->width, a->height);
     return true;

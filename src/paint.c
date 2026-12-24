@@ -152,7 +152,10 @@ static void first_row(Paint *p) {
     Calculator *a = p->app;
     for (int i = 0; i < a->row.count; ++i) {
         RowItem *item = &a->row.items[i];
-        item->ink = item->text && item->control == PAGE_ACTION ? p->colors.accent : p->colors.ink;
+        item->ink = item->text && item->control == PAGE_ACTION ? p->colors.accent
+                    : (a->pane.open && (item->control == HISTORY || (i > 0 && a->row.items[i - 1].control == HISTORY)))
+                          ? p->colors.accent
+                          : p->colors.ink;
         PadRect r = row_bounds(item, p->dpi);
         int ring = px(p, 3) + 1;
         if (!asked(p, (Area){r.x - ring, r.y - ring, r.x + r.w + ring, r.y + r.h + ring})) continue;
@@ -187,7 +190,7 @@ static RowItem *key_item(Paint *p, int index, const PadKey *k, int size, int wei
     Calculator *a = p->app;
     PadBox b;
     int extra = px(p, a->row.extra);
-    if (!pad_box(PAD_STD, index, a->width, a->height - extra, p->dpi, &b)) return NULL;
+    if (!pad_box(PAD_STD, index, calculator_main_width_px(a), a->height - extra, p->dpi, &b)) return NULL;
     const char *text = k->action == STD_KEY_POINT ? a->format.decimal_sep :
                        k->action <= STD_KEY_9 ? a->format.digits[k->action] : k->label;
     const char *name = k->action == STD_KEY_C ? "Clear" : k->action == STD_KEY_NEGATE ? "Change sign"
@@ -348,7 +351,8 @@ static void part(im_window *window, Paint *p, const im_appearance *appearance, A
             uint32_t message = c->dim;
             if (a->notice && a->notice_kind == COPY_FAILED)
                 message = im_brush_over(&p->surface.palette, IM_BRUSH_SystemFillColorCritical, 0, 0, IM_ONE);
-            label(p, (PadRect){px(p, 9), top, a->width - 2 * px(p, 9), px(p, 96 + a->row.extra) - top},
+            int main_w = calculator_main_width_px(a);
+            label(p, (PadRect){px(p, 9), top, main_w - 2 * px(p, 9), px(p, 96 + a->row.extra) - top},
                   a->notice ? a->notice : a->expression, 400, 15, message, READOUT, false);
             control(p, RESULT);
             a->readouts = a->body_count;
@@ -359,9 +363,11 @@ static void part(im_window *window, Paint *p, const im_appearance *appearance, A
         const char *text = a->page == PROGRAMMER_PAGE                          ? a->prog.display
                            : a->sci.finished || a->sci.error || !a->sci.length ? a->sci.display
                                                                                : a->sci.text;
-        label(p, (PadRect){px(p, 9), px(p, 96 + a->row.extra), a->width - 2 * px(p, 9), px(p, 58)}, text,
-              600, 43, c->ink, READOUT, true);
+        label(p, (PadRect){px(p, 9), px(p, 96 + a->row.extra), calculator_main_width_px(a) - 2 * px(p, 9), px(p, 58)},
+              text, 600, 43, c->ink, READOUT, true);
     }
+    if (a->pane.open)
+        side_pane_paint(window, &p->surface, c, p->alloc, p->dpi, appearance->transparency_enabled);
     if (a->result_menu && a->result_menu->menu.depth)
         im_popup_manager_paint(&a->result_menu->manager, &p->surface, a->result_menu->menu.work,
                                im_host_now_ms(&a->host));
@@ -390,11 +396,15 @@ void calculator_paint(im_window *window, im_canvas *canvas) {
     if (a->width != canvas->width || a->height != canvas->height || dpi != a->dpi) result_menu_cancel(a);
     im_appearance appearance;
     if (im_host_appearance(&a->host, &appearance) != IM_HOST_OK) im_appearance_defaults(&appearance);
-    int width = (canvas->width * 96 + dpi / 2) / dpi;
-    if (a->row.width != width || a->row.text_scale != appearance.text_scale_percent ||
+    a->width = canvas->width;
+    a->height = canvas->height;
+    a->dpi = dpi;
+    side_pane_sync_layout(window);
+    int main_width = calculator_main_width_dip(a);
+    if (a->row.width != main_width || a->row.text_scale != appearance.text_scale_percent ||
         a->row.category != a->category || a->dpi != dpi) {
         FirstRow row;
-        if (!calculator_row(a, a->page, width, appearance.text_scale_percent, &row)) {
+        if (!calculator_row(a, a->page, main_width, appearance.text_scale_percent, &row)) {
             a->failed = true;
             return;
         }
@@ -407,9 +417,6 @@ void calculator_paint(im_window *window, im_canvas *canvas) {
         a->failed = true;
         return;
     }
-    a->width = canvas->width;
-    a->height = canvas->height;
-    a->dpi = dpi;
     im_window_theme_mode mode = a->theme == FORCE_LIGHT  ? IM_WINDOW_THEME_LIGHT
                                 : a->theme == FORCE_DARK ? IM_WINDOW_THEME_DARK
                                                          : IM_WINDOW_THEME_AUTO;

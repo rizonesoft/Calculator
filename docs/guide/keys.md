@@ -46,6 +46,6 @@ Hold Backspace to repeat it.
 | Home, End | Show the start or the end of such a number |
 | Esc | Lets go of a button that you still hold down, and does not press it |
 | Menu key, Shift+F10 | Opens the menu of the result once it is chosen; Esc closes it |
-| Alt+H | Will open the history, which is still being built |
+| Alt+H | Opens or closes the history and memory pane |
 
 Only Standard has its buttons so far. The other pages open, and are [being built](../../README.md).
