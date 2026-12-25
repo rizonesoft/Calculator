@@ -38,7 +38,7 @@ A calculator for Windows 11 and Impossible OS: exact sums, one small file, no wa
 - Exact numbers: 0.1 plus 0.2 is 0.3, because the engine uses no floating point.
 - Light, dark and contrast themes, sharp at any display scale.
 - The decimal sign and the groups of digits are those of your Windows settings.
-- Click the result to copy the whole exact value, or press Ctrl+C.
+- Click the result to copy the whole exact number, or press Ctrl+C.
 - A digit shows within a few milliseconds, and a window that waits uses no processor time.
 - Every key of Standard has a keyboard shortcut, with Tab and arrow-key navigation.
 
