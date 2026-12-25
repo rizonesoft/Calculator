@@ -48,7 +48,7 @@ title: "TODO-02 -- Calculator on Windows 11"
 | 12 | §12 | Backspace symbol | §9 | [x] |
 | 13 | §13 | Copy and paste | §11, T01 §2 | [x] |
 | 14 | §14 | Navigation pane | §11, §5 | [ ] |
-| 15 | §15 | History and memory pane | §11, §3, §2 | [ ] |
+| 15 | §15 | History and memory pane | §11, §3, §2 | [x] |
 | 16 | §16 | Scientific | §13, §15 | [ ] |
 | 17 | §17 | Programmer | §13, §15 | [ ] |
 | 18 | §18 | Converter | §14, §5 | [ ] |
@@ -674,9 +674,12 @@ Beside the keys where there is room, over them where there is not.
 - [x] Wire `history-pane`, `memory-pane`, and `narrow-history` in `src/capture.c` through the shared live renderer and layout emitter driven by real calculations and memory stores with newest-first ordering, localized formatting, and retained per-entry display precision (`1,435.20`). Done when: `check_native.py` passes all three states in both themes and `standard-tests` verifies non-fixture values, grouping changes, and long wrapped entries render identically through the same path. Cheaper substitute: fixture-specific static rendering or dropping trailing decimal zeros. Source: `src/capture.c`, `design/layout.json`, and `docs/reviews/01-calculator/D01-T02-s15-chain1.md` Gap 12.
 - [x] Virtualize row formatting, measurement, and painting in `src/side_pane.c` over `im_scroll_view` and `im_scroll_bar` to O(visible) per frame with partial-row clipping, scroll clamping, 1,000-entry History and 100-entry Memory eviction, offset correction after deletion, and real pointer/touch scroll events. Done when: `standard-tests` confirms O(visible) row builds and draws, real mouse wheel, scrollbar thumb drag, scrollbar track click, and touch drag (with drag cancellation without row activation), reachable first and last entries for both 1,000 History and 100 Memory entries, correct clipping and post-deletion offsets across 100 to 300 percent scales, and measured scroll frame timing within the display refresh interval (`im_window_monitor` / 16.67 ms at 60 Hz). Cheaper substitute: formatting all 1,000 rows, setting scroll offsets directly, or testing only History. Source: `../SDK/ui/controls/scroll_view.h`, `docs/reviews/01-calculator/D01-T02-s15-chain1.md` Gap 13, and `docs/reviews/01-calculator/D01-T02-s15.md` Gap 6.
 - [x] Handle `SMALL_PAGE` (§21), non-History page switches (`CONVERTER_PAGE`, `DATE_PAGE`, `SETTINGS_PAGE`), `history.disabled`, and live appearance changes in `src/side_pane.c` and `src/window.c` (recording live keep-on-top round-trip completion with §21 and confirmation dialog with §20). Done when: `standard-tests` verifies shell-level hide/ignore `Alt+H`/failed transition rollback/reopen with saved tab, scroll, and focus, no new history while disabled with independent Memory access and immediate refresh on re-enable, and all four High Contrast themes plus text scaling without clipping or lost scroll offset. Cheaper substitute: leaving the pane closed on return or clipping under larger text. Source: `engine/history.c`, `design/SPEC.md` "Scale and contrast", and `docs/reviews/01-calculator/D01-T02-s15-chain1.md` Gaps 11, 14.
-- [ ] Commit: `calculator: history and memory`
+- [x] Commit: `calculator: history and memory`
 
 **Test checkpoint:** `python3 tools/check_native.py "History pane" "Memory pane" "Narrow history" --below-title` exits 0 on frames and layouts of the built program in both themes (failing when one element is moved by a pixel), and `standard-tests` passes live toggle/tabs with initiating focus restoration, effective-minimum placement (leftward growth, refused restoration, live work-area resize), overlay exclusivity, `std_recall_value` repeated-equals and error recovery, per-entry decimal precision, `calculator_copy_value`, mutation/closure/geometry-cancelled pending actions (including `Ctrl+P`/`Ctrl+Q`), live hover/focus/long-press Copy/Remove discovery, duplicate/inactive-list destructive postconditions plus `Ctrl+Z` undo, full keyboard traversal (`Home`/`End`/post-removal focus/`Escape`), non-fixture live rendering, O(visible) 1,000-entry History and 100-entry Memory scrolling via wheel/thumb/track/touch, `SMALL_PAGE` shell transitions, `history.disabled`, and live contrast/text-scale changes.
+
+> **Verified:** 2026-12-25 | §15 | 96b4aadeaaabf23d31c7da9172bbd000647b8f3f
+> **Review:** `docs/reviews/d01-t02-s15.json`
 
 ## 16. Scientific
 

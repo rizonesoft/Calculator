@@ -50,7 +50,7 @@ Sections: 35 | Checklist items: 231
 | [x]    | D01 T02 §11 | Standard                                    | display-session, text, region     | 9     |
 | [x]    | D01 T02 §13 | Copy and paste                              | display-session, menus, clipboard | 7     |
 | [ ]    | D01 T02 §14 | Navigation pane                             | display-session, nav              | 6     |
-| [ ]    | D01 T02 §15 | History and memory pane                     | display-session, scroll           | 14    |
+| [x]    | D01 T02 §15 | History and memory pane                     | display-session, scroll           | 14    |
 | [ ]    | D01 T02 §16 | Scientific                                  | display-session, text             | 7     |
 | [ ]    | D01 T02 §17 | Programmer                                  | display-session, menus            | 8     |
 | [ ]    | D01 T02 §18 | Converter                                   | display-session, menus            | 6     |
@@ -89,6 +89,6 @@ Sections: 2 | Checklist items: 8
 | [ ]    | D01 T02 §28 | The operator's look         | operator                  | 3     |
 | [ ]    | D01 T02 §32 | Per-entry memory arithmetic | operator, display-session | 5     |
 
-Progress: 25/48 verified sections, 8 withdrawn, 2 ready to run now.
+Progress: 26/48 verified sections, 8 withdrawn, 3 ready to run now.
 
-Checklist: 177/298 items completed (includes Commit items).
+Checklist: 178/298 items completed (includes Commit items).
