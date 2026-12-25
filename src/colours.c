@@ -3,6 +3,7 @@
 static const Colors dark = {
     .dialogtop = 0x0dffffff,
     .flyout = 0xf72b323c,
+    .flyout_opaque = 0xff2b323c,
     .frame = 0x804a545f,
     .accent = 0xff6be4fb,
     .orange = 0xffffa95c,
@@ -15,6 +16,7 @@ static const Colors dark = {
 static const Colors light = {
     .dialogtop = 0xffffffff,
     .flyout = 0xfaf9fbfd,
+    .flyout_opaque = 0xfff9fbfd,
     .frame = 0x4d1c3a5c,
     .accent = 0xff006a86,
     .orange = 0xffb64d00,
@@ -42,6 +44,7 @@ Colors calculator_colours(im_palette *p, ThemeChoice choice) {
                         .focus = mark,
                         .dialogtop = bg,
                         .flyout = bg,
+                        .flyout_opaque = bg,
                         .frame = p->slot[IM_SLOT_COLOR_WINDOW_TEXT],
                         .action_text = p->slot[IM_SLOT_COLOR_HIGHLIGHT_TEXT],
                         .background = {{0, bg}, {55 * IM_ONE / 100, bg}, {IM_ONE, bg}},

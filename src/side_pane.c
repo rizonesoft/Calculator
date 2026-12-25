@@ -1186,7 +1186,7 @@ void side_pane_paint(im_window *window, im_surface *surface, const Colors *c, im
                         ? surface->palette.slot[IM_SLOT_COLOR_WINDOW]
                         : pane->docked
                               ? im_brush_over(&surface->palette, IM_BRUSH_LayerFillColorDefault, 0, 0, IM_ONE)
-                              : (!transparency ? (a->light ? 0xfff9fbfd : 0xff2b323c) : c->flyout);
+                              : (!transparency ? c->flyout_opaque : c->flyout);
     im_radii rad = pane->docked
                        ? (im_radii){0}
                        : (im_radii){px_from_dip(8 * IM_ONE, dpi) * IM_ONE,

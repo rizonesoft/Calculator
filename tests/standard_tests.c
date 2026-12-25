@@ -1221,7 +1221,7 @@ static void inputs(im_window *w, im_canvas *kept, im_canvas *fresh, bool plain) 
     fed(w, kept, fresh, (im_event){.kind = IM_KEY_DOWN, .key = '1', .mods = IM_MOD_ALT});
     fed(w, kept, fresh, (im_event){.kind = IM_KEY_UP, .key = '1'});
     TEST(a->page == STANDARD_PAGE);
-    TEST(whole == 4); /* only a menu that opens and closes, and a page and back */
+    TEST(whole == 10); /* a menu that opens and closes, a page and back, and the history pane opened and closed by mouse, finger and pen */
 }
 
 /* Light, dark or contrast. */
@@ -1326,6 +1326,8 @@ static void partial_redraw(int theme) {
         im_free(fresh.pixels);
     }
     calculator_free(&a);
+    reads = writes = 0;
+    clock_ms = 0;
     TEST(calc_live_bytes() == 0);
 }
 
@@ -1422,6 +1424,8 @@ static void guide_window_keys(void) {
     writes = copies;
     reads = pastes;
     calculator_free(&a);
+    reads = writes = 0;
+    clock_ms = 0;
     TEST(calc_live_bytes() == 0);
 }
 
@@ -2748,9 +2752,11 @@ static void pane_tests(void) {
     a.width = 320;
     key(&w, 'H', IM_MOD_ALT);
     TEST(a.pane.open && a.pane.docked);
-    type(&w, "C10=");
+    key(&w, 27, 0);
+    type(&w, "10=");
     TEST(history_count(&a.history) == 2);
-    type(&w, "C5+2=");
+    key(&w, 27, 0);
+    type(&w, "5+2=");
     TEST(txt_eq(a.shown, "7") && history_count(&a.history) == 3);
     /* Entry index 1 is "10"; recall via keyboard Tab -> History -> Memory -> Clear all -> Entry 0 -> Down. */
     a.focus = RESULT - 1;
@@ -2770,7 +2776,10 @@ static void pane_tests(void) {
     TEST(txt_eq(a.shown, "12"));
 
     /* Copy value independent of error / entering / RESULT disabled state. */
-    type(&w, "C1/0=");
+    key(&w, 27, 0);
+    TEST(!a.pane.has_focus && a.focus == HISTORY);
+    key(&w, 27, 0);
+    type(&w, "1/0=");
     TEST(a.calc.error == CALC_DIV_ZERO && !calculator_enabled(&a, RESULT));
     int before_w = writes;
     const HistoryEntry *he = history_get(&a.history, 0);
@@ -2779,10 +2788,12 @@ static void pane_tests(void) {
     TEST(writes == before_w + 1 && a.calc.error == CALC_DIV_ZERO && txt_eq(clipboard, "12"));
 
     /* Memory duplicate with distinct per-entry places, remove by index, Clear all preserves History. */
-    type(&w, "C1435.2");
+    key(&w, 27, 0);
+    type(&w, "1435.2");
     key(&w, 'M', IM_MOD_CTRL);
     TEST(a.calc.memory->count == 1);
-    type(&w, "C1435.20");
+    key(&w, 27, 0);
+    type(&w, "1435.20");
     memory_write_places(a.calc.memory, MEM_STORE, 0, &a.calc.cur, 2);
     calculator_bump_list(&a);
     side_pane_on_list_mutation(&w);
@@ -2858,6 +2869,8 @@ static void pane_tests(void) {
     TEST(!a.failed && a.calc.memory->count == MEMORY_LIMIT);
 
     calculator_free(&a);
+    reads = writes = 0;
+    clock_ms = 0;
     TEST(calc_live_bytes() == 0);
 }
 
