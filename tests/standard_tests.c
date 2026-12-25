@@ -3962,7 +3962,7 @@ static void pane_tests(void) {
     pane_paint_now(&w);
     TEST(a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset > 0);
 
-    /* Virtualization count + O(1) prefix cache + 20-frame pane dirty-rect timing (< 16.67 ms target) + mid-list deletion. */
+    /* Virtualization count + O(log N) BIT heights + moving-viewport scroll timing + hover action updates (Gaps 5 & 6). */
     im_canvas perf_c = {.width = a.width, .height = a.height, .scale = (float)a.dpi / 96.0f,
                         .pixels = im_alloc((size_t)a.width * (size_t)a.height * 4)};
     TEST(perf_c.pixels != NULL);
@@ -3979,32 +3979,127 @@ static void pane_tests(void) {
         perf_c.dirty_rects = &pane_dirty;
         perf_c.dirty_count = 1;
         uint32_t rb_before = a.pane.prefix_rebuilds;
+        uint32_t ops_before = a.pane.height_ops;
+        int64_t max_l = a.pane.content_h - (a.pane.list_rect.bottom - a.pane.list_rect.top);
+        if (max_l < 0) max_l = 0;
+        /* Moving viewport across 20 distinct offsets exposing unmeasured rows. */
         uint32_t t0 = pane_now_ms(&w);
         TEST(t0 > 0);
-        for (int f = 0; f < 20; f++) w.paint(&w, &perf_c);
+        for (int f = 0; f < 20; f++) {
+            int64_t target = max_l > 0 ? (max_l * f) / 19 : 0;
+            a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset =
+                (im_fixed)(target / (a.pane.scroll_div > 0 ? a.pane.scroll_div : 1));
+            a.pane.tab_scroll[PANE_TAB_HISTORY] = target;
+            w.paint(&w, &perf_c);
+            TEST(a.pane.measure_count > 0 && a.pane.measure_count < 25);
+            TEST(a.pane.layout_count > 0 && a.pane.layout_count < 40);
+        }
         uint32_t t1 = pane_now_ms(&w);
         double avg_ms = (double)(t1 - t0) / 20.0;
-        im_free(perf_c.pixels);
         TEST(a.pane.prefix_rebuilds == rb_before);
-        TEST(a.pane.measure_count > 0 && a.pane.measure_count < 25);
-        TEST(a.pane.layout_count > 0 && a.pane.layout_count < 40);
+        TEST(a.pane.height_ops - ops_before <= 4500); /* O(visible * log N), not O(N^2) */
+        /* Changing actions_index across 20 rows must do ZERO full prefix rebuilds and O(log N) BIT ops. */
+        uint32_t ops_act = a.pane.height_ops;
+        for (int f = 0; f < 20; f++) {
+            a.pane.actions_index = (f * 37) % 1000;
+            w.paint(&w, &perf_c);
+        }
+        TEST(a.pane.prefix_rebuilds == rb_before);
+        TEST(a.pane.height_ops - ops_act <= 600);
+        a.pane.actions_index = -1;
+        w.paint(&w, &perf_c);
+        im_free(perf_c.pixels);
         im_text msg = {0};
-        im_add(&msg, "pane 1000-entry avg paint ms: ");
+        im_add(&msg, "pane 1000-entry moving avg paint ms: ");
         im_add_number(&msg, (unsigned)(avg_ms + 0.5), 1);
         im_add(&msg, "\n");
         im_print(msg.data);
         im_text_free(&msg);
         TEST(t1 >= t0 && avg_ms < 16.67);
     }
-    im_fixed before_off = a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset;
-    TEST(before_off > 0);
-    TEST(history_remove(&a.history, 500));
-    calculator_bump_list(&a);
-    side_pane_on_list_mutation(&w);
-    pane_paint_now(&w);
-    im_fixed after_off = a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset;
-    im_fixed off_delta = after_off > before_off ? after_off - before_off : before_off - after_off;
-    TEST(!a.failed && after_off > 0 && off_delta <= 128 * IM_ONE);
+    /* Gap 6: moving-viewport check across 96, 144, 192 DPI for 100-entry Memory list as well. */
+    {
+        int saved_dpi = a.dpi, saved_w = a.width, saved_h = a.height;
+        im_window_placement saved_pl = test_pl;
+        memory_clear(a.calc.memory);
+        for (int i = 0; i < MEMORY_LIMIT; i++) {
+            Num mv = num_from_i64(1000 + i);
+            TEST(memory_write(a.calc.memory, MEM_STORE, 0, &mv) == CALC_OK);
+            num_free(&mv);
+        }
+        calculator_bump_list(&a);
+        side_pane_on_list_mutation(&w);
+        static const int dpis[3] = {96, 144, 192};
+        for (int d = 0; d < 3; d++) {
+            a.dpi = dpis[d];
+            a.width = 560 * a.dpi / 96;
+            a.height = 540 * a.dpi / 96;
+            test_pl.width = a.width;
+            test_pl.height = a.height;
+            a.pane.tab = PANE_TAB_MEMORY;
+            a.pane.docked = true;
+            pane_paint_now(&w);
+            int64_t m_max = a.pane.content_h - (a.pane.list_rect.bottom - a.pane.list_rect.top);
+            if (m_max < 0) m_max = 0;
+            uint32_t m_rb = a.pane.prefix_rebuilds;
+            for (int f = 0; f < 5; f++) {
+                int64_t target = (m_max * f) / 4;
+                a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset =
+                    (im_fixed)(target / (a.pane.scroll_div > 0 ? a.pane.scroll_div : 1));
+                a.pane.tab_scroll[PANE_TAB_MEMORY] = target;
+                pane_paint_now(&w);
+                TEST(a.pane.prefix_rebuilds == m_rb);
+                TEST(a.pane.measure_count > 0 && a.pane.measure_count < 25);
+            }
+        }
+        a.pane.tab = PANE_TAB_HISTORY;
+        a.dpi = saved_dpi;
+        a.width = saved_w;
+        a.height = saved_h;
+        test_pl = saved_pl;
+        pane_paint_now(&w);
+    }
+    /* Gap 7: exact post-deletion surviving anchor and displacement across 96, 144, and 192 DPI. */
+    {
+        int saved_dpi = a.dpi, saved_w = a.width, saved_h = a.height;
+        im_window_placement saved_pl = test_pl;
+        static const int dpis[3] = {96, 144, 192};
+        for (int d = 0; d < 3; d++) {
+            a.dpi = dpis[d];
+            a.width = 560 * a.dpi / 96;
+            a.height = 540 * a.dpi / 96;
+            test_pl.width = a.width;
+            test_pl.height = a.height;
+            a.pane.tab = PANE_TAB_HISTORY;
+            pane_paint_now(&w);
+            int64_t base_h = a.pane.cache_base_h;
+            TEST(base_h > 0 && history_count(&a.history) > 505);
+            char next_val[HISTORY_RESULT_MAX];
+            txt_set(next_val, sizeof next_val, history_get(&a.history, 501)->result);
+            int64_t target = 500 * base_h;
+            a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset =
+                (im_fixed)(target / (a.pane.scroll_div > 0 ? a.pane.scroll_div : 1));
+            a.pane.tab_scroll[PANE_TAB_HISTORY] = target;
+            pane_paint_now(&w);
+            im_fixed before_off = a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset;
+            TEST(history_remove(&a.history, 500));
+            calculator_bump_list(&a);
+            side_pane_on_list_mutation(&w);
+            pane_paint_now(&w);
+            im_fixed after_off = a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset;
+            TEST(!a.failed && after_off == before_off);
+            TEST(txt_eq(history_get(&a.history, 500)->result, next_val));
+            bool saw_anchor = false;
+            for (int li = 0; li < a.pane.layout_count; li++) {
+                if (txt_eq(a.pane.layout_text[li], next_val)) saw_anchor = true;
+            }
+            TEST(saw_anchor);
+        }
+        a.dpi = saved_dpi;
+        a.width = saved_w;
+        a.height = saved_h;
+        test_pl = saved_pl;
+    }
 
     /* --- Batch B Finding 21: live UI Copy click, disabled history, cross-mode recall, touch long-press, HC themes, 200% text scale --- */
     history_clear(&a.history);
@@ -4030,7 +4125,7 @@ static void pane_tests(void) {
     w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .x = copy_x, .y = copy_y});
     w.event(&w, &(im_event){.kind = IM_POINTER_UP, .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .x = copy_x, .y = copy_y});
     TEST(txt_eq(clipboard, "20"));
-    /* Copy during DIV_ZERO succeeds; busy clipboard notifies without crashing or clearing error. */
+    /* Copy during DIV_ZERO writes exact bytes without clearing error; transient busy retries; permanent busy notifies. */
     key(&w, 27, 0);
     type(&w, "1/0=");
     TEST(a.calc.error == CALC_DIV_ZERO);
@@ -4038,12 +4133,62 @@ static void pane_tests(void) {
     w.event(&w, &(im_event){.kind = IM_POINTER_MOVE, .x = b_wx, .y = row1_y});
     w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .x = copy_x, .y = copy_y});
     w.event(&w, &(im_event){.kind = IM_POINTER_UP, .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .x = copy_x, .y = copy_y});
-    TEST(a.calc.error == CALC_DIV_ZERO);
+    TEST(a.calc.error == CALC_DIV_ZERO && txt_eq(clipboard, "20"));
+    txt_set(clipboard, sizeof clipboard, "");
+    busy_attempts = 2;
+    w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .x = copy_x, .y = copy_y});
+    w.event(&w, &(im_event){.kind = IM_POINTER_UP, .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .x = copy_x, .y = copy_y});
+    busy_attempts = 0;
+    TEST(a.calc.error == CALC_DIV_ZERO && txt_eq(clipboard, "20"));
+    a.notice = NULL;
+    txt_set(clipboard, sizeof clipboard, "");
     busy = true;
     w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .x = copy_x, .y = copy_y});
     w.event(&w, &(im_event){.kind = IM_POINTER_UP, .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .x = copy_x, .y = copy_y});
     busy = false;
-    TEST(a.calc.error == CALC_DIV_ZERO);
+    TEST(a.calc.error == CALC_DIV_ZERO && a.notice != NULL && txt_eq(clipboard, ""));
+    /* Gap 3: Copy while editing preserves entering/shown; exact fraction, regional comma, negative, and 32-digit operand. */
+    key(&w, 27, 0);
+    type(&w, "987");
+    TEST(a.calc.entering && txt_eq(a.shown, "987"));
+    txt_set(clipboard, sizeof clipboard, "");
+    w.event(&w, &(im_event){.kind = IM_POINTER_MOVE, .x = b_wx, .y = row1_y});
+    w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .x = copy_x, .y = copy_y});
+    w.event(&w, &(im_event){.kind = IM_POINTER_UP, .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .x = copy_x, .y = copy_y});
+    TEST(a.calc.entering && txt_eq(a.shown, "987") && txt_eq(clipboard, "20"));
+    {
+        im_number_format saved_fmt = a.format;
+        Num third = num_make(int_from_big(big_from_u64(1), false), big_from_u64(3));
+        Num neg = num_from_decimal_exact("425", 3, true, -1);
+        Num big32 = num_from_decimal_exact("12345678901234567890123456789012", 32, false, 0);
+        history_clear(&a.history);
+        TEST(history_add(&a.history, HISTORY_STANDARD, "big", "big", &big32) == CALC_OK);
+        TEST(history_add(&a.history, HISTORY_STANDARD, "-42.5", "-42.5", &neg) == CALC_OK);
+        TEST(history_add(&a.history, HISTORY_STANDARD, "1/3", "0.333", &third) == CALC_OK);
+        num_free(&third); num_free(&neg); num_free(&big32);
+        calculator_bump_list(&a);
+        side_pane_on_list_mutation(&w);
+        a.pane.tab = PANE_TAB_HISTORY;
+        a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset = 0;
+        a.pane.tab_scroll[PANE_TAB_HISTORY] = 0;
+        a.pane.has_focus = true;
+        a.pane.focus_part = PANE_PART_ACTION_COPY;
+        txt_set(a.format.decimal_sep, sizeof a.format.decimal_sep, ",");
+        a.pane.focus_index = 0; /* 1/3 exact */
+        txt_set(clipboard, sizeof clipboard, "");
+        key(&w, 13, 0);
+        TEST(txt_eq(clipboard, "1/3"));
+        a.pane.focus_index = 1; /* -42,5 regional comma */
+        txt_set(clipboard, sizeof clipboard, "");
+        key(&w, 13, 0);
+        TEST(txt_eq(clipboard, "-42,5"));
+        a.pane.focus_index = 2; /* 32-digit max operand */
+        txt_set(clipboard, sizeof clipboard, "");
+        key(&w, 13, 0);
+        TEST(txt_eq(clipboard, "12345678901234567890123456789012"));
+        a.format = saved_fmt;
+        a.pane.has_focus = false;
+    }
 
     /* Disabled history ignores new calculations until re-enabled. */
     key(&w, 27, 0);
@@ -4058,10 +4203,16 @@ static void pane_tests(void) {
     type(&w, "3+4=");
     TEST(history_count(&a.history) == 1);
 
-    /* Cross-mode recall (Scientific + Programmer entries) and Memory recall from error. */
+    /* Cross-mode recall (Scientific + Programmer boundary entries) and Memory recall from error (Gap 2). */
     Num ns = num_from_i64(42), np = num_from_i64(99);
     TEST(history_add_scientific(&a.history, "sin(0)+42", "42", &ns, &np, ANGLE_DEG) == CALC_OK);
     HistoryWord hw = {.value = 0x2A, .base = 16, .bits = 64};
+    HistoryWord hw_neg = {.value = (uint64_t)-42, .base = 10, .bits = 64, .is_signed = true};
+    HistoryWord hw_max = {.value = UINT64_MAX, .base = 16, .bits = 64, .is_signed = false};
+    HistoryWord hw_bad = {.value = 0x100, .base = 16, .bits = 8, .is_signed = false};
+    TEST(!history_word_valid(hw_bad));
+    TEST(history_add_word(&a.history, "MAX", "FFFFFFFFFFFFFFFF", hw_max) == CALC_OK);
+    TEST(history_add_word(&a.history, "-42", "-42", hw_neg) == CALC_OK);
     TEST(history_add_word(&a.history, "2A", "2A", hw) == CALC_OK);
     num_free(&ns); num_free(&np);
     calculator_bump_list(&a);
@@ -4071,7 +4222,17 @@ static void pane_tests(void) {
     a.pane.focus_index = 0; /* Programmer 0x2A = 42 */
     key(&w, 13, 0);
     TEST(!a.failed && txt_eq(a.shown, "42"));
-    a.pane.focus_index = 1; /* Scientific 42 */
+    a.pane.focus_index = 1; /* Programmer signed -42 */
+    key(&w, 13, 0);
+    TEST(!a.failed && txt_eq(a.shown, "\xE2\x88\x92""42"));
+    a.pane.focus_index = 2; /* Programmer UINT64_MAX */
+    key(&w, 13, 0);
+    TEST(!a.failed && txt_eq(a.shown, "18,446,744,073,709,551,615"));
+    /* Invalid HistoryWord refusal leaves readout and error state unchanged. */
+    Num bad_out = {0};
+    TEST(history_word_to_num(hw_bad, &bad_out) == CALC_INVALID);
+    TEST(a.calc.error == CALC_OK && txt_eq(a.shown, "18,446,744,073,709,551,615"));
+    a.pane.focus_index = 3; /* Scientific 42 */
     key(&w, 13, 0);
     TEST(!a.failed && txt_eq(a.shown, "42"));
     Num mr_v = num_from_i64(55);
@@ -4109,7 +4270,7 @@ static void pane_tests(void) {
     int tap1_y = px_of_dip(a.pane.list_rect.top + 64 * IM_ONE + 28 * IM_ONE, a.dpi);
     w.event(&w, &(im_event){.kind = IM_TOUCH_DOWN, .pointer_id = 22, .x = b_wx, .y = tap1_y});
     w.event(&w, &(im_event){.kind = IM_TOUCH_UP, .pointer_id = 22, .x = b_wx, .y = tap1_y});
-    TEST(txt_eq(a.shown, "42")); /* entry 1 recalled normally */
+    TEST(txt_eq(a.shown, "\xE2\x88\x92""42")); /* entry 1 (signed -42) recalled normally */
 
     /* Four High Contrast themes + selection preservation across IM_THEME_CHANGED. */
     static const uint32_t hc_bg[4] = {0xff202020, 0xfffffaef, 0xff2d323e, 0xff000000};
@@ -4355,6 +4516,79 @@ static void pane_round1_tests(void) {
     side_pane_on_list_mutation(&w);
     TEST(side_pane_undo(&w) && a.calc.memory->count == 5);
 
+    /* Gap 4: Undo after intervening insertion keeps newer entries at index 0 (newest-first) for both Memory and History. */
+    {
+        char mb[32];
+        memory_clear(a.calc.memory);
+        Num m10 = num_from_i64(10), m20 = num_from_i64(20);
+        TEST(memory_write(a.calc.memory, MEM_STORE, 0, &m10) == CALC_OK);
+        calculator_bump_list(&a);
+        side_pane_on_list_mutation(&w);
+        a.pane.tab = PANE_TAB_MEMORY;
+        a.pane.has_focus = true;
+        a.pane.focus_part = PANE_PART_CLEAR_ALL;
+        key(&w, 13, 0); /* Clear [10] */
+        TEST(a.calc.memory->count == 0 && a.pane.undo.active);
+        TEST(memory_write(a.calc.memory, MEM_STORE, 0, &m20) == CALC_OK); /* Intervening store 20 */
+        num_free(&m10); num_free(&m20);
+        calculator_bump_list(&a);
+        side_pane_on_list_mutation(&w);
+        TEST(side_pane_undo(&w) && a.calc.memory->count == 2);
+        calculator_format_value(&a.format, memory_get(a.calc.memory, 0), 0, mb, sizeof mb);
+        TEST(txt_eq(mb, "20"));
+        calculator_format_value(&a.format, memory_get(a.calc.memory, 1), 0, mb, sizeof mb);
+        TEST(txt_eq(mb, "10"));
+        /* MR recalls newest entry (20). */
+        key(&w, 'R', IM_MOD_CTRL);
+        TEST(txt_eq(a.shown, "20"));
+
+        /* History single-entry Remove + intervening add + Undo -> [40, 30, 20, 10]. */
+        history_clear(&a.history);
+        Num h10 = num_from_i64(10), h20 = num_from_i64(20), h30 = num_from_i64(30), h40 = num_from_i64(40);
+        TEST(history_add(&a.history, HISTORY_STANDARD, "10", "10", &h10) == CALC_OK);
+        TEST(history_add(&a.history, HISTORY_STANDARD, "20", "20", &h20) == CALC_OK);
+        TEST(history_add(&a.history, HISTORY_STANDARD, "30", "30", &h30) == CALC_OK);
+        calculator_bump_list(&a);
+        side_pane_on_list_mutation(&w);
+        a.pane.tab = PANE_TAB_HISTORY;
+        a.pane.focus_part = PANE_PART_ENTRY;
+        a.pane.focus_index = 1; /* 20 */
+        key(&w, 46, 0); /* Delete 20 -> [30, 10] */
+        TEST(history_count(&a.history) == 2 && a.pane.undo.active);
+        TEST(history_add(&a.history, HISTORY_STANDARD, "40", "40", &h40) == CALC_OK); /* [40, 30, 10] */
+        num_free(&h10); num_free(&h20); num_free(&h30); num_free(&h40);
+        calculator_bump_list(&a);
+        side_pane_on_list_mutation(&w);
+        TEST(side_pane_undo(&w) && history_count(&a.history) == 4);
+        TEST(txt_eq(history_get(&a.history, 0)->result, "40"));
+        TEST(txt_eq(history_get(&a.history, 1)->result, "30"));
+        TEST(txt_eq(history_get(&a.history, 2)->result, "20"));
+        TEST(txt_eq(history_get(&a.history, 3)->result, "10"));
+
+        /* History Clear all + intervening add 50 + Undo -> 50 stays at index 0 ahead of [40, 30, 20, 10]. */
+        a.pane.focus_part = PANE_PART_CLEAR_ALL;
+        key(&w, 13, 0);
+        TEST(history_count(&a.history) == 0 && a.pane.undo.active);
+        Num h50 = num_from_i64(50);
+        TEST(history_add(&a.history, HISTORY_STANDARD, "50", "50", &h50) == CALC_OK);
+        num_free(&h50);
+        calculator_bump_list(&a);
+        side_pane_on_list_mutation(&w);
+        TEST(side_pane_undo(&w) && history_count(&a.history) == 5);
+        TEST(txt_eq(history_get(&a.history, 0)->result, "50"));
+        TEST(txt_eq(history_get(&a.history, 1)->result, "40"));
+        /* Restore 5 memory items expected by Finding 2 immediately below. */
+        memory_clear(a.calc.memory);
+        for (int i = 0; i < 5; i++) {
+            Num rv = num_from_i64(i + 10);
+            TEST(memory_write(a.calc.memory, MEM_STORE, 0, &rv) == CALC_OK);
+            num_free(&rv);
+        }
+        calculator_bump_list(&a);
+        side_pane_on_list_mutation(&w);
+        a.pane.tab = PANE_TAB_MEMORY;
+    }
+
     /* Finding 2: OOM while snapshotting undo aborts Remove and Clear all. */
     a.notice = NULL;
     a.pane.has_focus = true;
@@ -4468,7 +4702,7 @@ static void pane_round1_tests(void) {
     a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset = 0;
     a.pane.tab_scroll[PANE_TAB_HISTORY] = 0;
     pane_paint_now(&w);
-    im_fixed row0_h = (im_fixed)(a.pane.prefix_y[1] - a.pane.prefix_y[0]);
+    im_fixed row0_h = (im_fixed)((int64_t)a.pane.cache_base_h + a.pane.row_delta[0]);
     TEST(row0_h > 80 * IM_ONE);
     a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset = 72 * IM_ONE;
     a.pane.tab_scroll[PANE_TAB_HISTORY] = 72 * IM_ONE;

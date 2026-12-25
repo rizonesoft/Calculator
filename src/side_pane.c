@@ -99,6 +99,8 @@ static void invalidate_height_cache(SidePane *pane) {
     pane->cache_valid = false;
     pane->cache_actions_index = -1;
     memset(pane->cached_h, 0, sizeof pane->cached_h);
+    memset(pane->row_delta, 0, sizeof pane->row_delta);
+    memset(pane->bit_delta, 0, sizeof pane->bit_delta);
 }
 
 static im_fixed measure_row_parts(Calculator *a, im_allocator alloc, uint32_t index, im_fixed inner_w,
@@ -296,20 +298,40 @@ static void pane_scroll_to_logical(SidePane *pane, int64_t logical_y, uint32_t n
     (void)im_scroll_view_scroll_to(&pane->scroll, 0, view_y, IM_SCROLLER_PAST_POINTS, now_ms);
 }
 
+static void bit_add(SidePane *pane, uint32_t i, int64_t d) {
+    for (uint32_t k = i + 1; k <= 1000; k += k & (~k + 1)) {
+        pane->bit_delta[k] += d;
+        pane->height_ops++;
+    }
+}
+
+static int64_t bit_sum(const SidePane *pane, uint32_t count) {
+    int64_t sum = 0;
+    if (count > 1000) count = 1000;
+    for (uint32_t k = count; k > 0; k &= k - 1) sum += pane->bit_delta[k];
+    return sum;
+}
+
+static int64_t pane_row_y(const SidePane *pane, uint32_t i) {
+    if (i > 1000) i = 1000;
+    return (int64_t)i * pane->cache_base_h + bit_sum(pane, i);
+}
+
 static im_fixed cached_row_h(const Calculator *a, uint32_t i) {
     const SidePane *pane = &a->pane;
     if (pane->cache_valid && i < pane->list_count && i < 1000)
-        return (im_fixed)(pane->prefix_y[i + 1] - pane->prefix_y[i]);
+        return (im_fixed)((int64_t)pane->cache_base_h + pane->row_delta[i]);
     return entry_base_h(a, pane->tab);
 }
 
 static void update_cached_row_height(Calculator *a, uint32_t i, im_fixed new_h) {
     SidePane *pane = &a->pane;
     if (!pane->cache_valid || i >= pane->list_count || i >= 1000) return;
-    int64_t delta = (int64_t)new_h - (pane->prefix_y[i + 1] - pane->prefix_y[i]);
+    int64_t old_h = (int64_t)pane->cache_base_h + pane->row_delta[i];
+    int64_t delta = (int64_t)new_h - old_h;
     if (!delta) return;
-    uint32_t n = pane->list_count > 1000 ? 1000 : pane->list_count;
-    for (uint32_t j = i + 1; j <= n; j++) pane->prefix_y[j] += delta;
+    pane->row_delta[i] = (int32_t)((int64_t)new_h - pane->cache_base_h);
+    bit_add(pane, i, delta);
     pane->content_h += delta;
     int64_t max_l = pane_max_logical(pane);
     pane->scroll_div = max_l > (int64_t)16000 * IM_ONE ? (int)(max_l / ((int64_t)16000 * IM_ONE)) + 1 : 1;
@@ -321,42 +343,50 @@ static int64_t ensure_height_cache(Calculator *a, im_allocator alloc) {
     bool key_match = pane->cache_valid && pane->cache_gen == a->list_gen && pane->cache_tab == (int)pane->tab &&
                      pane->cache_width_dip == w_dip && pane->cache_dpi == a->dpi &&
                      pane->cache_scale == a->row.text_scale;
-    if (key_match && pane->cache_actions_index == pane->actions_index) return pane->content_h;
-    if (!key_match) {
-        invalidate_height_cache(pane);
-        pane->cache_gen = a->list_gen;
-        pane->cache_tab = (int)pane->tab;
-        pane->cache_width_dip = w_dip;
-        pane->cache_dpi = a->dpi;
-        pane->cache_scale = a->row.text_scale;
-        pane->cache_valid = true;
+    if (key_match) {
+        if (pane->cache_actions_index == pane->actions_index) return pane->content_h;
+        int old_idx = pane->cache_actions_index;
+        pane->cache_actions_index = pane->actions_index;
+        uint32_t n = pane->list_count > 1000 ? 1000 : pane->list_count;
+        if (old_idx >= 0 && (uint32_t)old_idx < n) {
+            im_fixed rest_h = pane->cached_h[old_idx]
+                                  ? (im_fixed)pane->cached_h[old_idx] * (IM_ONE / 16)
+                                  : pane->cache_base_h;
+            update_cached_row_height(a, (uint32_t)old_idx, rest_h);
+        }
+        if (pane->actions_index >= 0 && (uint32_t)pane->actions_index < n) {
+            im_fixed inner_w = pane->list_rect.right - pane->list_rect.left - 20 * IM_ONE;
+            if (inner_w < 16 * IM_ONE) inner_w = 16 * IM_ONE;
+            im_fixed rh = measure_row_parts(a, alloc, (uint32_t)pane->actions_index, inner_w, true,
+                                            NULL, NULL, NULL, 0, NULL, 0);
+            update_cached_row_height(a, (uint32_t)pane->actions_index, rh);
+        }
+        return pane->content_h;
     }
+    invalidate_height_cache(pane);
+    pane->cache_gen = a->list_gen;
+    pane->cache_tab = (int)pane->tab;
+    pane->cache_width_dip = w_dip;
+    pane->cache_dpi = a->dpi;
+    pane->cache_scale = a->row.text_scale;
+    pane->cache_valid = true;
     pane->cache_actions_index = pane->actions_index;
     pane->prefix_rebuilds++;
     uint32_t count = active_list_count(a);
+    uint32_t n = count > 1000 ? 1000 : count;
     pane->list_count = count;
-    im_fixed inner_w = pane->list_rect.right - pane->list_rect.left - 20 * IM_ONE;
-    if (inner_w < 16 * IM_ONE) inner_w = 16 * IM_ONE;
-    int64_t total = 0;
-    im_fixed base = entry_base_h(a, pane->tab);
-    pane->prefix_y[0] = 0;
-    for (uint32_t i = 0; i < count && i < 1000; i++) {
-        int64_t rh;
-        if ((int)i == pane->actions_index) {
-            rh = measure_row_parts(a, alloc, i, inner_w, true, NULL, NULL, NULL, 0, NULL, 0);
-        } else if (pane->cached_h[i]) {
-            rh = (int64_t)pane->cached_h[i] * (IM_ONE / 16);
-        } else {
-            rh = base;
-        }
-        total += rh;
-        pane->prefix_y[i + 1] = total;
+    pane->cache_base_h = entry_base_h(a, pane->tab);
+    pane->content_h = (int64_t)n * pane->cache_base_h + (n > 0 ? 6 * IM_ONE : 0);
+    if (pane->actions_index >= 0 && (uint32_t)pane->actions_index < n) {
+        im_fixed inner_w = pane->list_rect.right - pane->list_rect.left - 20 * IM_ONE;
+        if (inner_w < 16 * IM_ONE) inner_w = 16 * IM_ONE;
+        im_fixed rh = measure_row_parts(a, alloc, (uint32_t)pane->actions_index, inner_w, true,
+                                        NULL, NULL, NULL, 0, NULL, 0);
+        update_cached_row_height(a, (uint32_t)pane->actions_index, rh);
     }
-    if (count > 0) total += 6 * IM_ONE;
-    pane->content_h = total;
     int64_t max_l = pane_max_logical(pane);
     pane->scroll_div = max_l > (int64_t)16000 * IM_ONE ? (int)(max_l / ((int64_t)16000 * IM_ONE)) + 1 : 1;
-    return total;
+    return pane->content_h;
 }
 
 static uint32_t first_visible_row(const SidePane *pane, uint32_t count, int64_t scroll_y) {
@@ -365,7 +395,7 @@ static uint32_t first_visible_row(const SidePane *pane, uint32_t count, int64_t 
     uint32_t lo = 0, hi = n;
     while (lo < hi) {
         uint32_t mid = lo + (hi - lo) / 2;
-        if (pane->prefix_y[mid + 1] <= scroll_y) lo = mid + 1;
+        if (pane_row_y(pane, mid + 1) <= scroll_y) lo = mid + 1;
         else hi = mid;
     }
     return lo;
@@ -960,7 +990,7 @@ static void row_rect_for_index(Calculator *a, im_allocator alloc, uint32_t targe
     SidePane *pane = &a->pane;
     im_fixed inner_w = pane->list_rect.right - pane->list_rect.left - 20 * IM_ONE;
     if (inner_w < 16 * IM_ONE) inner_w = 16 * IM_ONE;
-    int64_t y = (pane->cache_valid && target <= 1000) ? pane->prefix_y[target] : 0;
+    int64_t y = (pane->cache_valid && target <= 1000) ? pane_row_y(pane, target) : 0;
     if (!pane->cache_valid || target > 1000) {
         im_fixed base = entry_base_h(a, pane->tab);
         for (uint32_t i = 0; i < target; i++) y += base;
@@ -1002,7 +1032,7 @@ static bool hit_pane(Calculator *a, im_fixed dx, im_fixed dy, PanePart *out_part
     uint32_t count = active_list_count(a);
     int64_t scroll_y = pane_scroll_y(pane);
     uint32_t start = pane->cache_valid ? first_visible_row(pane, count, scroll_y) : 0;
-    int64_t y = (int64_t)pane->list_rect.top - scroll_y + (pane->cache_valid ? pane->prefix_y[start] : 0);
+    int64_t y = (int64_t)pane->list_rect.top - scroll_y + (pane->cache_valid ? pane_row_y(pane, start) : 0);
     im_allocator alloc = im_host_allocator(&a->host);
     for (uint32_t i = start; i < count; i++) {
         im_fixed h = cached_row_h(a, i);
@@ -1180,6 +1210,7 @@ static void remove_entry(im_window *window, int index) {
     }
     clear_pane_undo(&pane->undo);
     pane->undo = next_undo;
+    pane->undo.post_count = active_list_count(a);
     calculator_bump_list(a);
     uint32_t left = active_list_count(a);
     if (pane->has_focus) {
@@ -1242,6 +1273,7 @@ static void clear_active_list(im_window *window) {
     }
     clear_pane_undo(&pane->undo);
     pane->undo = next_undo;
+    pane->undo.post_count = 0;
     if (pane->tab == PANE_TAB_HISTORY) history_clear(&a->history);
     else memory_clear(a->calc.memory);
     calculator_bump_list(a);
@@ -1253,17 +1285,21 @@ bool side_pane_undo(im_window *window) {
     if (!pane->open || !pane->undo.active || !pane->undo.count) return false;
     PaneUndo u = pane->undo;
     memset(&pane->undo, 0, sizeof pane->undo);
+    uint32_t shift = 0;
     if (u.tab == PANE_TAB_HISTORY) {
-        if (a->history.disabled || !u.hist_items || history_count(&a->history) + u.count > HISTORY_CAPACITY) {
+        uint32_t cur_count = history_count(&a->history);
+        if (a->history.disabled || !u.hist_items || cur_count + u.count > HISTORY_CAPACITY) {
             pane->undo = u;
             calculator_notify(window, "Could not undo");
             return false;
         }
         if (u.is_clear) {
+            uint32_t base = cur_count;
+            shift = base;
             uint32_t inserted = 0;
             for (uint32_t i = 0; i < u.count; i++) {
-                if (history_insert_at(&a->history, i, &u.hist_items[i]) != CALC_OK) {
-                    for (uint32_t j = inserted; j > 0; j--) history_remove(&a->history, j - 1);
+                if (history_insert_at(&a->history, base + i, &u.hist_items[i]) != CALC_OK) {
+                    for (uint32_t j = inserted; j > 0; j--) history_remove(&a->history, base + j - 1);
                     pane->undo = u;
                     calculator_notify(window, "Could not undo");
                     return false;
@@ -1271,7 +1307,9 @@ bool side_pane_undo(im_window *window) {
                 inserted++;
             }
         } else {
-            uint32_t idx = u.index <= history_count(&a->history) ? u.index : history_count(&a->history);
+            shift = cur_count > u.post_count ? cur_count - u.post_count : 0;
+            uint32_t idx = u.index + shift;
+            if (idx > cur_count) idx = cur_count;
             if (history_insert_at(&a->history, idx, &u.hist_items[0]) != CALC_OK) {
                 pane->undo = u;
                 calculator_notify(window, "Could not undo");
@@ -1279,16 +1317,19 @@ bool side_pane_undo(im_window *window) {
             }
         }
     } else {
-        if (!u.mem_vals || !u.mem_places || (uint32_t)a->calc.memory->count + u.count > MEMORY_LIMIT) {
+        uint32_t cur_count = (uint32_t)a->calc.memory->count;
+        if (!u.mem_vals || !u.mem_places || cur_count + u.count > MEMORY_LIMIT) {
             pane->undo = u;
             calculator_notify(window, "Could not undo");
             return false;
         }
         if (u.is_clear) {
+            uint32_t base = cur_count;
+            shift = base;
             uint32_t inserted = 0;
             for (uint32_t i = 0; i < u.count; i++) {
-                if (memory_insert_at(a->calc.memory, (int)i, &u.mem_vals[i], u.mem_places[i]) != CALC_OK) {
-                    for (uint32_t j = inserted; j > 0; j--) memory_remove(a->calc.memory, (int)(j - 1));
+                if (memory_insert_at(a->calc.memory, (int)(base + i), &u.mem_vals[i], u.mem_places[i]) != CALC_OK) {
+                    for (uint32_t j = inserted; j > 0; j--) memory_remove(a->calc.memory, (int)(base + j - 1));
                     pane->undo = u;
                     calculator_notify(window, "Could not undo");
                     return false;
@@ -1296,8 +1337,10 @@ bool side_pane_undo(im_window *window) {
                 inserted++;
             }
         } else {
-            int idx = (int)u.index <= a->calc.memory->count ? (int)u.index : a->calc.memory->count;
-            if (memory_insert_at(a->calc.memory, idx, &u.mem_vals[0], u.mem_places[0]) != CALC_OK) {
+            shift = cur_count > u.post_count ? cur_count - u.post_count : 0;
+            uint32_t idx = u.index + shift;
+            if (idx > cur_count) idx = cur_count;
+            if (memory_insert_at(a->calc.memory, (int)idx, &u.mem_vals[0], u.mem_places[0]) != CALC_OK) {
                 pane->undo = u;
                 calculator_notify(window, "Could not undo");
                 return false;
@@ -1306,8 +1349,16 @@ bool side_pane_undo(im_window *window) {
     }
     pane->tab = u.tab;
     pane->focus_part = u.focus_part;
-    pane->focus_index = u.focus_index;
-    pane->actions_index = u.focus_part >= PANE_PART_ENTRY ? u.focus_index : -1;
+    if (u.focus_part >= PANE_PART_ENTRY) {
+        int fi = u.focus_index + (int)shift;
+        uint32_t nc = active_list_count(a);
+        if (fi >= (int)nc) fi = (int)nc - 1;
+        pane->focus_index = fi;
+        pane->actions_index = fi;
+    } else {
+        pane->focus_index = u.focus_index;
+        pane->actions_index = -1;
+    }
     pane->tab_scroll[u.tab] = u.scroll_y;
     clear_pane_undo(&u);
     calculator_bump_list(a);
@@ -2063,7 +2114,7 @@ void side_pane_paint(im_window *window, im_surface *surface, const Colors *c, im
         im_fixed val_line_h = scaled_dip(28, a->row.text_scale);
         int64_t scroll_y = pane_scroll_y(pane);
         uint32_t start = pane->cache_valid ? first_visible_row(pane, count, scroll_y) : 0;
-        int64_t y = (int64_t)pane->list_rect.top - scroll_y + (pane->cache_valid ? pane->prefix_y[start] : 0);
+        int64_t y = (int64_t)pane->list_rect.top - scroll_y + (pane->cache_valid ? pane_row_y(pane, start) : 0);
         char expr_str[22 * (HISTORY_EXPR_MAX + 4)];
         char val_str[22 * (HISTORY_RESULT_MAX + 4)];
 

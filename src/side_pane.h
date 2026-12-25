@@ -25,7 +25,7 @@ enum { PANE_LAYOUT_MAX = 64 };
 typedef struct {
     bool active, is_clear;
     PaneTab tab;
-    uint32_t index, count;
+    uint32_t index, count, post_count;
     HistoryEntry *hist_items;
     Num *mem_vals;
     uint8_t *mem_places;
@@ -102,9 +102,11 @@ typedef struct {
     int cached_tab_dpi;
     uint32_t cached_tab_scale;
 
-    /* Per-entry cached heights and prefix sums for O(log N) visibility lookup. */
+    /* Per-entry cached heights and Fenwick tree (BIT) deltas for O(log N) updates and lookups. */
     uint16_t cached_h[1000];
-    int64_t prefix_y[1001];
+    im_fixed cache_base_h;
+    int32_t row_delta[1000];
+    int64_t bit_delta[1001];
     uint64_t cache_gen;
     int cache_tab;
     int cache_width_dip;
@@ -114,6 +116,7 @@ typedef struct {
     bool cache_valid;
     uint32_t measure_count;
     uint32_t prefix_rebuilds;
+    uint32_t height_ops;
 
     /* Snapshot of live rendered pane items for capture layout.json emission. */
     RowItem layout_items[PANE_LAYOUT_MAX];
