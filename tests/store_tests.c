@@ -597,6 +597,31 @@ static bool places_ext(void) {
     return true;
 }
 
+static bool scientific_unfinished_store(void) {
+    Store *s = store_new();
+    CHECK(s);
+    sci_set_angle(&s->scientific, ANGLE_RAD);
+    sci_insert(&s->scientific, "π+sin(30+");
+    CHECK(sci_equals(&s->scientific) == CALC_UNFINISHED);
+    s->caret = s->scientific.caret;
+    Store *t = cycle(s);
+    CHECK(t && t->scientific.error == CALC_UNFINISHED && !t->scientific.finished);
+    CHECK(t->scientific.angle == ANGLE_RAD && t->scientific.caret == s->scientific.caret);
+    CHECK(txt_eq(t->scientific.text, "π+sin(30+") &&
+          txt_eq(t->scientific.display, calc_error_text(CALC_UNFINISHED)));
+    store_free(t);
+    sci_clear(&s->scientific);
+    sci_insert(&s->scientific, "sqrt(-1)");
+    CHECK(sci_equals(&s->scientific) == CALC_UNDEFINED);
+    s->caret = 2;
+    t = cycle(s);
+    CHECK(t && t->scientific.error == CALC_UNDEFINED && !t->scientific.finished);
+    CHECK(t->scientific.caret == 2 && txt_eq(t->scientific.display, calc_error_text(CALC_UNDEFINED)));
+    store_free(t);
+    store_free(s);
+    return true;
+}
+
 int im_main(void) {
     int argc = 0;
     char **args = im_args(&argc);
@@ -608,7 +633,10 @@ int im_main(void) {
             result = writer(&file, args[1]);
         store_file_close(&file);
     } else if (argc == 1) {
-        result = repeated_error() && lists() && resume() && converter() && refusal() && places_ext() ? 0 : 1;
+        result = repeated_error() && lists() && resume() && converter() && refusal() && places_ext() &&
+                         scientific_unfinished_store()
+                     ? 0
+                     : 1;
     }
     im_args_free(args);
     return result;

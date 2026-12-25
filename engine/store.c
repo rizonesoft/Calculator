@@ -194,7 +194,7 @@ static void scientific(Stream *r, Scientific *s, size_t *caret) {
     number(r, &s->ans);
     FIELD(s->angle, ANGLE_GRAD);
     FLAG(s->finished);
-    FIELD(s->error, CALC_SYNTAX);
+    FIELD(s->error, CALC_UNFINISHED);
     require(r, s->error != CALC_MEMORY);
     size_t length = TEXT(s->text);
     if (r->input) s->length = length;
@@ -202,6 +202,11 @@ static void scientific(Stream *r, Scientific *s, size_t *caret) {
     FIELD(*caret, length);
     if (r->error) return;
     require(r, ((unsigned char)s->text[*caret] & 192) != 128);
+    if (r->input) {
+        s->caret = *caret;
+        s->error_pos = 0;
+        s->has_error_pos = false;
+    }
     /* Clear resets the display but retains ans. A partially typed expression may
      * still show the previous result or the previous error until evaluation. */
     TEXT(s->display);
@@ -214,8 +219,8 @@ static void scientific(Stream *r, Scientific *s, size_t *caret) {
         valid = txt_eq(s->display, calc_error_text(s->error));
     else if (!s->finished) {
         valid |= txt_eq(s->display, "0");
-        for (int e = CALC_DIV_ZERO; e <= CALC_SYNTAX; e++)
-            valid |= txt_eq(s->display, calc_error_text(e));
+        for (int e = CALC_DIV_ZERO; e <= CALC_UNFINISHED; e++)
+            if (e != CALC_MEMORY) valid |= txt_eq(s->display, calc_error_text(e));
     }
     require(r, valid);
 }

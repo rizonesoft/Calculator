@@ -46,31 +46,11 @@ bool pad_scientific_text(Scientific *s, uint32_t value, uint32_t mods) {
     if (!s || (mods & ~(uint32_t)PAD_SHIFT_MOD)) return false;
     if ((value >= 'a' && value <= 'z') || (value >= 'A' && value <= 'Z') || value == ',' || value == ' ') {
         if (!s->finished && s->length >= SCI_MAX_EXPRESSION) return false;
-        sci_insert(s, (char[]){(char)value, 0});
+        sci_insert_at(s, (char[]){(char)value, 0});
         return true;
     }
     return pad_scientific(s, pad_input(PAD_SCI, true, value, mods));
 }
-
-static bool evaluate(Scientific *s) {
-    int depth = 0;
-    for (size_t i = 0; i < s->length; i++) {
-        if (s->text[i] == '(') depth++;
-        if (s->text[i] == ')') depth--;
-        if (depth < 0) break;
-    }
-    if (depth <= 0) return sci_equals(s) != CALC_MEMORY;
-    if ((size_t)depth > SCI_MAX_EXPRESSION - s->length) return false;
-    Scientific copy = *s;
-    while (depth--)
-        copy.text[copy.length++] = ')';
-    copy.text[copy.length] = 0;
-    if (sci_equals(&copy) == CALC_MEMORY) return false;
-    *s = copy;
-    return true;
-}
-
-static bool numeric(char c) { return (c >= '0' && c <= '9') || c == '.'; }
 
 bool pad_scientific(Scientific *s, int index) {
     const PadKey *k = pad_key(PAD_SCI, index);
@@ -82,24 +62,16 @@ bool pad_scientific(Scientific *s, int index) {
     case SCI_MEMORY:
         return sci_memory(s, (MemoryKey)index, 0) == CALC_OK;
     case SCI_CE:
-        if (s->length && numeric(s->text[s->length - 1])) {
-            do {
-                sci_backspace(s);
-            } while (s->length && numeric(s->text[s->length - 1]));
-        } else
-            sci_backspace(s);
+        sci_ce_at(s);
         break;
-    case SCI_ERASE: {
-        bool function = s->length && s->text[s->length - 1] == '(';
-        sci_backspace(s);
-        while (function && s->length && s->text[s->length - 1] >= 'a' && s->text[s->length - 1] <= 'z')
-            sci_backspace(s);
-    } break;
+    case SCI_ERASE:
+        sci_erase_at(s);
+        break;
     case SCI_EQUAL:
-        return evaluate(s);
+        return sci_equals(s) != CALC_MEMORY;
     default:
         if (!s->finished && txt_len(k->token) > SCI_MAX_EXPRESSION - s->length) return false;
-        sci_insert(s, k->token);
+        sci_insert_at(s, k->token);
     }
     return true;
 }

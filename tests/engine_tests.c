@@ -4001,8 +4001,211 @@ static void test_s15_foundation(void) {
     num_free(&eq);
 }
 
+static void test_s16_scientific_engine(void) {
+    History h;
+    history_init(&h);
+    Memory m = {0};
+    Scientific s;
+    CHECK(sci_init(&s, &h, &m));
+
+    /* 20 auto-closable unfinished expressions with exact expected results. */
+    static const struct { const char *in, *closed, *want; } closable[20] = {
+        {"(2+3", "(2+3)", "5"},
+        {"((1+2", "((1+2))", "3"},
+        {"sin(30", "sin(30)", "0.5"},
+        {"cos(60", "cos(60)", "0.5"},
+        {"tan(45", "tan(45)", "1"},
+        {"asin(0.5", "asin(0.5)", "30"},
+        {"acos(0.5", "acos(0.5)", "60"},
+        {"atan(1", "atan(1)", "45"},
+        {"sqrt(16", "sqrt(16)", "4"},
+        {"cbrt(27", "cbrt(27)", "3"},
+        {"root(32,5", "root(32,5)", "2"},
+        {"abs(-9", "abs(-9)", "9"},
+        {"log(1000", "log(1000)", "3"},
+        {"ln(exp(2", "ln(exp(2))", "2"},
+        {"2*(3+4", "2*(3+4)", "14"},
+        {"(2+3)*(4+5", "(2+3)*(4+5)", "45"},
+        {"sin(30)+sqrt(16", "sin(30)+sqrt(16)", "4.5"},
+        {"(1+(2+(3", "(1+(2+(3)))", "6"},
+        {"root(27,3)+abs(-1", "root(27,3)+abs(-1)", "4"},
+        {"(5%3)+(5 mod 3", "(5%3)+(5 mod 3)", "4"},
+    };
+    for (int i = 0; i < 20; i++) {
+        sci_clear(&s);
+        sci_set_angle(&s, ANGLE_DEG);
+        sci_insert(&s, closable[i].in);
+        CHECK(sci_equals(&s) == CALC_OK);
+        CHECK(s.finished && !s.has_error_pos && s.caret == s.length);
+        CHECK_TEXT(s.text, closable[i].closed);
+        CHECK_TEXT(s.display, closable[i].want);
+    }
+
+    /* 20 genuinely unfinished or malformed expressions with intact text and exact error_pos/caret. */
+    static const struct { const char *in; int err; size_t pos; } bad[20] = {
+        {"2+", CALC_UNFINISHED, 2},
+        {"2-", CALC_UNFINISHED, 2},
+        {"2*", CALC_UNFINISHED, 2},
+        {"2/", CALC_UNFINISHED, 2},
+        {"2^", CALC_UNFINISHED, 2},
+        {"5%", CALC_UNFINISHED, 2},
+        {"5 mod", CALC_UNFINISHED, 5},
+        {"-", CALC_UNFINISHED, 1},
+        {"+", CALC_UNFINISHED, 1},
+        {"√", CALC_UNFINISHED, 3},
+        {"sin", CALC_UNFINISHED, 3},
+        {"cos", CALC_UNFINISHED, 3},
+        {"log", CALC_UNFINISHED, 3},
+        {"sin(30+", CALC_UNFINISHED, 7},
+        {"2+(3*", CALC_UNFINISHED, 5},
+        {"root(8,", CALC_UNFINISHED, 7},
+        {"(", CALC_SYNTAX, 1},
+        {"()", CALC_SYNTAX, 1},
+        {"(2+3))", CALC_SYNTAX, 5},
+        {"2+@3", CALC_SYNTAX, 2},
+    };
+    for (int i = 0; i < 20; i++) {
+        sci_clear(&s);
+        sci_insert(&s, bad[i].in);
+        size_t hist_before = history_count(&h);
+        CHECK(sci_equals(&s) == bad[i].err);
+        CHECK(!s.finished && s.has_error_pos);
+        CHECK_TEXT(s.text, bad[i].in);
+        CHECK(s.error_pos == bad[i].pos && s.caret == bad[i].pos);
+        CHECK(history_count(&h) == hist_before);
+    }
+
+    /* Caret movement across multi-byte UTF-8 symbols, mid-insert, erase, and CE termination at 0. */
+    sci_clear(&s);
+    sci_insert(&s, "π×√9");
+    CHECK(s.caret == s.length);
+    sci_move_caret(&s, -1); /* before 9 */
+    sci_move_caret(&s, -1); /* before √ */
+    CHECK(s.caret == 4);
+    sci_insert_at(&s, "2");
+    CHECK_TEXT(s.text, "π×2√9");
+    sci_move_caret(&s, -2); /* Home */
+    CHECK(s.caret == 0);
+    sci_ce_at(&s); /* must terminate cleanly without modifying text */
+    CHECK(s.caret == 0);
+    CHECK_TEXT(s.text, "π×2√9");
+    sci_move_caret(&s, 2); /* End */
+    CHECK(s.caret == s.length);
+    sci_insert_at(&s, "+sin(");
+    sci_erase_at(&s); /* removes whole sin( */
+    CHECK_TEXT(s.text, "π×2√9+");
+    sci_backspace_at(&s);
+    sci_insert_at(&s, "+123+45");
+    sci_set_caret(&s, s.length - 3); /* after 123, before +45 */
+    sci_ce_at(&s); /* removes 123 only, preserves prefix and +45 */
+    CHECK_TEXT(s.text, "π×2√9++45");
+    /* Snapping inside UTF-8 continuation bytes moves back to lead byte. */
+    sci_set_caret(&s, 1);
+    CHECK(s.caret == 0);
+
+    /* Mid-expression sci_recall_at preserves both halves, negative and fractional wrapping, and overflow refusal. */
+    sci_clear(&s);
+    sci_insert(&s, "2+3");
+    sci_set_caret(&s, 2); /* between + and 3 */
+    Num neg_third = num_error(CALC_OK);
+    Num one = num_from_i64(1), neg_three = num_from_i64(-3);
+    neg_third = num_div(&one, &neg_three);
+    num_free(&one); num_free(&neg_three);
+    CHECK(sci_recall_at(&s, &neg_third) == CALC_OK);
+    CHECK_TEXT(s.text, "2+(-1/3)3");
+    num_free(&neg_third);
+    Num huge = num_from_decimal_exact("1", 1, false, 1233);
+    CHECK(sci_recall_at(&s, &huge) == CALC_OVERFLOW);
+    CHECK_TEXT(s.text, "2+(-1/3)3");
+    num_free(&huge);
+
+    /* History recall, mid-expression edit, re-evaluation, and angle restoration. */
+    sci_clear(&s);
+    sci_set_angle(&s, ANGLE_DEG);
+    sci_insert(&s, "sin(30)+1");
+    CHECK(sci_equals(&s) == CALC_OK);
+    CHECK_TEXT(s.display, "1.5");
+    const HistoryEntry *deg_entry = history_get(&h, 0);
+    sci_set_angle(&s, ANGLE_RAD);
+    CHECK(sci_recall_expression(&s, deg_entry) == CALC_OK && s.angle == ANGLE_DEG);
+    sci_set_caret(&s, 6); /* between 0 and ) */
+    sci_backspace_at(&s);
+    sci_backspace_at(&s);
+    sci_insert_at(&s, "90");
+    CHECK_TEXT(s.text, "sin(90)+1");
+    CHECK(sci_equals(&s) == CALC_OK && txt_eq(s.display, "2"));
+
+    /* Ctrl+K inserts pi; post-equals operator continues from exact ans, digit starts fresh. */
+    sci_clear(&s);
+    int pi_idx = pad_input(PAD_SCI, false, 'K', PAD_CTRL_MOD);
+    CHECK(pi_idx >= 0 && pad_scientific(&s, pi_idx));
+    CHECK_TEXT(s.text, "(pi)");
+    sci_clear(&s);
+    sci_insert(&s, "1/3");
+    CHECK(sci_equals(&s) == CALC_OK);
+    sci_insert_at(&s, "*");
+    sci_insert_at(&s, "3");
+    CHECK_TEXT(s.text, "ans*3");
+    CHECK(sci_equals(&s) == CALC_OK && txt_eq(s.display, "1"));
+    sci_insert_at(&s, "7");
+    CHECK_TEXT(s.text, "7");
+
+    /* CALC_MEMORY / history-add failure rollback leaves s and history intact without setting error_pos. */
+    sci_clear(&s);
+    sci_insert(&s, "(2+3");
+    size_t hist_before = history_count(&h);
+    size_t last = calc_allocation_count();
+    (void)last;
+    calc_fail_allocation(1, true);
+    CHECK(sci_equals(&s) == CALC_MEMORY);
+    calc_fail_allocation(0, false);
+    CHECK_TEXT(s.text, "(2+3");
+    CHECK(!s.finished && !s.has_error_pos && history_count(&h) == hist_before);
+
+    /* sci_paste_expression validates atomically and rejects bad UTF-8, NUL, control, oversized, nested, prose. */
+    sci_clear(&s);
+    sci_insert(&s, "1+");
+    CHECK(sci_paste_expression(&s, "root(32,5)", 10) == CALC_OK);
+    CHECK_TEXT(s.text, "1+root(32,5)");
+    CHECK(sci_paste_expression(&s, "1\0+2", 4) == CALC_SYNTAX);
+    CHECK(sci_paste_expression(&s, "\xFF\xFE", 2) == CALC_SYNTAX);
+    CHECK(sci_paste_expression(&s, "1\n2", 3) == CALC_SYNTAX);
+    CHECK(sci_paste_expression(&s, "hello", 5) == CALC_SYNTAX);
+    CHECK(sci_paste_expression(&s, "12 apples", 9) == CALC_SYNTAX);
+    CHECK(sci_paste_expression(&s, "2+", 2) == CALC_UNFINISHED);
+    char big[SCI_MAX_EXPRESSION + 2];
+    memset(big, '1', sizeof big);
+    CHECK(sci_paste_expression(&s, big, SCI_MAX_EXPRESSION + 1) == CALC_OVERFLOW);
+    char deep[220];
+    for (int i = 0; i < 105; i++) deep[i] = '(';
+    deep[105] = '1';
+    for (int i = 0; i < 105; i++) deep[106 + i] = ')';
+    CHECK(sci_paste_expression(&s, deep, 211) == CALC_SYNTAX);
+    CHECK_TEXT(s.text, "1+root(32,5)");
+
+    /* Deep auto-close overflow on sci_equals keeps original text. */
+    sci_clear(&s);
+    memset(big, '(', SCI_MAX_EXPRESSION);
+    big[SCI_MAX_EXPRESSION] = 0;
+    sci_insert(&s, big);
+    CHECK(sci_equals(&s) == CALC_OVERFLOW);
+    CHECK(s.length == SCI_MAX_EXPRESSION && !s.finished && s.has_error_pos);
+
+    /* RAD vs DEG inverse trig. */
+    sci_clear(&s);
+    sci_set_angle(&s, ANGLE_RAD);
+    sci_insert(&s, "asin(1)*2");
+    CHECK(sci_equals(&s) == CALC_OK);
+    CHECK_TEXT(s.display, "3.1415926535897932384626433832795");
+
+    sci_free(&s);
+    memory_clear(&m);
+    history_clear(&h);
+}
+
 int im_main(void) {
     test_s15_foundation();
+    test_s16_scientific_engine();
     test_converter();
     test_converter_pairs();
     test_dates();

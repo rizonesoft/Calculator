@@ -15,10 +15,15 @@
 /* Evaluates text; ans may be NULL (then "ans" is 0). The result is poisoned on error:
  * CALC_SYNTAX for malformed text, otherwise the error of the calculation. */
 Num expr_eval(const char *text, size_t length, Angle angle, const Num *ans);
+/* Like expr_eval, distinguishing CALC_UNFINISHED from CALC_SYNTAX and recording the error byte offset. */
+Num expr_eval_at(const char *text, size_t length, Angle angle, const Num *ans, size_t *out_error_pos);
 
 typedef struct {
     char text[SCI_MAX_EXPRESSION + 1];
     size_t length;
+    size_t caret;
+    size_t error_pos;
+    bool has_error_pos;
     Angle angle;
     Num ans;
     int error;
@@ -31,14 +36,23 @@ typedef struct {
 bool sci_init(Scientific *s, History *history, Memory *memory);
 int sci_recall_expression(Scientific *s, const HistoryEntry *entry);
 int sci_recall(Scientific *s, const Num *saved);
+int sci_recall_at(Scientific *s, const Num *saved);
 int sci_memory(Scientific *s, MemoryKey key, int index);
 void sci_free(Scientific *s);
 void sci_set_angle(Scientific *s, Angle angle);
+void sci_set_caret(Scientific *s, size_t pos);
+/* delta: -1 left one codepoint, +1 right one codepoint, -2 Home, +2 End. */
+void sci_move_caret(Scientific *s, int delta);
 /* Appends text (a key, or a pasted expression); text past the length limit is dropped. */
 void sci_insert(Scientific *s, const char *text);
+void sci_insert_at(Scientific *s, const char *text);
 void sci_backspace(Scientific *s);   /* removes the last character, or the last whole UTF-8 sign */
+void sci_backspace_at(Scientific *s);
+void sci_ce_at(Scientific *s);
+void sci_erase_at(Scientific *s);
+int sci_paste_expression(Scientific *s, const char *text, size_t length);
 void sci_clear(Scientific *s);
 /* Evaluates the text; on success the result becomes ans and is recorded in the history. Returns the
- * error. A calculation error is shown and kept in s->error; when memory runs out (CALC_MEMORY)
- * nothing at all is changed. */
+ * error. Auto-closes valid open brackets on success only; preserves original text on error, and when
+ * memory runs out (CALC_MEMORY) nothing at all is changed. */
 int sci_equals(Scientific *s);

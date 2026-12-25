@@ -3,11 +3,14 @@
 #include <impossible/base.h>
 
 typedef struct {
-    const char *p, *end;
+    const char *start, *p, *end;
     int depth;
     const char *number_end;     /* end of the last number literal, so 1 2 is not 1 times 2 */
     Angle angle;
     const Num *ans;
+    size_t err_pos;
+    bool has_err;
+    bool distinguish_unfinished;
 } Parser;
 
 typedef Num (*Binary)(const Num *, const Num *);
@@ -15,8 +18,18 @@ typedef Num (*Binary)(const Num *, const Num *);
 static Num parse_expr(Parser *P);
 static Num parse_unary(Parser *P);
 
-static Num syntax(void) {
-    return num_error(CALC_SYNTAX);
+static Num fail_at(Parser *P, int err, const char *where) {
+    if (!P->has_err) {
+        size_t len = (size_t)(P->end - P->start);
+        size_t pos = where >= P->start ? (size_t)(where - P->start) : 0;
+        P->err_pos = pos <= len ? pos : len;
+        P->has_err = true;
+    }
+    return num_error(err);
+}
+
+static Num eof_err(Parser *P) {
+    return fail_at(P, P->distinguish_unfinished ? CALC_UNFINISHED : CALC_SYNTAX, P->end);
 }
 
 static void skip_space(Parser *P) {
@@ -106,15 +119,17 @@ static Num parse_number(Parser *P) {
     }
     P->p = q;
     P->number_end = q;
-    return num_parse(start, (size_t)(q - start));
+    Num v = num_parse(start, (size_t)(q - start));
+    if (num_err(&v) && !P->has_err) fail_at(P, num_err(&v), start);
+    return v;
 }
 
-static Num call_function(Parser *P, const char *name, Num a, Num b, int argc) {
+static Num call_function(Parser *P, const char *name, const char *word_start, Num a, Num b, int argc) {
     bool two = txt_eq(name, "root");
     if (argc != (two ? 2 : 1)) {
         num_free(&a);
         num_free(&b);
-        return syntax();
+        return fail_at(P, CALC_SYNTAX, word_start);
     }
     if (two) return binary(num_root, a, b);
     num_free(&b);
@@ -131,7 +146,7 @@ static Num call_function(Parser *P, const char *name, Num a, Num b, int argc) {
     if (txt_eq(name, "acos")) return with_angle(num_acos, P, a);
     if (txt_eq(name, "atan")) return with_angle(num_atan, P, a);
     num_free(&a);
-    return syntax();
+    return fail_at(P, CALC_SYNTAX, word_start);
 }
 
 static bool is_function_name(const char *name) {
@@ -146,17 +161,18 @@ static bool is_function_name(const char *name) {
 static Num parse_postfix(Parser *P);
 
 static Num parse_word(Parser *P) {
+    const char *word_start = P->p;
     char name[16];
     size_t n = word_at(P->p, P->end, name, sizeof name);
-    if (n >= sizeof name) return syntax();
+    if (n >= sizeof name) return fail_at(P, CALC_SYNTAX, word_start);
     P->p += n;
     if (txt_eq(name, "pi")) return num_pi();
     if (txt_eq(name, "e")) return num_e();
     if (txt_eq(name, "ans")) return P->ans ? num_copy(P->ans) : num_zero();
-    if (!is_function_name(name)) return syntax();
+    if (!is_function_name(name)) return fail_at(P, CALC_SYNTAX, word_start);
     if (txt_eq(name, "log") && P->end - P->p >= 3 && P->p[0] == '1' && P->p[1] == '0' && P->p[2] == '(') P->p += 2;
     skip_space(P);
-    if (!match(P, "(")) return syntax();
+    if (!match(P, "(")) return P->p >= P->end ? eof_err(P) : fail_at(P, CALC_SYNTAX, P->p);
     Num a = parse_expr(P), b = num_zero();
     int argc = 1;
     skip_space(P);
@@ -169,7 +185,7 @@ static Num parse_word(Parser *P) {
     if (!num_err(&a) && !num_err(&b) && !match(P, ")")) {
         num_free(&a);
         num_free(&b);
-        return syntax();
+        return P->p >= P->end ? eof_err(P) : fail_at(P, CALC_SYNTAX, P->p);
     }
     if (num_err(&a) || num_err(&b)) {
         Num bad = num_error(num_err(&a) ? num_err(&a) : num_err(&b));
@@ -177,12 +193,12 @@ static Num parse_word(Parser *P) {
         num_free(&b);
         return bad;
     }
-    return call_function(P, name, a, b, argc);
+    return call_function(P, name, word_start, a, b, argc);
 }
 
 static Num parse_primary(Parser *P) {
     skip_space(P);
-    if (P->p >= P->end) return syntax();
+    if (P->p >= P->end) return eof_err(P);
     char c = *P->p;
     if (is_digit(c) || c == '.') return parse_number(P);
     if (c == '(') {
@@ -191,14 +207,14 @@ static Num parse_primary(Parser *P) {
         skip_space(P);
         if (!num_err(&v) && !match(P, ")")) {
             num_free(&v);
-            return syntax();
+            return P->p >= P->end ? eof_err(P) : fail_at(P, CALC_SYNTAX, P->p);
         }
         return v;
     }
     if (match(P, "\xCF\x80")) return num_pi();                  /* pi sign */
     if (match(P, "\xE2\x88\x9A")) return unary(num_sqrt, parse_postfix(P));   /* square root sign */
     if (is_letter(c)) return parse_word(P);
-    return syntax();
+    return fail_at(P, CALC_SYNTAX, P->p);
 }
 
 static Num parse_postfix(Parser *P) {
@@ -225,7 +241,7 @@ static Num parse_power(Parser *P) {
 static Num parse_unary(Parser *P) {
     if (++P->depth > SCI_MAX_DEPTH) {
         P->depth--;
-        return syntax();
+        return fail_at(P, CALC_SYNTAX, P->p);
     }
     skip_space(P);
     Num r;
@@ -270,7 +286,7 @@ static Num parse_term(Parser *P) {
 static Num parse_expr(Parser *P) {
     if (++P->depth > SCI_MAX_DEPTH) {
         P->depth--;
-        return syntax();
+        return fail_at(P, CALC_SYNTAX, P->p);
     }
     Num left = parse_term(P);
     for (;;) {
@@ -286,16 +302,94 @@ static Num parse_expr(Parser *P) {
     return left;
 }
 
-Num expr_eval(const char *text, size_t length, Angle angle, const Num *ans) {
-    if (length > SCI_MAX_EXPRESSION) return num_error(CALC_OVERFLOW);
-    Parser P = {text, text + length, 0, NULL, angle, ans};
+static Num eval_internal(const char *text, size_t length, Angle angle, const Num *ans,
+                         bool distinguish_unfinished, size_t *out_error_pos) {
+    if (length > SCI_MAX_EXPRESSION) {
+        if (out_error_pos) *out_error_pos = length;
+        return num_error(CALC_OVERFLOW);
+    }
+    Parser P = {text, text, text + length, 0, NULL, angle, ans, 0, false, distinguish_unfinished};
     Num r = parse_expr(&P);
     skip_space(&P);
     if (!num_err(&r) && P.p != P.end) {
         num_free(&r);
-        return syntax();
+        r = fail_at(&P, CALC_SYNTAX, P.p);
     }
+    if (out_error_pos) *out_error_pos = P.has_err ? P.err_pos : length;
     return r;
+}
+
+Num expr_eval(const char *text, size_t length, Angle angle, const Num *ans) {
+    return eval_internal(text, length, angle, ans, false, NULL);
+}
+
+Num expr_eval_at(const char *text, size_t length, Angle angle, const Num *ans, size_t *out_error_pos) {
+    return eval_internal(text, length, angle, ans, true, out_error_pos);
+}
+
+static bool numeric_char(char c) {
+    return (c >= '0' && c <= '9') || c == '.';
+}
+
+static size_t snap_caret(const Scientific *s, size_t pos) {
+    if (pos > s->length) pos = s->length;
+    while (pos > 0 && ((unsigned char)s->text[pos] & 0xC0) == 0x80) pos--;
+    return pos;
+}
+
+void sci_set_caret(Scientific *s, size_t pos) {
+    if (!s) return;
+    s->caret = snap_caret(s, pos);
+}
+
+void sci_move_caret(Scientific *s, int delta) {
+    if (!s) return;
+    size_t pos = snap_caret(s, s->caret);
+    if (delta == -2) pos = 0;
+    else if (delta == 2) pos = s->length;
+    else if (delta < 0 && pos > 0) {
+        do {
+            pos--;
+        } while (pos > 0 && ((unsigned char)s->text[pos] & 0xC0) == 0x80);
+    } else if (delta > 0 && pos < s->length) {
+        do {
+            pos++;
+        } while (pos < s->length && ((unsigned char)s->text[pos] & 0xC0) == 0x80);
+    }
+    s->caret = pos;
+}
+
+static bool valid_utf8_text(const char *text, size_t length) {
+    size_t i = 0;
+    while (i < length) {
+        unsigned char c = (unsigned char)text[i];
+        if (c == 0 || (c < 32 && c != '\t')) return false;
+        if (c < 0x80) {
+            i++;
+            continue;
+        }
+        uint32_t cp = 0;
+        size_t need = 0;
+        uint32_t min_cp = 0;
+        if ((c & 0xE0) == 0xC0) {
+            cp = c & 0x1Fu; need = 2; min_cp = 0x80u;
+        } else if ((c & 0xF0) == 0xE0) {
+            cp = c & 0x0Fu; need = 3; min_cp = 0x800u;
+        } else if ((c & 0xF8) == 0xF0) {
+            cp = c & 0x07u; need = 4; min_cp = 0x10000u;
+        } else {
+            return false;
+        }
+        if (i + need > length) return false;
+        for (size_t j = 1; j < need; j++) {
+            unsigned char b = (unsigned char)text[i + j];
+            if ((b & 0xC0) != 0x80) return false;
+            cp = (cp << 6) | (b & 0x3Fu);
+        }
+        if (cp < min_cp || cp > 0x10FFFFu || (cp >= 0xD800u && cp <= 0xDFFFu)) return false;
+        i += need;
+    }
+    return true;
 }
 
 bool sci_init(Scientific *s, History *history, Memory *memory) {
@@ -336,46 +430,164 @@ static bool continues_result(const char *text) {
     return txt_eq(text, "-") || txt_eq(text, "\xE2\x88\x92");
 }
 
-void sci_insert(Scientific *s, const char *text) {
+static void clear_error_pos(Scientific *s) {
+    s->error_pos = 0;
+    s->has_error_pos = false;
+}
+
+void sci_insert_at(Scientific *s, const char *text) {
     if (s->finished) {
         /* After a result, an operator continues from it and anything else starts afresh. */
         bool continues = continues_result(text);
         s->text[0] = 0;
         s->length = 0;
+        s->caret = 0;
         s->finished = false;
         if (continues) {
-            sci_insert(s, "ans");
-            if (is_letter(text[0])) sci_insert(s, " ");       /* ans mod 2, not ansmod2 */
+            sci_insert_at(s, "ans");
+            if (is_letter(text[0])) sci_insert_at(s, " ");       /* ans mod 2, not ansmod2 */
         }
     }
+    s->caret = snap_caret(s, s->caret);
     s->error = CALC_OK;
+    clear_error_pos(s);
     size_t bytes = txt_utf8_prefix(text, SCI_MAX_EXPRESSION - s->length);
-    memmove(s->text + s->length, text, bytes);
+    memmove(s->text + s->caret + bytes, s->text + s->caret, s->length - s->caret);
+    memmove(s->text + s->caret, text, bytes);
+    s->caret += bytes;
     s->length += bytes;
     s->text[s->length] = 0;
 }
 
-void sci_backspace(Scientific *s) {
-    s->finished = false;
+void sci_insert(Scientific *s, const char *text) {
+    if (!s->finished) s->caret = s->length;
+    sci_insert_at(s, text);
+}
+
+void sci_backspace_at(Scientific *s) {
+    if (s->finished) {
+        s->finished = false;
+        s->caret = s->length;
+    }
+    s->caret = snap_caret(s, s->caret);
     s->error = CALC_OK;
-    if (s->length == 0) return;
+    clear_error_pos(s);
+    if (s->caret == 0) return;
+    size_t start = s->caret;
     do {
-        s->length--;
-    } while (s->length > 0 && ((unsigned char)s->text[s->length] & 0xC0) == 0x80);
+        start--;
+    } while (start > 0 && ((unsigned char)s->text[start] & 0xC0) == 0x80);
+    size_t drop = s->caret - start;
+    memmove(s->text + start, s->text + s->caret, s->length - s->caret);
+    s->caret = start;
+    s->length -= drop;
     s->text[s->length] = 0;
+}
+
+void sci_backspace(Scientific *s) {
+    if (!s->finished) s->caret = s->length;
+    sci_backspace_at(s);
+}
+
+void sci_ce_at(Scientific *s) {
+    if (!s) return;
+    if (s->finished) {
+        sci_clear(s);
+        return;
+    }
+    s->caret = snap_caret(s, s->caret);
+    if (s->caret > 0 && numeric_char(s->text[s->caret - 1])) {
+        do {
+            sci_backspace_at(s);
+        } while (s->caret > 0 && numeric_char(s->text[s->caret - 1]));
+    } else if (s->caret > 0) {
+        sci_backspace_at(s);
+    }
+}
+
+void sci_erase_at(Scientific *s) {
+    if (!s) return;
+    if (s->finished) {
+        s->finished = false;
+        s->caret = s->length;
+    }
+    s->caret = snap_caret(s, s->caret);
+    bool function = s->caret > 0 && s->text[s->caret - 1] == '(';
+    sci_backspace_at(s);
+    while (function && s->caret > 0 && s->text[s->caret - 1] >= 'a' && s->text[s->caret - 1] <= 'z')
+        sci_backspace_at(s);
 }
 
 void sci_clear(Scientific *s) {
     s->length = 0;
+    s->caret = 0;
     s->text[0] = 0;
     s->error = CALC_OK;
+    clear_error_pos(s);
     s->finished = false;
     txt_set(s->display, sizeof s->display, "0");
 }
 
+static bool needs_operand_at(const char *text, size_t n, bool include_open) {
+    while (n && (text[n - 1] == ' ' || text[n - 1] == '\t'))
+        n--;
+    if (!n) return false;
+    if (include_open && text[n - 1] == '(') return true;
+    static const char *const operators[] = {",", "+", "-", "*", "/", "%", "^", "−", "×", "÷", "√"};
+    for (size_t i = 0; i < sizeof operators / sizeof *operators; i++) {
+        size_t len = txt_len(operators[i]);
+        if (n >= len && !memcmp(text + n - len, operators[i], len)) return true;
+    }
+    char word[4];
+    return n >= 3 && word_at(text + n - 3, text + n, word, sizeof word) == 3 && txt_eq(word, "mod");
+}
+
+int sci_paste_expression(Scientific *s, const char *text, size_t length) {
+    if (!s || !text || !length) return CALC_SYNTAX;
+    if (!valid_utf8_text(text, length)) return CALC_SYNTAX;
+    size_t used = s->finished ? 0 : s->length;
+    if (length > SCI_MAX_EXPRESSION - used) return CALC_OVERFLOW;
+    size_t ep = 0;
+    Num dry = eval_internal(text, length, s->angle, &s->ans, true, &ep);
+    int err = num_err(&dry);
+    num_free(&dry);
+    if (err == CALC_SYNTAX || err == CALC_UNFINISHED || err == CALC_MEMORY) return err;
+    char buf[SCI_MAX_EXPRESSION + 1];
+    memcpy(buf, text, length);
+    buf[length] = 0;
+    sci_insert_at(s, buf);
+    return CALC_OK;
+}
+
 int sci_equals(Scientific *s) {
     if (s->length == 0) return CALC_OK;
-    Num r = expr_eval(s->text, s->length, s->angle, &s->ans);
+    int depth = 0;
+    for (size_t i = 0; i < s->length; i++) {
+        if (s->text[i] == '(') depth++;
+        if (s->text[i] == ')') depth--;
+        if (depth < 0) break;
+    }
+    char closed[SCI_MAX_EXPRESSION + 1];
+    const char *eval_text = s->text;
+    size_t eval_len = s->length;
+    if (depth > 0) {
+        if ((size_t)depth > SCI_MAX_EXPRESSION - s->length) {
+            s->finished = false;
+            s->error = CALC_OVERFLOW;
+            s->error_pos = s->length;
+            s->caret = s->length;
+            s->has_error_pos = true;
+            txt_set(s->display, sizeof s->display, calc_error_text(CALC_OVERFLOW));
+            return CALC_OVERFLOW;
+        }
+        memcpy(closed, s->text, s->length);
+        for (int i = 0; i < depth; i++) closed[s->length + (size_t)i] = ')';
+        eval_len = s->length + (size_t)depth;
+        closed[eval_len] = 0;
+        eval_text = closed;
+    }
+    size_t ep = eval_len;
+    Num r = eval_internal(eval_text, eval_len, s->angle, &s->ans, true, &ep);
     int err = num_err(&r);
     char shown[NUM_TEXT_MAX];
     if (!err) err = num_to_text(&r, shown, sizeof shown);
@@ -384,43 +596,39 @@ int sci_equals(Scientific *s) {
         return err;
     }
     if (err) {
+        if (depth > 0 && err == CALC_SYNTAX && ep == s->length && needs_operand_at(s->text, s->length, false))
+            err = CALC_UNFINISHED;
         s->finished = false;
         s->error = err;
+        s->error_pos = ep <= s->length ? ep : s->length;
+        s->caret = snap_caret(s, s->error_pos);
+        s->has_error_pos = true;
         txt_set(s->display, sizeof s->display, calc_error_text(err));
         num_free(&r);
         return err;
     }
-    err = history_add_scientific(s->history, s->text, shown, &r, &s->ans, s->angle);
+    err = history_add_scientific(s->history, eval_text, shown, &r, &s->ans, s->angle);
     if (err) {
         num_free(&r);
         return err;
+    }
+    if (eval_text == closed) {
+        memcpy(s->text, closed, eval_len + 1);
+        s->length = eval_len;
     }
     txt_set(s->display, sizeof s->display, shown);
     num_free(&s->ans);
     s->ans = r;
     s->error = CALC_OK;
+    clear_error_pos(s);
+    s->caret = s->length;
     s->finished = true;
     return CALC_OK;
 }
 
-static bool needs_operand(const Scientific *s) {
-    if (s->finished) return false;
-    size_t n = s->length;
-    while (n && (s->text[n - 1] == ' ' || s->text[n - 1] == '\t'))
-        n--;
-    if (!n) return false;
-    static const char *const operators[] = {"(", ",", "+", "-", "*", "/", "%", "^", "−", "×", "÷", "√"};
-    for (size_t i = 0; i < sizeof operators / sizeof *operators; i++) {
-        size_t len = txt_len(operators[i]);
-        if (n >= len && !memcmp(s->text + n - len, operators[i], len)) return true;
-    }
-    char word[4];
-    return n >= 3 && word_at(s->text + n - 3, s->text + n, word, sizeof word) == 3 && txt_eq(word, "mod");
-}
-
 /* Insert an independent exact operand. Later list edits and ans changes must
  * not affect this calculation. Reject a fraction that cannot fit intact. */
-static int insert_saved(Scientific *s, const Num *v) {
+static int insert_saved_at(Scientific *s, const Num *v) {
     size_t digits = 0, divisor = 0;
     char *n = big_to_decimal(&v->n.m, &digits);
     if (!n) return CALC_MEMORY;
@@ -433,13 +641,13 @@ static int insert_saved(Scientific *s, const Num *v) {
     else if (required > SCI_MAX_EXPRESSION - s->length)
         err = CALC_OVERFLOW;
     else {
-        sci_insert(s, v->n.neg ? "(-" : "(");
-        sci_insert(s, n);
+        sci_insert_at(s, v->n.neg ? "(-" : "(");
+        sci_insert_at(s, n);
         if (fraction) {
-            sci_insert(s, "/");
-            sci_insert(s, d);
+            sci_insert_at(s, "/");
+            sci_insert_at(s, d);
         }
-        sci_insert(s, ")");
+        sci_insert_at(s, ")");
     }
     calc_free(n);
     calc_free(d);
@@ -462,9 +670,12 @@ int sci_recall_expression(Scientific *s, const HistoryEntry *entry) {
     return CALC_OK;
 }
 
-int sci_recall(Scientific *s, const Num *saved) {
+int sci_recall_at(Scientific *s, const Num *saved) {
     if (!s || !saved) return CALC_INVALID;
-    if (needs_operand(s)) return insert_saved(s, saved);
+    if (!s->finished) {
+        s->caret = snap_caret(s, s->caret);
+        if (s->caret < s->length || needs_operand_at(s->text, s->caret, true)) return insert_saved_at(s, saved);
+    }
     Num copy = num_copy(saved);
     char shown[NUM_TEXT_MAX];
     int err = num_err(&copy);
@@ -476,11 +687,17 @@ int sci_recall(Scientific *s, const Num *saved) {
     num_free(&s->ans);
     s->ans = copy;
     s->error = CALC_OK;
+    clear_error_pos(s);
     txt_set(s->display, sizeof s->display, shown);
     txt_set(s->text, sizeof s->text, "ans");
     s->length = 3;
+    s->caret = 3;
     s->finished = true;
     return CALC_OK;
+}
+
+int sci_recall(Scientific *s, const Num *saved) {
+    return sci_recall_at(s, saved);
 }
 
 int sci_memory(Scientific *s, MemoryKey key, int index) {
