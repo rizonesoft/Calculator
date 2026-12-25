@@ -196,6 +196,9 @@ static bool prepare(im_window *w) {
     ResultMenu *m = a->result_menu;
     im_appearance appearance;
     if (im_host_appearance(&a->host, &appearance) != IM_HOST_OK) im_appearance_defaults(&appearance);
+    im_palette light_p = appearance.palette, dark_p = appearance.palette;
+    uint32_t fallback_light = calculator_colours(&light_p, FORCE_LIGHT).flyout_opaque;
+    uint32_t fallback_dark = calculator_colours(&dark_p, FORCE_DARK).flyout_opaque;
     calculator_colours(&appearance.palette, a->theme);
     int dpi = a->dpi;
     m->menu.ctx = w;
@@ -203,7 +206,7 @@ static bool prepare(im_window *w) {
     m->menu.work = (im_rect){0, 0, logical(a->width, dpi), logical(a->height, dpi)};
     m->menu.options = (im_menu_options){.font=&a->regular, .alloc=a->key_alloc, .palette=appearance.palette,
         .max_width=m->menu.work.right, .max_height=m->menu.work.bottom, .text_scale=a->row.text_scale,
-        .fallback_light=0xfff9fbfd, .fallback_dark=0xff2b323c, .reduced_motion=true};
+        .fallback_light=fallback_light, .fallback_dark=fallback_dark, .reduced_motion=true};
     im_fixed left = logical(box.x, dpi), right = logical(box.x + box.w, dpi);
     im_menu_layout layout;
     im_menu_row row;
