@@ -676,7 +676,9 @@ Beside the keys where there is room, over them where there is not.
 
 ## 16. Scientific
 
-> **Started:** 2026-12-25T08:56Z
+> **Started:** 2026-12-25T10:47Z
+
+**Corrected 2026-12-25:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-25T08:56Z; its review chain is kept as `docs/reviews/01-calculator/D01-T02-s16-chain1.md`.
 
 A whole expression, as one writes it.
 
