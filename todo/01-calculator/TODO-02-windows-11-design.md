@@ -677,6 +677,8 @@ Beside the keys where there is room, over them where there is not.
 
 ## 16. Scientific
 
+> **Started:** 2026-12-25T08:56Z
+
 A whole expression, as one writes it.
 
 **Phase:** 2
@@ -686,14 +688,22 @@ A whole expression, as one writes it.
 **Job:** write it down and have it worked out.
 **Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
 **Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
-**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files; untrusted pasted expressions, deep nesting, oversized text, malformed UTF-8, and allocation failure.
+
+**Corrected 2026-12-25:** SDK capability `text` is already ready (`python3 tools/sdk_ready.py --pinned text` exits 0 on pinned SDK `5e17f2fedfd8`).
+
+**Corrected 2026-12-25 (Engine contract):** Extend `Scientific` in `engine/expr.h` and `engine/expr.c` with UTF-8-safe byte `caret`, `error_pos`, and `has_error_pos`. Add `sci_set_caret`, `sci_move_caret`, `sci_delete_forward`, `sci_ce`, `sci_paste_expression` (atomic validation refusing non-expression or oversized text while preserving state), and `expr_eval_at` (distinguishing `CALC_UNFINISHED` from `CALC_SYNTAX` and recording exact error byte offset). Update `sci_insert` and `sci_backspace` to edit at `s->caret` while preserving append semantics when `caret == length`. Update `sci_equals` to auto-close unclosed `(` when valid and within `SCI_MAX_EXPRESSION`, committing the closed text on success and keeping `s->text` unchanged with `s->error_pos` and `s->caret` at the failure site on any error or `CALC_MEMORY`. Note that `engine/func.c:558` (`num_root(x, n)`), `engine/expr.c:116`, and `tests/engine_tests.c` use `root(x, n)` (radicand first, degree second, e.g. `root(32,5)=2` and `root(27,3)=3`); keep the engine's documented argument order rather than silently inverting it for the `design/SPEC.md:127` example `root(3, 8)`.
+
+**Corrected 2026-12-25 (UI, shell, clipboard, history, and capture):** Add `src/scientific.c` (registered in `CMakeLists.txt`), raise `RESULT` in `src/standard.h` from `29` to `47` (`body[RESULT + 3]`) for the 47-key `PAD_SCI` layout (5 memory + 42 scientific keys, Backspace icon at index 10), and wire `SCIENTIFIC_PAGE` in `src/standard.c`, `src/paint.c`, `src/clipboard.c`, `src/side_pane.c`, and `src/capture.c`. Render the `474 x 528` Scientific frame matching `design/SPEC.md` and `design/layout.json` (`DEG`/`RAD` in cyan `PAGE_ACTION` already coloured by `src/paint.c:159`, expression and editable caret readout shrinking 43 to 15 px with horizontal scroll keeping the caret visible, error message and error-position highlight without clearing text). Handle full pointer/touch/pen/keyboard input: click-to-place caret, `Left`/`Right`/`Home`/`End`, `Backspace`/`Delete`/`CE`/`Escape`, repeat on digits and Backspace, all keypad keys plus literal keyboard typing for every engine function including `cbrt`, `root`, and `ans`, and `DEG`/`RAD` switching preserving angle. In `src/clipboard.c`, copy exact `ans` when finished or `text` when editing; paste regional or plain numbers or validated expressions at the caret refusing invalid text without modifying state. In `src/side_pane.c`, dock at `row.min_width + 240` (`714` DIP) or fall back to the 62 percent narrow overlay; recall `HISTORY_SCIENTIFIC` expression, `previous`, and `angle` for mid-expression editing and re-evaluation, and recall `HISTORY_STANDARD`, `HISTORY_PROGRAMMER`, and `Memory` as exact operands. Wire `--design-state scientific` in `src/capture.c` through real calculations (`sin(30)+√(16)×2^3 =` and `32.5` in `DEG`).
+
+**Corrected 2026-12-25 (Verification):** Pass `check_native.py "Scientific"` in both themes (failing on a 1 px element shift). Cover a table of 40 unfinished expressions (auto-closed and genuinely unfinished), mid-expression caret edits, recall+edit+re-evaluate, angle persistence, `root(x, n)` and every engine function, and atomic paste refusal in `tests/engine_tests.c`. Cover live UI caret hit-testing/keyboard, DEG/RAD switching, clipboard copy/paste refusal, History/Memory integration, scale, and contrast in `tests/standard_tests.c`. Complete binding Claude Opus Design Check on light/dark Scientific frames (including editing caret, error highlight, and `RAD` states).
 
 **Build order:**
 
-1. Write `src/scientific.c`. Done when: the state passes.
-2. Try every function. Done when: each is reached.
+1. Add caret, `expr_eval_at`, auto-close `(` on equals, and `sci_paste_expression` in `engine/expr.h` and `engine/expr.c`. Done when: `tests/engine_tests.c` passes the 40-expression table and mid-expression/recall/refusal tests.
+2. Add `src/scientific.c` and integrate `src/standard.h`, `src/standard.c`, `src/paint.c`, `src/clipboard.c`, `src/side_pane.c`, `src/capture.c`, and `CMakeLists.txt`. Done when: `check_native.py "Scientific"` and `standard-tests` pass.
 
-- [ ] Build with an SDK that has digits of one width and tracking, by moving `sdk.json` to a green commit in a commit of its own when the pinned one lacks it. Done when: `python3 tools/sdk_ready.py --pinned text` exits 0 and the build passes. Cheaper substitute: an unpinned copy.
+- [x] Build with an SDK that has digits of one width and tracking, by moving `sdk.json` to a green commit in a commit of its own when the pinned one lacks it. Done when: `python3 tools/sdk_ready.py --pinned text` exits 0 and the build passes. Cheaper substitute: an unpinned copy.
 - [ ] Show and edit the whole expression in `src/scientific.c`. Done when: the state Scientific passes and the caret goes to any place in it. Cheaper substitute: the last number.
 - [ ] Insert each function, constant and bracket by key and by keyboard. Done when: the engine's whole function list is reached, cube root, n-th root and Ans by typing. Cheaper substitute: the keys only.
 - [ ] Switch degrees and radians. Done when: the same expression gives both results and the choice is kept. Cheaper substitute: degrees.
