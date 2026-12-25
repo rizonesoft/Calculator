@@ -46,7 +46,7 @@ title: "TODO-02 -- Calculator on Windows 11"
 | 10 | §10 | Windows 11 title bar | §9 | [x] |
 | 11 | §11 | Standard | §9, §2, §12 | [x] |
 | 12 | §12 | Backspace symbol | §9 | [x] |
-| 13 | §13 | Copy and paste | §11, T01 §2 | [ ] |
+| 13 | §13 | Copy and paste | §11, T01 §2 | [x] |
 | 14 | §14 | Navigation pane | §11, §5 | [ ] |
 | 15 | §15 | History and memory pane | §11, §3, §2 | [ ] |
 | 16 | §16 | Scientific | §13, §15 | [ ] |
@@ -586,6 +586,9 @@ Bound synchronous SDK busy retries to the current action with no deferred paste 
 - [x] Commit: `calculator: copy and paste`
 
 **Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-25 | §13 | aaa1f99b521229917ccd7c458586a338b0bd4052
+> **Review:** `docs/reviews/d01-t02-s13.json`
 
 ## 14. Navigation pane
 

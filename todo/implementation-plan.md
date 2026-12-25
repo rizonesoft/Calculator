@@ -48,7 +48,7 @@ Sections: 35 | Checklist items: 231
 | [x]    | D01 T02 §10 | Windows 11 title bar                        | display-session, caption, restore | 8     |
 | [x]    | D01 T02 §12 | Backspace symbol                            | display-session, sdk-backspace    | 6     |
 | [x]    | D01 T02 §11 | Standard                                    | display-session, text, region     | 9     |
-| [ ]    | D01 T02 §13 | Copy and paste                              | display-session, menus, clipboard | 7     |
+| [x]    | D01 T02 §13 | Copy and paste                              | display-session, menus, clipboard | 7     |
 | [ ]    | D01 T02 §14 | Navigation pane                             | display-session, nav              | 6     |
 | [ ]    | D01 T02 §15 | History and memory pane                     | display-session, scroll           | 14    |
 | [ ]    | D01 T02 §16 | Scientific                                  | display-session, text             | 7     |
@@ -88,6 +88,6 @@ Sections: 1 | Checklist items: 3
 | ------ | ----------- | ------------------- | -------- | ----- |
 | [ ]    | D01 T02 §28 | The operator's look | operator | 3     |
 
-Progress: 24/47 verified sections, 8 withdrawn, 3 ready to run now.
+Progress: 25/47 verified sections, 8 withdrawn, 2 ready to run now.
 
 Checklist: 164/293 items completed (includes Commit items).
