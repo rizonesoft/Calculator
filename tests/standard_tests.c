@@ -5458,14 +5458,363 @@ static void scientific_tests(void) {
     TEST(!a.pane.has_focus && a.focus == 28);
 
     /* Scientific scale, DPI relayout hit-test, and contrast smoke. */
+    if (a.pane.open) key(&w, 'H', IM_MOD_ALT);
+    TEST(!a.pane.open);
     TEST(calculator_switch(&w, SCIENTIFIC_PAGE));
+    im_appearance_defaults(&system_style);
+    a.host.now_ms = test_time;
+    a.host.appearance = appearance;
+    clock_ms = 0;
+
+    /* Round 1 #1: pasting 101 nested √ signs is refused atomically. */
+    key(&w, 27, 0);
+    type(&w, "2+");
+    size_t dr = 0;
+    for (int i = 0; i < 101; i++) {
+        memcpy(clipboard + dr, "\xE2\x88\x9A", 3);
+        dr += 3;
+    }
+    clipboard[dr++] = '1';
+    clipboard[dr] = 0;
+    key(&w, 'V', IM_MOD_CTRL);
+    TEST(txt_eq(a.sci.text, "2+") && a.notice && txt_eq(a.notice, "Syntax error"));
+
+    /* Round 1 #2: pasting +3+4 after finished 5 replaces instead of continuing ans. */
+    key(&w, 27, 0);
+    type(&w, "5");
+    key(&w, 13, 0);
+    txt_set(clipboard, sizeof clipboard, "+3+4");
+    key(&w, 'V', IM_MOD_CTRL);
+    TEST(txt_eq(a.sci.text, "+3+4"));
+    key(&w, 13, 0);
+    TEST(a.sci.finished && txt_eq(a.shown, "7"));
+
+    /* Round 1 #3: tracked EXPR_ROW rejects cancelled mouse drag, accepts touch, rejects cancelled pen. */
+    key(&w, 27, 0);
+    type(&w, "2+3");
+    key(&w, 13, 0);
+    TEST(a.sci.finished);
+    PadRect er, k7b;
+    TEST(calculator_bounds(&a, EXPR_ROW, &er) && calculator_bounds(&a, 19, &k7b));
+    w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_PRIMARY,
+                            .pointer_id = 0, .x = k7b.x + k7b.w / 2, .y = k7b.y + k7b.h / 2});
+    w.event(&w, &(im_event){.kind = IM_POINTER_MOVE, .pointer_id = 0,
+                            .x = er.x + er.w - 40, .y = er.y + er.h / 2});
+    TEST(a.down == NO_CONTROL);
+    w.event(&w, &(im_event){.kind = IM_POINTER_UP, .mouse_button = IM_MOUSE_BUTTON_PRIMARY,
+                            .pointer_id = 0, .x = er.x + er.w - 40, .y = er.y + er.h / 2});
+    TEST(a.sci.finished);
+    w.event(&w, &(im_event){.kind = IM_TOUCH_DOWN, .pointer_id = 42,
+                            .x = er.x + er.w - 40, .y = er.y + er.h / 2});
+    TEST(a.down == EXPR_ROW && a.pointer == 42);
+    w.event(&w, &(im_event){.kind = IM_TOUCH_UP, .pointer_id = 42,
+                            .x = er.x + er.w - 40, .y = er.y + er.h / 2});
+    TEST(!a.sci.finished && txt_eq(a.sci.text, "2+3"));
+    key(&w, 13, 0);
+    TEST(a.sci.finished && calculator_bounds(&a, EXPR_ROW, &er));
+    w.event(&w, &(im_event){.kind = IM_TOUCH_DOWN, .pointer_id = 43,
+                            .x = er.x + er.w - 40, .y = er.y + er.h / 2});
+    TEST(a.down == EXPR_ROW);
+    w.event(&w, &(im_event){.kind = IM_TOUCH_CANCEL, .pointer_id = 43});
+    TEST(a.down == NO_CONTROL);
+    w.event(&w, &(im_event){.kind = IM_TOUCH_UP, .pointer_id = 43,
+                            .x = er.x + er.w - 40, .y = er.y + er.h / 2});
+    TEST(a.sci.finished);
+
+    /* Round 1 #4: keyboard 2e-3 produces Unicode − and evaluates to 0.002. */
+    key(&w, 27, 0);
+    type(&w, "2e-3");
+    TEST(txt_eq(a.sci.text, "2e−3"));
+    key(&w, 13, 0);
+    TEST(a.sci.finished && txt_eq(a.shown, "0.002"));
+
+    /* Round 1 #5: keypad √x 9 ) % = gives 0.03, and √(9)! gives 6. */
+    key(&w, 27, 0);
+    click(&w, 15); /* √( */
+    click(&w, 21); /* 9 */
+    click(&w, 42); /* ) */
+    click(&w, 7);  /* % */
+    click(&w, 40); /* = */
+    TEST(a.sci.finished && txt_eq(a.shown, "0.03"));
+    key(&w, 27, 0);
+    click(&w, 15); /* √( */
+    type(&w, "9)!");
+    key(&w, 13, 0);
+    TEST(a.sci.finished && txt_eq(a.shown, "6"));
+
+    /* Round 1 #8: pasting 1/0 reaches sci_paste_expression and evaluates to div-by-zero. */
+    key(&w, 27, 0);
+    txt_set(clipboard, sizeof clipboard, "1/0");
+    key(&w, 'V', IM_MOD_CTRL);
+    TEST(txt_eq(a.sci.text, "1/0"));
+    key(&w, 13, 0);
+    TEST(!a.sci.finished && a.sci.error == CALC_DIV_ZERO && txt_eq(a.shown, "Cannot divide by zero"));
+
+    /* Round 1 #9: direct MR and Ctrl+R save Scientific undo. */
+    key(&w, 27, 0);
+    type(&w, "5");
+    click(&w, 4); /* MS */
+    key(&w, 27, 0);
+    type(&w, "2+");
+    click(&w, 1); /* MR */
+    TEST(txt_eq(a.sci.text, "2+(5)"));
+    key(&w, 'Z', IM_MOD_CTRL);
+    TEST(txt_eq(a.sci.text, "2+"));
+    key(&w, 'R', IM_MOD_CTRL);
+    TEST(txt_eq(a.sci.text, "2+(5)"));
+    key(&w, 'Z', IM_MOD_CTRL);
+    TEST(txt_eq(a.sci.text, "2+"));
+
+    /* Round 1 #10: allocation failure while saving undo aborts mutation and preserves prior undo. */
+    key(&w, 27, 0);
+    type(&w, "9+9");
+    key(&w, 27, 0); /* saves valid sci_undo="9+9" */
+    TEST(a.sci_undo.valid && txt_eq(a.sci_undo.text, "9+9"));
+    type(&w, "4+4");
+    calc_fail_allocation(1, true);
+    scientific_press(&w, 9); /* C */
+    calc_fail_allocation(0, false);
+    TEST(txt_eq(a.sci.text, "4+4") && a.sci_undo.valid && txt_eq(a.sci_undo.text, "9+9") &&
+         a.notice && txt_eq(a.notice, "Out of memory"));
+    calc_fail_allocation(1, true);
+    scientific_press(&w, 1); /* MR */
+    calc_fail_allocation(0, false);
+    TEST(txt_eq(a.sci.text, "4+4") && a.sci_undo.valid && txt_eq(a.sci_undo.text, "9+9") &&
+         a.notice && txt_eq(a.notice, "Out of memory"));
+    txt_set(clipboard, sizeof clipboard, "1+2");
+    calc_fail_allocation(2, true); /* alloc 1 is clipboard buffer; alloc 2 is sci_undo copy */
+    calculator_clipboard(&w, true);
+    calc_fail_allocation(0, false);
+    TEST(txt_eq(a.sci.text, "4+4") && a.sci_undo.valid && txt_eq(a.sci_undo.text, "9+9") &&
+         a.notice && txt_eq(a.notice, "Out of memory"));
+    if (!a.pane.open) key(&w, 'H', IM_MOD_ALT);
+    a.pane.tab = PANE_TAB_MEMORY;
+    TEST(paint_at(&w, 100));
+    a.pane.has_focus = true;
+    a.pane.focus_part = PANE_PART_ENTRY;
+    a.pane.focus_index = 0;
+    calc_fail_allocation(1, true);
+    key(&w, 13, 0); /* Enter recalls memory item 0 via side_pane recall_entry */
+    calc_fail_allocation(0, false);
+    TEST(txt_eq(a.sci.text, "4+4") && a.sci_undo.valid && txt_eq(a.sci_undo.text, "9+9") &&
+         a.notice && txt_eq(a.notice, "Out of memory"));
+    if (a.pane.open) key(&w, 'H', IM_MOD_ALT);
+
+    /* Round 1 #12 & #16: regional History expression formatting and exact regional click-to-caret byte offsets. */
+    im_number_format saved_fmt = a.format;
+    txt_set(a.format.decimal_sep, sizeof a.format.decimal_sep, ",");
+    txt_set(a.format.grouping_sep, sizeof a.format.grouping_sep, " ");
+    static const char *const ar_d[10] = {"٠", "١", "٢", "٣", "٤", "٥", "٦", "٧", "٨", "٩"};
+    for (int d = 0; d < 10; d++) txt_set(a.format.digits[d], sizeof a.format.digits[d], ar_d[d]);
+    key(&w, 27, 0);
+    type(&w, "root(٣٢;٥)+١,٥");
+    key(&w, 13, 0);
+    if (!a.pane.open) key(&w, 'H', IM_MOD_ALT);
+    a.pane.tab = PANE_TAB_HISTORY;
+    TEST(paint_at(&w, 100));
+    bool found_hist_sci = false;
+    for (int i = 0; i < a.pane.layout_count; i++) {
+        if (a.pane.layout_items[i].text && txt_eq(a.pane.layout_items[i].text, "root(٣٢;٥)+١,٥ ="))
+            found_hist_sci = true;
+    }
+    TEST(found_hist_sci);
+    if (a.pane.open) key(&w, 'H', IM_MOD_ALT);
+    /* Regional click-to-caret on unfinished root(٣٢;٥)+١,٥. */
+    key(&w, 27, 0);
+    type(&w, "root(٣٢;٥)+١,٥");
+    TEST(paint_at(&w, 100) && calculator_bounds(&a, RESULT, &rb));
+    int inset_r = 7;
+    int space_r = rb.w - 2 * inset_r;
+    im_text_style rstyle = calculator_style(&a, 600, true);
+    rstyle.font_size = 43 * IM_ONE;
+    char rdisp[256];
+    size_t rmap[SCI_MAX_EXPRESSION + 1];
+    scientific_format_expr(&a.format, a.sci.text, a.sci.length, rdisp, sizeof rdisp, rmap);
+    im_text_layout rfull;
+    int fsz = 43;
+    for (; fsz >= 15; fsz--) {
+        rstyle.font_size = fsz * IM_ONE;
+        if (!im_text_layout_build(&rfull, im_host_allocator(&a.host), rdisp, txt_len(rdisp), &rstyle)) break;
+        if (rfull.width <= space_r * IM_ONE || fsz == 15) break;
+        im_text_layout_destroy(&rfull);
+    }
+    im_fixed rbase = (rb.x + inset_r) * IM_ONE + (space_r * IM_ONE - rfull.width) - rstyle.letter_spacing;
+    im_text_layout_destroy(&rfull);
+    /* Click strictly left edge, after ',', after ';', and right edge. */
+    w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_PRIMARY,
+                            .x = rb.x + 2, .y = rb.y + rb.h / 2});
+    w.event(&w, &(im_event){.kind = IM_POINTER_UP, .mouse_button = IM_MOUSE_BUTTON_PRIMARY,
+                            .x = rb.x + 2, .y = rb.y + rb.h / 2});
+    TEST(a.sci.caret == 0);
+    const size_t reg_targets[] = {7, 8, 12, a.sci.length}; /* before ',', after ',', after '+', end */
+    for (size_t ti = 0; ti < sizeof reg_targets / sizeof reg_targets[0]; ti++) {
+        size_t want_eng = reg_targets[ti];
+        im_text_layout pl;
+        size_t dpos = rmap[want_eng];
+        if (im_text_layout_build(&pl, im_host_allocator(&a.host), rdisp, dpos, &rstyle)) {
+            int click_x = (int)((rbase + pl.width + IM_ONE / 2) / IM_ONE);
+            im_text_layout_destroy(&pl);
+            w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_PRIMARY,
+                                    .x = click_x, .y = rb.y + rb.h / 2});
+            w.event(&w, &(im_event){.kind = IM_POINTER_UP, .mouse_button = IM_MOUSE_BUTTON_PRIMARY,
+                                    .x = click_x, .y = rb.y + rb.h / 2});
+            TEST(a.sci.caret == want_eng);
+        }
+    }
+    a.format = saved_fmt;
+
+    /* Round 1 #14: real timer-driven digit and Backspace repeat with Escape, page switch, focus loss,
+     * pen/touch RESULT cancel, live 200% text scale, and 4 High Contrast themes. */
+    key(&w, 27, 0);
+    type(&w, "123");
+    TEST(calculator_bounds(&a, 19, &k7b)); /* digit 7 */
+    clock_ms = 1000;
+    w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_PRIMARY,
+                            .pointer_id = 11, .x = k7b.x + k7b.w / 2, .y = k7b.y + k7b.h / 2});
+    clock_ms += 450;
+    w.tick(&w);
+    clock_ms += 75;
+    w.tick(&w);
+    TEST(txt_eq(a.sci.text, "12377") && a.repeated);
+    w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 27}); /* Escape cancels active repeat */
+    w.event(&w, &(im_event){.kind = IM_KEY_UP, .key = 27});
+    TEST(a.down == NO_CONTROL);
+    clock_ms += 200;
+    w.tick(&w);
+    w.event(&w, &(im_event){.kind = IM_POINTER_UP, .mouse_button = IM_MOUSE_BUTTON_PRIMARY,
+                            .pointer_id = 11, .x = k7b.x + k7b.w / 2, .y = k7b.y + k7b.h / 2});
+    TEST(txt_eq(a.sci.text, "12377"));
+
+    PadRect kbs;
+    TEST(calculator_bounds(&a, 10, &kbs)); /* Backspace */
+    clock_ms = 2000;
+    w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_PRIMARY,
+                            .pointer_id = 12, .x = kbs.x + kbs.w / 2, .y = kbs.y + kbs.h / 2});
+    clock_ms += 450;
+    w.tick(&w);
+    clock_ms += 75;
+    w.tick(&w);
+    TEST(txt_eq(a.sci.text, "123"));
+    key(&w, '1', IM_MOD_ALT); /* page switch cancels repeat */
+    TEST(a.page == STANDARD_PAGE && a.down == NO_CONTROL);
+    clock_ms += 200;
+    w.tick(&w);
+    TEST(calculator_switch(&w, SCIENTIFIC_PAGE) && txt_eq(a.sci.text, "123"));
+
+    clock_ms = 3000;
+    w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_PRIMARY,
+                            .pointer_id = 13, .x = kbs.x + kbs.w / 2, .y = kbs.y + kbs.h / 2});
+    clock_ms += 450;
+    w.tick(&w);
+    TEST(txt_eq(a.sci.text, "12"));
+    w.event(&w, &(im_event){.kind = IM_WINDOW_FOCUS_LOST});
+    TEST(a.down == NO_CONTROL);
+    clock_ms += 200;
+    w.tick(&w);
+    TEST(txt_eq(a.sci.text, "12"));
+
+    /* Touch & pen cancellation on RESULT. */
+    TEST(calculator_bounds(&a, RESULT, &rb));
+    sci_set_caret(&a.sci, 1);
+    a.focus = NO_CONTROL;
+    w.event(&w, &(im_event){.kind = IM_TOUCH_DOWN, .pointer_id = 20, .x = rb.x + 12, .y = rb.y + rb.h / 2});
+    w.event(&w, &(im_event){.kind = IM_TOUCH_CANCEL, .pointer_id = 20});
+    w.event(&w, &(im_event){.kind = IM_TOUCH_UP, .pointer_id = 20, .x = rb.x + 12, .y = rb.y + rb.h / 2});
+    TEST(a.sci.caret == 1 && a.focus == NO_CONTROL);
+    w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .pointer_kind = IM_POINTER_KIND_PEN,
+                            .pointer_id = 21, .x = rb.x + 12, .y = rb.y + rb.h / 2});
+    w.event(&w, &(im_event){.kind = IM_POINTER_CANCEL, .pointer_id = 21});
+    w.event(&w, &(im_event){.kind = IM_POINTER_UP, .pointer_kind = IM_POINTER_KIND_PEN,
+                            .pointer_id = 21, .x = rb.x + 12, .y = rb.y + rb.h / 2});
+    TEST(a.sci.caret == 1 && a.focus == NO_CONTROL);
+
+    /* Round 1 #18: finished expression-row click and overflowing error expression-row click. */
+    key(&w, 27, 0);
+    type(&w, "123456+789012");
+    key(&w, 13, 0);
+    TEST(a.sci.finished && calculator_bounds(&a, EXPR_ROW, &er));
+    int fin_x = er.x + er.w - 110;
+    w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_PRIMARY,
+                            .pointer_id = 30, .x = fin_x, .y = er.y + er.h / 2});
+    w.event(&w, &(im_event){.kind = IM_POINTER_UP, .mouse_button = IM_MOUSE_BUTTON_PRIMARY,
+                            .pointer_id = 30, .x = fin_x, .y = er.y + er.h / 2});
+    TEST(!a.sci.finished && a.sci.caret <= 6);
+    key(&w, 27, 0);
+    type(&w, "111111+222222+333333+444444+555555+sin(30+)+666666");
+    key(&w, 13, 0);
+    TEST(!a.sci.finished && a.sci.error == CALC_SYNTAX && calculator_bounds(&a, EXPR_ROW, &er));
+    w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_PRIMARY,
+                            .pointer_id = 31, .x = er.x + 12, .y = er.y + er.h / 2});
+    w.event(&w, &(im_event){.kind = IM_POINTER_UP, .mouse_button = IM_MOUSE_BUTTON_PRIMARY,
+                            .pointer_id = 31, .x = er.x + 12, .y = er.y + er.h / 2});
+    TEST(!a.sci.error && a.sci.caret > 0 && a.sci.caret < a.sci.length);
+
+    /* Round 1 #19: EOF error (1+ -> =) paints visible accent caret strictly inside clip box in light & dark. */
+    key(&w, 27, 0);
+    type(&w, "1+");
+    key(&w, 13, 0);
+    TEST(!a.sci.finished && a.sci.error == CALC_UNFINISHED && a.sci.error_pos == 2);
+    for (int dark = 0; dark < 2; dark++) {
+        im_appearance_defaults(&system_style);
+        system_style.palette.theme = dark ? IM_DARK : IM_LIGHT;
+        im_palette pal = system_style.palette;
+        Colors cols = calculator_colours(&pal, FOLLOW_SYSTEM);
+        const PageSpec *spec = &pages[SCIENTIFIC_PAGE];
+        im_canvas cv = {.width = spec->width, .height = spec->height, .scale = 1.0f,
+                        .pixels = im_alloc((size_t)spec->width * spec->height * sizeof(uint32_t))};
+        TEST(cv.pixels != NULL);
+        if (cv.pixels) {
+            a.dpi = 96;
+            a.width = spec->width;
+            a.height = spec->height;
+            a.failed = false;
+            w.paint(&w, &cv);
+            TEST(!a.failed && calculator_bounds(&a, RESULT, &rb));
+            int top = standard_top(&a);
+            int clip_l = 16, clip_r = spec->width - 16;
+            int accent_px = 0;
+            for (int y = top; y < rb.y + 14 && y < cv.height; y++) {
+                for (int x = clip_l; x < clip_r && x < cv.width; x++) {
+                    if ((cv.pixels[y * cv.width + x] & 0x00ffffffu) == (cols.accent & 0x00ffffffu)) accent_px++;
+                }
+            }
+            TEST(accent_px >= 40);
+            im_free(cv.pixels);
+        }
+    }
+
+    /* Live 200% text scale, 4 High Contrast themes, and DPI relayout click-to-caret assertions. */
+    im_appearance_defaults(&system_style);
+    system_style.text_scale_percent = 200;
+    key(&w, 27, 0);
+    type(&w, "12345+67890");
+    TEST(paint_at(&w, 100));
+    system_style.text_scale_percent = 100;
+    static const uint32_t hc_bg[4] = {0xff202020, 0xfffffaef, 0xff2d323e, 0xff000000};
+    static const uint32_t hc_fg[4] = {0xffffffff, 0xff3d3d3d, 0xffb6f6f0, 0xffffffff};
+    static const uint32_t hc_hi[4] = {0xff8ee3f0, 0xff903909, 0xffa1bfde, 0xff1aebff};
+    for (int hi = 0; hi < 4; hi++) {
+        im_appearance_defaults(&system_style);
+        system_style.palette.theme = IM_CONTRAST;
+        system_style.palette.slot[IM_SLOT_COLOR_WINDOW] = hc_bg[hi];
+        system_style.palette.slot[IM_SLOT_COLOR_WINDOW_TEXT] = hc_fg[hi];
+        system_style.palette.slot[IM_SLOT_COLOR_BUTTON_TEXT] = hc_fg[hi];
+        system_style.palette.slot[IM_SLOT_COLOR_HIGHLIGHT] = hc_hi[hi];
+        TEST(paint_at(&w, 100) && !a.failed);
+    }
+    im_appearance_defaults(&system_style);
     TEST(paint_at(&w, 150) && paint_at(&w, 200) && paint_at(&w, 300));
     TEST(calculator_bounds(&a, RESULT, &rb));
     w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_PRIMARY,
-                            .x = rb.x + 12, .y = rb.y + rb.h / 2});
+                            .pointer_id = 50, .x = rb.x + 12, .y = rb.y + rb.h / 2});
     w.event(&w, &(im_event){.kind = IM_POINTER_UP, .mouse_button = IM_MOUSE_BUTTON_PRIMARY,
-                            .x = rb.x + 12, .y = rb.y + rb.h / 2});
-    TEST(a.focus == RESULT);
+                            .pointer_id = 50, .x = rb.x + 12, .y = rb.y + rb.h / 2});
+    TEST(a.focus == RESULT && a.sci.caret == 0);
+    w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_PRIMARY,
+                            .pointer_id = 51, .x = rb.x + rb.w - 4, .y = rb.y + rb.h / 2});
+    w.event(&w, &(im_event){.kind = IM_POINTER_UP, .mouse_button = IM_MOUSE_BUTTON_PRIMARY,
+                            .pointer_id = 51, .x = rb.x + rb.w - 4, .y = rb.y + rb.h / 2});
+    TEST(a.focus == RESULT && a.sci.caret == a.sci.length);
 
     calculator_free(&a);
     TEST(calc_live_bytes() == 0 && im_window_open_count() == 0);

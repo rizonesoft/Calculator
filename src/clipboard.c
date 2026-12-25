@@ -208,9 +208,15 @@ void calculator_clipboard(im_window *window, bool paste) {
         SciUndo saved_undo = a->sci_undo;
         bool had_undo = saved_undo.valid;
         a->sci_undo = (SciUndo){0};
-        scientific_save_undo(a);
+        if (!scientific_save_undo(a)) {
+            if (had_undo) a->sci_undo = saved_undo;
+            calc_free(text);
+            num_free(&value);
+            calculator_notify(window, calc_error_text(CALC_MEMORY));
+            return;
+        }
         if (!err) err = sci_recall_at(&a->sci, &value);
-        else if (err == CALC_SYNTAX) {
+        else if (err == CALC_SYNTAX || err == CALC_DIV_ZERO) {
             char norm[SCI_MAX_EXPRESSION + 16];
             size_t norm_len = 0;
             err = normalize_sci_expr(&a->format, text, len, norm, sizeof norm, &norm_len);

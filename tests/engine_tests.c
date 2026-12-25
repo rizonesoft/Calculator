@@ -4152,22 +4152,61 @@ static void test_s16_scientific_engine(void) {
     CHECK_TEXT(s.text, "7");
 
     /* CALC_MEMORY rollback across eval, num_to_text, and history_add_scientific, then clean retry. */
-    for (int fstep = 1; fstep <= 40; fstep++) {
+    sci_clear(&s);
+    sci_insert(&s, "7");
+    CHECK(sci_equals(&s) == CALC_OK && txt_eq(s.display, "7"));
+    sci_clear(&s);
+    sci_insert(&s, "(2+3");
+    sci_set_caret(&s, 2);
+    s.history = NULL;
+    calc_fail_allocation(0, false);
+    CHECK(sci_equals(&s) == CALC_OK);
+    long eval_fmt_allocs = calc_allocation_count();
+    CHECK(eval_fmt_allocs > 0);
+    s.history = &h;
+    sci_clear(&s);
+    sci_insert(&s, "7");
+    CHECK(sci_equals(&s) == CALC_OK && txt_eq(s.display, "7"));
+    sci_clear(&s);
+    sci_insert(&s, "(2+3");
+    sci_set_caret(&s, 2);
+    size_t hb_total = history_count(&h);
+    calc_fail_allocation(0, false);
+    CHECK(sci_equals(&s) == CALC_OK);
+    long total_allocs = calc_allocation_count();
+    CHECK(total_allocs > eval_fmt_allocs);
+    (void)hb_total;
+
+    long failed_eval_fmt = 0, failed_history = 0;
+    for (long fstep = 1; fstep <= total_allocs; fstep++) {
+        sci_clear(&s);
+        sci_insert(&s, "7");
+        CHECK(sci_equals(&s) == CALC_OK && txt_eq(s.display, "7"));
         sci_clear(&s);
         sci_insert(&s, "(2+3");
+        sci_set_caret(&s, 2);
+        Num ans_before = num_copy(&s.ans);
         size_t hb = history_count(&h);
-        calc_fail_allocation((size_t)fstep, true);
+        calc_fail_allocation(fstep, true);
         int er = sci_equals(&s);
         calc_fail_allocation(0, false);
         if (er == CALC_MEMORY) {
+            if (fstep <= eval_fmt_allocs) failed_eval_fmt++;
+            else failed_history++;
             CHECK_TEXT(s.text, "(2+3");
+            CHECK(s.length == 4 && s.caret == 2);
+            CHECK(order_num(&s.ans, &ans_before) == 0 && !s.has_prev_ans);
+            CHECK_TEXT(s.display, "0");
             CHECK(!s.finished && !s.has_error_pos && s.error == CALC_OK && history_count(&h) == hb);
             CHECK(sci_equals(&s) == CALC_OK);
-            CHECK(s.finished && txt_eq(s.display, "5") && history_count(&h) == hb + 1);
+            CHECK(s.finished && txt_eq(s.display, "5") && s.has_prev_ans &&
+                  order_num(&s.prev_ans, &ans_before) == 0 && history_count(&h) == hb + 1);
         } else {
             CHECK(er == CALC_OK && s.finished && txt_eq(s.display, "5") && history_count(&h) == hb + 1);
         }
+        num_free(&ans_before);
     }
+    CHECK(failed_eval_fmt > 0 && failed_history > 0);
 
     /* Plan review #1: grammar-only expr_validate rejects bad or over-nested suffixes after arithmetic errors. */
     size_t vpos = 0;
@@ -4244,6 +4283,68 @@ static void test_s16_scientific_engine(void) {
     sci_backspace_at(&s);
     CHECK(sci_try_insert_at(&s, "√(") == CALC_OK);
     CHECK(s.length == SCI_MAX_EXPRESSION);
+
+    /* Round 1 #1, #2, #4, #5, #6 regressions. */
+    /* #1: 101 nested √ signs exceed SCI_MAX_DEPTH in expr_validate, expr_eval, and sci_paste_expression. */
+    char deep_rad[320];
+    size_t dr = 0;
+    for (int i = 0; i < 101; i++) {
+        memcpy(deep_rad + dr, "\xE2\x88\x9A", 3);
+        dr += 3;
+    }
+    deep_rad[dr++] = '1';
+    deep_rad[dr] = 0;
+    CHECK(expr_validate(deep_rad, dr, &vpos) == CALC_SYNTAX);
+    CHECK_TEXT(eval(deep_rad), "!Syntax error");
+    char deep_rad_err[328];
+    memcpy(deep_rad_err, "1/0+", 4);
+    memcpy(deep_rad_err + 4, deep_rad, dr + 1);
+    CHECK(expr_validate(deep_rad_err, dr + 4, &vpos) == CALC_SYNTAX);
+    sci_clear(&s);
+    sci_insert(&s, "2+");
+    CHECK(sci_paste_expression(&s, deep_rad, dr) == CALC_SYNTAX);
+    CHECK_TEXT(s.text, "2+");
+
+    /* #2: whole-expression paste with leading operator after Equals replaces instead of continuing ans. */
+    sci_clear(&s);
+    sci_insert(&s, "5");
+    CHECK(sci_equals(&s) == CALC_OK && txt_eq(s.display, "5"));
+    CHECK(sci_paste_expression(&s, "+3+4", 4) == CALC_OK);
+    CHECK_TEXT(s.text, "+3+4");
+    CHECK(sci_equals(&s) == CALC_OK && txt_eq(s.display, "7"));
+    CHECK(sci_paste_expression(&s, "-3+4", 4) == CALC_OK);
+    CHECK_TEXT(s.text, "-3+4");
+    CHECK(sci_equals(&s) == CALC_OK && txt_eq(s.display, "1"));
+    CHECK(sci_paste_expression(&s, "−3+4", txt_len("−3+4")) == CALC_OK);
+    CHECK_TEXT(s.text, "−3+4");
+    CHECK(sci_equals(&s) == CALC_OK && txt_eq(s.display, "1"));
+
+    /* #4: Unicode minus in scientific-notation exponent (emitted by keyboard '-'). */
+    CHECK_TEXT(eval("2e−3"), "0.002");
+    CHECK_TEXT(eval("2E−3"), "0.002");
+    CHECK_TEXT(eval("2e−3+1"), "1.002");
+    size_t uep = 0;
+    Num ue = expr_eval_at("2e−", txt_len("2e−"), ANGLE_DEG, NULL, &uep);
+    CHECK(num_err(&ue) == CALC_UNFINISHED && uep == txt_len("2e−"));
+    num_free(&ue);
+
+    /* #5: radical binds to its primary operand before outer postfix %, !, and ². */
+    CHECK_TEXT(eval("√(9)%"), "0.03");
+    CHECK_TEXT(eval("√(9)!"), "6");
+    CHECK_TEXT(eval("√(9)²"), "9");
+    CHECK_TEXT(eval("√(16)%"), "0.04");
+    CHECK_TEXT(eval("√9%"), "0.03");
+    CHECK_TEXT(eval("√9!"), "6");
+    CHECK_TEXT(eval("√√16"), "2");
+
+    /* #6: sci_reopen keeps s.display consistent with restored prev_ans. */
+    sci_clear(&s);
+    sci_insert(&s, "5");
+    CHECK(sci_equals(&s) == CALC_OK && txt_eq(s.display, "5"));
+    sci_insert(&s, "ans+2");
+    CHECK(sci_equals(&s) == CALC_OK && txt_eq(s.display, "7"));
+    sci_reopen(&s);
+    CHECK(!s.finished && txt_eq(s.display, "5") && txt_eq(s.text, "ans+2"));
 
     /* Plan review #5: reopen after Equals restores original ans (including repeated Equals & MS before reopen). */
     sci_clear(&s);

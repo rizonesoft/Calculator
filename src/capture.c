@@ -221,6 +221,12 @@ static bool narrow_monitor(unsigned index, im_monitor *out) {
     return true;
 }
 
+static bool wide_monitor(unsigned index, im_monitor *out) {
+    if (index || !out) return false;
+    *out = (im_monitor){.x = 0, .y = 0, .width = 4096, .height = 3072, .primary = true};
+    return true;
+}
+
 static bool example_with_memory(im_window *w) {
     Calculator *a = w->user;
     const char *steps[] = {"8*120=", "24*12=", "960+288=", "*1.15="};
@@ -362,6 +368,7 @@ static bool capture(int count, char **args) {
          : !standard_page(&a)      ? true
          : (mem_pane ? example_with_memory(&w) : example(&w)))) {
         if (narrow_hist) a.get_monitor = narrow_monitor;
+        else if (hist_pane || mem_pane) a.get_monitor = wide_monitor;
         if (hist_pane || mem_pane || narrow_hist) {
             w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 'H', .mods = IM_MOD_ALT});
             if (mem_pane && a.pane.open) {

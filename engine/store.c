@@ -5,7 +5,7 @@
 /* ICAL, u32 version, u32 total length, u32 CRC-32 over the body, then v1 fields in
  * transfer order. Append-only extensions are (u32 nonzero tag, u32 length, bytes).
  * All integers are little endian. No pointer, padding or host enum representation is stored. */
-enum { HEADER = 16, VERSION = 1, EXT_PLACES = 0x504C4331u };
+enum { HEADER = 16, VERSION = 1, EXT_PLACES = 0x504C4331u, EXT_SCI_PREV = 0x53435031u };
 typedef struct {
     const uint8_t *input;
     uint8_t *output;
@@ -355,6 +355,30 @@ static void collections(Stream *r, Store *s) {
     }
 }
 
+static bool has_sci_prev(const Store *s) {
+    return s->scientific.finished && s->scientific.has_prev_ans;
+}
+
+static void sci_prev(Stream *r, Scientific *s) {
+    if (r->input) {
+        Num prev = {0};
+        Angle pa = ANGLE_DEG;
+        number(r, &prev);
+        FIELD(pa, ANGLE_GRAD);
+        if (r->error) {
+            num_free(&prev);
+            return;
+        }
+        num_free(&s->prev_ans);
+        s->prev_ans = prev;
+        s->has_prev_ans = true;
+        s->prev_angle = pa;
+    } else {
+        number(r, &s->prev_ans);
+        FIELD(s->prev_angle, ANGLE_GRAD);
+    }
+}
+
 static bool has_places(const Store *s) {
     const Memory *m = s->standard.memory;
     for (int i = 0; i < m->count; i++)
@@ -405,7 +429,7 @@ static void transfer(Stream *r, Store *s) {
             Stream extra = {.input = s->extensions, .size = ext_n};
             while (extra.pos < ext_n && !extra.error) {
                 uint32_t tag = u32(&extra, 0);
-                require(&extra, tag != 0 && tag != EXT_PLACES);
+                require(&extra, tag != 0 && tag != EXT_PLACES && tag != EXT_SCI_PREV);
                 uint32_t length = u32(&extra, 0);
                 if (room(&extra, length)) extra.pos += length;
             }
@@ -429,7 +453,27 @@ static void transfer(Stream *r, Store *s) {
                 return;
             }
         }
-        if (!room(r, ext_n + places_block)) return;
+        size_t sci_prev_len = 0, sci_prev_block = 0;
+        if (has_sci_prev(s)) {
+            Stream m = {.size = STORE_EXTENSIONS};
+            sci_prev(&m, &s->scientific);
+            if (m.error) {
+                r->error = m.error;
+                return;
+            }
+            sci_prev_len = m.pos;
+            if (sci_prev_len > STORE_EXTENSIONS - 8) {
+                r->error = STORE_LIMIT;
+                return;
+            }
+            sci_prev_block = 8 + sci_prev_len;
+            if (ext_n > STORE_EXTENSIONS - sci_prev_block ||
+                places_block > STORE_EXTENSIONS - ext_n - sci_prev_block) {
+                r->error = STORE_LIMIT;
+                return;
+            }
+        }
+        if (!room(r, ext_n + places_block + sci_prev_block)) return;
         if (ext_n) {
             if (r->output) memcpy(r->output + r->pos, s->extensions, ext_n);
             r->pos += ext_n;
@@ -446,6 +490,17 @@ static void transfer(Stream *r, Store *s) {
             }
             r->pos += places_len;
         }
+        if (sci_prev_block) {
+            u32(r, EXT_SCI_PREV);
+            u32(r, (uint32_t)sci_prev_len);
+            if (r->output) {
+                size_t start_pos = r->pos;
+                sci_prev(r, &s->scientific);
+                if (!r->error && r->pos - start_pos != sci_prev_len) r->error = STORE_DAMAGED;
+            } else {
+                r->pos += sci_prev_len;
+            }
+        }
         return;
     }
     size_t n = r->size - r->pos;
@@ -456,8 +511,8 @@ static void transfer(Stream *r, Store *s) {
     if (!n) return;
     const uint8_t *data = r->input + r->pos;
     Stream extra = {.input = data, .size = n};
-    bool seen_places = false;
-    size_t places_off = 0, places_len = 0, unknown_bytes = 0;
+    bool seen_places = false, seen_sci_prev = false;
+    size_t places_off = 0, places_len = 0, sci_prev_off = 0, sci_prev_len = 0, unknown_bytes = 0;
     size_t expected_places = (size_t)memory->count + history_count(h);
     while (extra.pos < n && !extra.error) {
         uint32_t tag = u32(&extra, 0);
@@ -471,6 +526,11 @@ static void transfer(Stream *r, Store *s) {
             places_len = length;
             for (size_t i = 0; i < places_len && !extra.error; i++)
                 require(&extra, data[places_off + i] <= NUM_SHOWN_DIGITS);
+        } else if (tag == EXT_SCI_PREV) {
+            require(&extra, !seen_sci_prev && s->scientific.finished && length > 0);
+            seen_sci_prev = true;
+            sci_prev_off = extra.pos;
+            sci_prev_len = length;
         } else {
             unknown_bytes += 8 + (size_t)length;
         }
@@ -493,7 +553,7 @@ static void transfer(Stream *r, Store *s) {
             uint32_t tag = u32(&copy, 0);
             uint32_t length = u32(&copy, 0);
             copy.pos += length;
-            if (tag != EXT_PLACES) {
+            if (tag != EXT_PLACES && tag != EXT_SCI_PREV) {
                 size_t block_len = copy.pos - block_start;
                 memcpy(s->extensions + out_pos, data + block_start, block_len);
                 out_pos += block_len;
@@ -507,6 +567,15 @@ static void transfer(Stream *r, Store *s) {
             require(r, memory_set_places(memory, i, data[places_off + (size_t)i]));
         for (uint32_t i = 0; i < hc; i++)
             require(r, history_set_places(h, i, data[places_off + (size_t)memory->count + i]));
+    }
+    if (seen_sci_prev) {
+        Stream sp = {.input = data + sci_prev_off, .size = sci_prev_len};
+        sci_prev(&sp, &s->scientific);
+        require(&sp, sp.pos == sci_prev_len);
+        if (sp.error) {
+            r->error = sp.error;
+            return;
+        }
     }
     r->pos += n;
 }

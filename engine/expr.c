@@ -141,10 +141,49 @@ static Num parse_number(Parser *P) {
     }
     if (q < P->end && (*q == 'e' || *q == 'E')) {
         const char *r = q + 1;
-        if (r < P->end && (*r == '+' || *r == '-')) r++;
+        const char *sign = NULL;
+        size_t sign_len = 0;
+        if (r < P->end && (*r == '+' || *r == '-')) {
+            sign = r;
+            sign_len = 1;
+            r++;
+        } else if ((size_t)(P->end - r) >= 3 && memcmp(r, "\xE2\x88\x92", 3) == 0) {
+            sign = r;
+            sign_len = 3;
+            r += 3;
+        }
         if (r < P->end && is_digit(*r)) {
             while (r < P->end && is_digit(*r)) r++;
             q = r;
+            if (sign_len == 3) {
+                char buf[SCI_MAX_EXPRESSION + 1];
+                size_t pre = (size_t)(sign - start);
+                size_t post = (size_t)(q - (sign + 3));
+                size_t norm_len = pre + 1 + post;
+                if (norm_len > SCI_MAX_EXPRESSION) {
+                    P->p = q;
+                    P->number_end = q;
+                    return fail_at(P, CALC_OVERFLOW, start);
+                }
+                memcpy(buf, start, pre);
+                buf[pre] = '-';
+                memcpy(buf + pre + 1, sign + 3, post);
+                buf[norm_len] = 0;
+                P->p = q;
+                P->number_end = q;
+                Num v = num_parse(buf, norm_len);
+                if (P->syntax_only) {
+                    int e = num_err(&v);
+                    if (e == CALC_SYNTAX || e == CALC_MEMORY) {
+                        if (!P->has_err) fail_at(P, e, start);
+                        return v;
+                    }
+                    num_free(&v);
+                    return num_zero();
+                }
+                if (num_err(&v) && !P->has_err) fail_at(P, num_err(&v), start);
+                return v;
+            }
         }
     }
     P->p = q;
@@ -251,7 +290,16 @@ static Num parse_primary(Parser *P) {
         return v;
     }
     if (match(P, "\xCF\x80")) return num_pi();                  /* pi sign */
-    if (match(P, "\xE2\x88\x9A")) return eval_unary(P, num_sqrt, parse_postfix(P));   /* square root sign */
+    const char *rad = P->p;
+    if (match(P, "\xE2\x88\x9A")) {                             /* square root sign */
+        if (++P->depth > SCI_MAX_DEPTH) {
+            P->depth--;
+            return fail_at(P, CALC_SYNTAX, rad);
+        }
+        Num arg = parse_primary(P);
+        P->depth--;
+        return eval_unary(P, num_sqrt, arg);
+    }
     if (is_letter(c)) return parse_word(P);
     return fail_at(P, CALC_SYNTAX, P->p);
 }
@@ -484,6 +532,8 @@ void sci_reopen(Scientific *s) {
     s->error = CALC_OK;
     s->error_pos = 0;
     s->has_error_pos = false;
+    if (num_to_text(&s->ans, s->display, sizeof s->display) != CALC_OK)
+        txt_set(s->display, sizeof s->display, "0");
 }
 
 /* True when text begins with an operator that continues from the previous result:
@@ -507,11 +557,11 @@ static void clear_error_pos(Scientific *s) {
     s->has_error_pos = false;
 }
 
-int sci_try_insert_at(Scientific *s, const char *text) {
+static int sci_insert_internal(Scientific *s, const char *text, bool allow_continue) {
     if (!s || !text) return CALC_INVALID;
     size_t add_len = txt_len(text);
     bool was_finished = s->finished;
-    bool continues = was_finished && continues_result(text);
+    bool continues = was_finished && allow_continue && continues_result(text);
     bool pad_space = continues && is_letter(text[0]);
     size_t prefix_len = continues ? (size_t)(3 + (pad_space ? 1 : 0)) : 0;
     size_t base_len = was_finished ? prefix_len : s->length;
@@ -545,6 +595,10 @@ int sci_try_insert_at(Scientific *s, const char *text) {
         s->text[s->length] = 0;
     }
     return CALC_OK;
+}
+
+int sci_try_insert_at(Scientific *s, const char *text) {
+    return sci_insert_internal(s, text, true);
 }
 
 void sci_insert_at(Scientific *s, const char *text) {
@@ -701,7 +755,7 @@ int sci_paste_expression(Scientific *s, const char *text, size_t length) {
         memcpy(buf, text, length);
         buf[length] = 0;
     }
-    return sci_try_insert_at(s, buf);
+    return sci_insert_internal(s, buf, false);
 }
 
 bool sci_diagnose_error(const Scientific *s, size_t *out_pos) {

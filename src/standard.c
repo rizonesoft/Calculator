@@ -24,6 +24,15 @@ bool calculator_bounds(const Calculator *app, int control, PadRect *r) {
     int extra = scale(app, app->row.extra);
     int x = scale(app, 9);
     int width = calculator_main_width_px(app);
+    if (control == EXPR_ROW) {
+        if (app->page != SCIENTIFIC_PAGE || (!app->sci.finished && !app->sci.error) || !app->sci.length)
+            return false;
+        PadRect rb;
+        if (!calculator_bounds(app, RESULT, &rb)) return false;
+        int top = scale(app, standard_top(app));
+        *r = (PadRect){0, top, width, rb.y - top};
+        return r->h > 0;
+    }
     if (control >= MODE) {
         for (int i = 0; i < app->row.count; ++i) {
             const RowItem *item = &app->row.items[i];
@@ -86,6 +95,8 @@ static bool key_enabled(const Calculator *app, StdKey key) {
 
 bool calculator_enabled(const Calculator *app, int control) {
     PadRect box;
+    if (control == EXPR_ROW)
+        return app->page == SCIENTIFIC_PAGE && (app->sci.finished || app->sci.error) && app->sci.length > 0;
     if (control >= MODE) return calculator_bounds(app, control, &box);
     if (app->page == SCIENTIFIC_PAGE) return scientific_enabled(app, control);
     if (!standard_page(app)) return false;
@@ -110,6 +121,10 @@ static int hit(Calculator *app, int x, int y) {
         PadRect r;
         if (calculator_target(app, i, &r) && x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) return i;
     }
+    PadRect er;
+    if (calculator_enabled(app, EXPR_ROW) && calculator_bounds(app, EXPR_ROW, &er) &&
+        x >= er.x && x < er.x + er.w && y >= er.y && y < er.y + er.h)
+        return EXPR_ROW;
     return NO_CONTROL;
 }
 
@@ -607,7 +622,7 @@ static bool dispatch(im_window *window, const im_event *e) {
         return true;
     case IM_TOUCH_MOVE:
     case IM_POINTER_MOVE:
-        a->hover = e->kind == IM_TOUCH_MOVE ? NO_CONTROL : target; /* a finger or pen on the glass does not hover */
+        a->hover = (e->kind == IM_TOUCH_MOVE || target == EXPR_ROW) ? NO_CONTROL : target; /* a finger or pen on the glass does not hover */
         if (a->pointer == e->pointer_id && target != a->down) cancel(a);
         return true;
     case IM_TOUCH_UP:
@@ -616,15 +631,10 @@ static bool dispatch(im_window *window, const im_event *e) {
         if (target != NO_CONTROL && a->down == target && !a->repeated) {
             if (target == RESULT && a->page == SCIENTIFIC_PAGE)
                 scientific_click_result(window, e->x);
+            else if (target == EXPR_ROW)
+                scientific_click_expr_row(window, e->x);
             else
                 activate(window, target);
-        } else if (target == NO_CONTROL && a->down == NO_CONTROL && a->page == SCIENTIFIC_PAGE &&
-                   (a->sci.finished || a->sci.error)) {
-            PadRect rb;
-            if (calculator_bounds(a, RESULT, &rb) && e->x >= 0 && e->x < calculator_main_width_px(a) &&
-                e->y >= scale(a, standard_top(a)) && e->y < rb.y) {
-                scientific_click_expr_row(window, e->x);
-            }
         }
         cancel(a);
         return true;
@@ -713,7 +723,8 @@ static bool dispatch(im_window *window, const im_event *e) {
             return move_key(a, e->key);
         if (a->focus >= MODE && !e->mods && e->key >= 37 && e->key <= 40)
             return traverse(a, e->key <= 38, true);
-        if (!e->mods && (e->key == 13 || e->key == 32) && a->focus != NO_CONTROL) {
+        if (!e->mods && (e->key == 13 || e->key == 32) && a->focus != NO_CONTROL &&
+            !(a->page == SCIENTIFIC_PAGE && a->focus == RESULT && !a->sci.finished && e->key == 13)) {
             activate(window, a->focus);
             if (!calculator_enabled(a, a->focus)) traverse(a, false, false);
             a->skip_text = true;

@@ -68,7 +68,10 @@ static void record_item(SidePane *pane, RowItem item) {
 }
 
 static void format_history_expr(const Calculator *a, const HistoryEntry *entry, char *out, size_t cap) {
-    calculator_format_text(&a->format, entry->expression, out, cap);
+    if (entry->mode == HISTORY_SCIENTIFIC)
+        scientific_format_expr(&a->format, entry->expression, txt_len(entry->expression), out, cap, NULL);
+    else
+        calculator_format_text(&a->format, entry->expression, out, cap);
     txt_cat(out, cap, " =");
 }
 
@@ -1092,7 +1095,11 @@ static void recall_entry(im_window *window, int index) {
         SciUndo saved_undo = a->sci_undo;
         bool had_undo = saved_undo.valid;
         a->sci_undo = (SciUndo){0};
-        scientific_save_undo(a);
+        if (!scientific_save_undo(a)) {
+            if (had_undo) a->sci_undo = saved_undo;
+            calculator_notify(window, calc_error_text(CALC_MEMORY));
+            return;
+        }
         int err = CALC_OK;
         if (pane->tab == PANE_TAB_HISTORY) {
             const HistoryEntry *entry = history_get(&a->history, (uint32_t)index);

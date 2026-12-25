@@ -37,7 +37,7 @@ typedef struct {
     char display[NUM_TEXT_MAX];
 } SciUndo;
 
-enum { NO_CONTROL = -1, RESULT = 47, MODE, PAGE_ACTION, HISTORY };
+enum { EXPR_ROW = -2, NO_CONTROL = -1, RESULT = 47, MODE, PAGE_ACTION, HISTORY };
 typedef struct {
     Standard calc;
     ResultMenu *result_menu;
@@ -125,7 +125,7 @@ bool scientific_click_result(im_window *window, int x_px);
 bool scientific_click_expr_row(im_window *window, int x_px);
 void scientific_format_expr(const im_number_format *fmt, const char *eng, size_t eng_len, char *disp, size_t disp_cap,
                             size_t *eng_to_disp);
-void scientific_save_undo(Calculator *a);
+bool scientific_save_undo(Calculator *a);
 bool scientific_restore_undo(im_window *window);
 void scientific_free_undo(Calculator *a);
 void scientific_paint_expression(Calculator *a, im_surface *surface, const Colors *c, im_allocator alloc,

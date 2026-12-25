@@ -649,6 +649,101 @@ static bool scientific_unfinished_store(void) {
     CHECK(t->scientific.has_error_pos && t->scientific.caret == 2 &&
           txt_eq(t->scientific.display, calc_error_text(CALC_INVALID)));
     store_free(t);
+    /* Round 1 #6: reopened finished expression keeps display consistent with restored ans and round-trips. */
+    sci_clear(&s->scientific);
+    sci_insert(&s->scientific, "5");
+    CHECK(sci_equals(&s->scientific) == CALC_OK);
+    sci_insert(&s->scientific, "ans+2");
+    CHECK(sci_equals(&s->scientific) == CALC_OK && txt_eq(s->scientific.display, "7"));
+    sci_reopen(&s->scientific);
+    sci_move_caret(&s->scientific, -1);
+    t = cycle(s);
+    CHECK(t && !t->scientific.finished && txt_eq(t->scientific.text, "ans+2") &&
+          txt_eq(t->scientific.display, "5") && t->scientific.caret == 4);
+    store_free(t);
+
+    /* Round 1 #7: finished expression preserves prev_ans/prev_angle via EXT_SCI_PREV alongside EXT_PLACES and
+     * unknown extensions, and rejects duplicate/trailing/unfinished EXT_SCI_PREV cleanly. */
+    sci_clear(&s->scientific);
+    sci_set_angle(&s->scientific, ANGLE_RAD);
+    sci_insert(&s->scientific, "5");
+    CHECK(sci_equals(&s->scientific) == CALC_OK);
+    sci_insert(&s->scientific, "ans+2");
+    CHECK(sci_equals(&s->scientific) == CALC_OK && txt_eq(s->scientific.display, "7"));
+    Num mv = num_from_i64(42);
+    CHECK(!memory_write(s->standard.memory, MEM_STORE, 0, &mv));
+    num_free(&mv);
+    CHECK(memory_set_places(s->standard.memory, 0, 2));
+    static const uint8_t unk_ext[] = {99, 0, 0, 0, 2, 0, 0, 0, 0xAB, 0xCD};
+    calc_free(s->extensions);
+    s->extensions = calc_alloc(sizeof unk_ext);
+    CHECK(s->extensions);
+    memcpy(s->extensions, unk_ext, sizeof unk_ext);
+    s->extension_size = sizeof unk_ext;
+    t = cycle(s);
+    CHECK(t && t->scientific.finished && t->scientific.has_prev_ans && t->scientific.prev_angle == ANGLE_RAD);
+    CHECK(t->extension_size == sizeof unk_ext && !memcmp(t->extensions, unk_ext, sizeof unk_ext));
+    CHECK(memory_places(t->standard.memory, 0) == 2);
+    sci_reopen(&t->scientific);
+    sci_backspace_at(&t->scientific);
+    sci_insert_at(&t->scientific, "3");
+    CHECK(sci_equals(&t->scientific) == CALC_OK && txt_eq(t->scientific.display, "8"));
+    store_free(t);
+    /* Corrupt EXT_SCI_PREV cases: trailing byte, duplicate block, and present when !finished. */
+    uint8_t *enc = NULL;
+    size_t enc_n = 0;
+    CHECK(store_encode(s, &enc, &enc_n) == STORE_OK);
+    size_t scp_off = 0, scp_len = 0;
+    /* EXT_SCI_PREV is appended at the end of the encoded blob. */
+    for (size_t i = 16; i + 8 <= enc_n; i++) {
+        uint32_t tag = (uint32_t)enc[i] | ((uint32_t)enc[i + 1] << 8) | ((uint32_t)enc[i + 2] << 16) |
+                       ((uint32_t)enc[i + 3] << 24);
+        uint32_t len = (uint32_t)enc[i + 4] | ((uint32_t)enc[i + 5] << 8) | ((uint32_t)enc[i + 6] << 16) |
+                       ((uint32_t)enc[i + 7] << 24);
+        if (tag == 0x53435031u && i + 8 + len == enc_n) {
+            scp_off = i;
+            scp_len = len;
+            break;
+        }
+    }
+    CHECK(scp_off > 0 && scp_len > 0);
+    Store *bad_out = NULL;
+    uint8_t *bad_trail = calc_alloc(enc_n + 1);
+    CHECK(bad_trail);
+    memcpy(bad_trail, enc, enc_n);
+    bad_trail[enc_n] = 0;
+    put(bad_trail + scp_off + 4, (uint32_t)(scp_len + 1));
+    seal(bad_trail, enc_n + 1);
+    CHECK(store_decode(bad_trail, enc_n + 1, &bad_out) == STORE_DAMAGED && !bad_out);
+    calc_free(bad_trail);
+    uint8_t *bad_dup = calc_alloc(enc_n + 8 + scp_len);
+    CHECK(bad_dup);
+    memcpy(bad_dup, enc, enc_n);
+    memcpy(bad_dup + enc_n, enc + scp_off, 8 + scp_len);
+    seal(bad_dup, enc_n + 8 + scp_len);
+    CHECK(store_decode(bad_dup, enc_n + 8 + scp_len, &bad_out) == STORE_DAMAGED && !bad_out);
+    calc_free(bad_dup);
+    calc_free(enc);
+    /* Present when !finished must be rejected. */
+    sci_clear(&s->scientific);
+    sci_insert(&s->scientific, "2+3");
+    enc = NULL;
+    enc_n = 0;
+    CHECK(store_encode(s, &enc, &enc_n) == STORE_OK);
+    uint8_t *bad_unfin = calc_alloc(enc_n + 12);
+    CHECK(bad_unfin);
+    memcpy(bad_unfin, enc, enc_n);
+    put(bad_unfin + enc_n, 0x53435031u);
+    put(bad_unfin + enc_n + 4, 4);
+    put(bad_unfin + enc_n + 8, 0);
+    seal(bad_unfin, enc_n + 12);
+    CHECK(store_decode(bad_unfin, enc_n + 12, &bad_out) == STORE_DAMAGED && !bad_out);
+    calc_free(bad_unfin);
+    calc_free(enc);
+    calc_free(s->extensions);
+    s->extensions = NULL;
+    s->extension_size = 0;
+
     store_free(s);
     return true;
 }

@@ -131,6 +131,11 @@ class Window(unittest.TestCase):
             self.assertIn((Path(temp) / 'usual' / 'standard-light.png').read_bytes(), seen)
             empty = Path(temp) / 'empty'
             empty.mkdir()
+            hist = Path(temp) / 'history-200'
+            hist.mkdir()
+            take(hist, 'history', 'light', '200')
+            with Image.open(hist / 'history-light.png') as image:
+                self.assertEqual(image.size, (1120, 962))
             for scale in ('', '0', '99', '112', '501', '0200', '200%', '2e2', '99999999999'):
                 with self.subTest(scale=scale), self.assertRaises(ValueError):
                     take(empty, 'standard', 'light', scale)
