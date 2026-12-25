@@ -23,7 +23,7 @@ typedef struct {
 
 typedef enum { INFO, COPIED, COPY_FAILED } NoticeKind;
 
-enum { NO_CONTROL = -1, RESULT = 29, MODE, PAGE_ACTION, HISTORY };
+enum { NO_CONTROL = -1, RESULT = 47, MODE, PAGE_ACTION, HISTORY };
 typedef struct {
     Standard calc;
     ResultMenu *result_menu;
@@ -84,10 +84,29 @@ typedef struct {
 
 /* Two pages show the Standard calculation, each with its own keypad. */
 static inline bool standard_page(const Calculator *a) { return a->page == STANDARD_PAGE || a->page == SMALL_PAGE; }
+static inline bool expr_page(const Calculator *a) { return standard_page(a) || a->page == SCIENTIFIC_PAGE; }
 static inline PadMode standard_pad(const Calculator *a) { return a->page == SMALL_PAGE ? PAD_SMALL : PAD_STD; }
+static inline PadMode active_pad(const Calculator *a) {
+    return a->page == SMALL_PAGE ? PAD_SMALL : a->page == SCIENTIFIC_PAGE ? PAD_SCI : PAD_STD;
+}
+static inline int calculator_last_key(const Calculator *a) { return pad_count(active_pad(a)) - 1; }
 /* Where the line of the expression begins. */
 static inline int standard_top(const Calculator *a) { return a->page == SMALL_PAGE ? 32 : 72 + a->row.extra; }
 static inline bool grid_key(const Calculator *a, int control) { return a->page == SMALL_PAGE || control >= 5; }
+
+void scientific_key_info(const PadKey *k, bool *is_number, bool *is_op, bool *is_equals, bool *is_backspace,
+                         const char **name_out);
+bool scientific_enabled(const Calculator *a, int control);
+bool scientific_repeats(const Calculator *a, int control);
+void scientific_fit_scroll(Calculator *a);
+void scientific_present(Calculator *a);
+void scientific_press(im_window *window, int control);
+bool scientific_text(im_window *window, uint32_t cp, uint32_t mods);
+bool scientific_nav_key(im_window *window, const im_event *e);
+bool scientific_key(im_window *window, const im_event *e);
+bool scientific_click_result(im_window *window, int x_px);
+void scientific_paint_expression(Calculator *a, im_surface *surface, const Colors *c, im_allocator alloc,
+                                 int dpi, PadRect r, bool contrast);
 
 im_text_style calculator_style(const Calculator *a, int weight, bool readout);
 void calculator_system_numbers(Calculator *app);

@@ -79,6 +79,19 @@ static int format_raw_regional(const im_number_format *f, const char *raw, char 
 
 static int copy_text(Calculator *a, char **text) {
     char raw[RAW_CAP];
+    if (a->page == SCIENTIFIC_PAGE) {
+        if (!a->sci.finished) {
+            size_t n = a->sci.length;
+            *text = calc_alloc(n + 1);
+            if (!*text) return CALC_MEMORY;
+            memcpy(*text, a->sci.text, n);
+            (*text)[n] = 0;
+            return CALC_OK;
+        }
+        int err = display_exchange(&a->sci.ans, raw, sizeof raw);
+        if (err) return err;
+        return format_raw_regional(&a->format, raw, text);
+    }
     Standard *s = &a->calc;
     if (s->entering) txt_set(raw, sizeof raw, s->entry);
     else {
@@ -86,6 +99,12 @@ static int copy_text(Calculator *a, char **text) {
         if (err) return err;
     }
     return format_raw_regional(&a->format, raw, text);
+}
+
+static bool has_nul(const char *s, size_t n) {
+    for (size_t i = 0; i < n; i++)
+        if (!s[i]) return true;
+    return false;
 }
 
 static const char *copy_error_message(im_clipboard_error err) {
@@ -119,7 +138,9 @@ void calculator_copy_value(im_window *window, const Num *value) {
 
 void calculator_clipboard(im_window *window, bool paste) {
     Calculator *a = window->user;
-    if (!standard_page(a) || (!paste && !calculator_enabled(a, RESULT))) return;
+    bool sci = a->page == SCIENTIFIC_PAGE;
+    bool can_copy = sci ? (a->sci.finished ? !a->sci.error : a->sci.length > 0) : calculator_enabled(a, RESULT);
+    if (!expr_page(a) || (!paste && !can_copy)) return;
     char *text = paste ? calc_alloc(TEXT_CAP) : NULL;
     int err = paste ? (text ? CALC_OK : CALC_MEMORY) : copy_text(a, &text);
     if (err) {
@@ -143,8 +164,25 @@ void calculator_clipboard(im_window *window, bool paste) {
         return;
     }
     Num value = {0};
-    err = len >= TEXT_CAP ? CALC_OVERFLOW : regional(&a->format, text, len, &value);
-    if (err == CALC_SYNTAX) err = display_read_exchange(text, len, &value);
+    if (len >= TEXT_CAP) err = CALC_OVERFLOW;
+    else if (sci && (!len || has_nul(text, len))) err = CALC_SYNTAX;
+    else {
+        err = regional(&a->format, text, len, &value);
+        if (err == CALC_SYNTAX) err = display_read_exchange(text, len, &value);
+    }
+    if (sci) {
+        if (!err) err = sci_recall_at(&a->sci, &value);
+        else if (err == CALC_SYNTAX) err = sci_paste_expression(&a->sci, text, len);
+        calc_free(text);
+        num_free(&value);
+        if (err) {
+            calculator_notify(window, calc_error_text(err));
+            return;
+        }
+        a->notice = NULL;
+        scientific_present(a);
+        return;
+    }
     calc_free(text);
     if (!err) err = std_paste(&a->calc, &value);
     num_free(&value);
@@ -202,7 +240,9 @@ static bool prepare(im_window *w) {
     calculator_colours(&appearance.palette, a->theme);
     int dpi = a->dpi;
     m->menu.ctx = w;
-    m->copy.disabled = !calculator_enabled(a, RESULT);
+    m->copy.disabled = a->page == SCIENTIFIC_PAGE
+                           ? (a->sci.finished ? a->sci.error != CALC_OK : !a->sci.length)
+                           : !calculator_enabled(a, RESULT);
     m->menu.work = (im_rect){0, 0, logical(a->width, dpi), logical(a->height, dpi)};
     m->menu.options = (im_menu_options){.font=&a->regular, .alloc=a->key_alloc, .palette=appearance.palette,
         .max_width=m->menu.work.right, .max_height=m->menu.work.bottom, .text_scale=a->row.text_scale,
@@ -219,7 +259,7 @@ static bool prepare(im_window *w) {
 
 bool result_menu_input(im_window *w, const im_event *e, bool over_result) {
     Calculator *a = w->user;
-    if (!standard_page(a)) return false;
+    if (!expr_page(a)) return false;
     if (e->kind == IM_WINDOW_FOCUS_LOST || e->kind == IM_DPI_CHANGED || e->kind == IM_THEME_CHANGED ||
         e->kind == IM_NUMBER_FORMAT_CHANGED || (e->kind == IM_WINDOW_ACTIVE_CHANGED && !e->active)) {
         result_menu_cancel(a);

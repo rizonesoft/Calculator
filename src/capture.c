@@ -42,6 +42,8 @@ static const char *state_name(const Calculator *a) {
     if (a->pane.open) return "history-pane";
     if (a->notice && a->notice_kind == COPIED) return "copied";
     if (a->notice && a->notice_kind == COPY_FAILED) return "copy-failed";
+    if (a->page == SCIENTIFIC_PAGE && !a->sci.finished && a->sci.error) return "scientific-error";
+    if (a->page == SCIENTIFIC_PAGE && !a->sci.finished) return "scientific-edit";
     return a->caption.options.inactive ? "inactive-window" : pages[a->page].state;
 }
 
@@ -65,7 +67,7 @@ static void layout(im_text *out, const Calculator *a) {
                                                                  : IM_BRUSH_TitleBarForegroundBrush, 0, 0, IM_ONE)};
     if (o->inactive) win.fill = im_brush_over(&o->palette, IM_BRUSH_SolidBackgroundFillColorBase, 0, 0, IM_ONE);
     int pane_count = a->pane.open ? a->pane.layout_count : 0;
-    int body_count = standard_page(a) ? a->body_count : 0;
+    int body_count = expr_page(a) ? a->body_count : 0;
     int body_end = a->row.count + body_count;
     int count = body_end + pane_count;
     int start = o->title ? -2 : -1;
@@ -251,6 +253,39 @@ static int percent(const char *text) {
     return !*text && value >= 100 && value <= 500 && value % 25 == 0 ? value : 0;
 }
 
+static bool scientific_example(im_window *w) {
+    Calculator *a = w->user;
+    sci_clear(&a->sci);
+    sci_set_angle(&a->sci, ANGLE_DEG);
+    sci_insert(&a->sci, "sin(30)+√(16)×2^3");
+    if (sci_equals(&a->sci) != CALC_OK) return false;
+    scientific_present(a);
+    return true;
+}
+
+static bool scientific_edit_example(im_window *w) {
+    Calculator *a = w->user;
+    sci_clear(&a->sci);
+    sci_set_angle(&a->sci, ANGLE_RAD);
+    FirstRow row;
+    if (!calculator_row(a, a->page, a->row.width, a->row.text_scale, &row)) return false;
+    a->row = row;
+    sci_insert(&a->sci, "sin(30)+√(16)×2^3");
+    sci_set_caret(&a->sci, 11);
+    scientific_present(a);
+    return true;
+}
+
+static bool scientific_error_example(im_window *w) {
+    Calculator *a = w->user;
+    sci_clear(&a->sci);
+    sci_set_angle(&a->sci, ANGLE_DEG);
+    sci_insert(&a->sci, "sin(30+)+2^3");
+    (void)sci_equals(&a->sci);
+    scientific_present(a);
+    return !a->sci.finished && a->sci.error && a->sci.has_error_pos;
+}
+
 /* --design-state <state> --theme light|dark [--scale <percent>] --out <folder> */
 static bool capture(int count, char **args) {
     bool alone = count == 9 && im_equal(args[5], "--scale");
@@ -266,9 +301,14 @@ static bool capture(int count, char **args) {
     bool hist_pane = im_equal(args[2], "history-pane");
     bool mem_pane = im_equal(args[2], "memory-pane");
     bool narrow_hist = im_equal(args[2], "narrow-history");
-    while (!inactive && !menu && !copied && !failed && !hist_pane && !mem_pane && !narrow_hist &&
-           page < PAGE_COUNT && !im_equal(args[2], pages[page].state))
-        page++;
+    bool sci_edit = im_equal(args[2], "scientific-edit");
+    bool sci_error = im_equal(args[2], "scientific-error");
+    if (sci_edit || sci_error)
+        page = SCIENTIFIC_PAGE;
+    else
+        while (!inactive && !menu && !copied && !failed && !hist_pane && !mem_pane && !narrow_hist &&
+               page < PAGE_COUNT && !im_equal(args[2], pages[page].state))
+            page++;
     bool light = im_equal(args[4], "light");
     if (page == PAGE_COUNT || (!light && !im_equal(args[4], "dark"))) return false;
     Calculator a;
@@ -286,7 +326,12 @@ static bool capture(int count, char **args) {
     a.height = (a.height * a.dpi + 48) / 96;
     w.active = !inactive;
     bool ok = false;
-    if (calculator_switch(&w, page) && (!standard_page(&a) || (mem_pane ? example_with_memory(&w) : example(&w)))) {
+    if (calculator_switch(&w, page) &&
+        (sci_edit                  ? scientific_edit_example(&w)
+         : sci_error               ? scientific_error_example(&w)
+         : page == SCIENTIFIC_PAGE ? scientific_example(&w)
+         : !standard_page(&a)      ? true
+         : (mem_pane ? example_with_memory(&w) : example(&w)))) {
         if (narrow_hist) a.get_monitor = narrow_monitor;
         if (hist_pane || mem_pane || narrow_hist) {
             w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 'H', .mods = IM_MOD_ALT});

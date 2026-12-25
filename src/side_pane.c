@@ -1043,6 +1043,39 @@ static void recall_entry(im_window *window, int index) {
     Calculator *a = window->user;
     SidePane *pane = &a->pane;
     if (index < 0 || (uint32_t)index >= active_list_count(a)) return;
+    if (a->page == SCIENTIFIC_PAGE) {
+        int err = CALC_OK;
+        if (pane->tab == PANE_TAB_HISTORY) {
+            const HistoryEntry *entry = history_get(&a->history, (uint32_t)index);
+            if (!entry) return;
+            if (entry->mode == HISTORY_SCIENTIFIC) {
+                err = sci_recall_expression(&a->sci, entry);
+                if (!err) {
+                    FirstRow row;
+                    if (calculator_row(a, a->page, calculator_main_width_dip(a), a->row.text_scale, &row))
+                        a->row = row;
+                }
+            } else if (entry->mode == HISTORY_PROGRAMMER) {
+                Num wval = {0};
+                err = history_word_to_num(entry->word, &wval);
+                if (!err) err = sci_recall_at(&a->sci, &wval);
+                num_free(&wval);
+            } else {
+                err = sci_recall_at(&a->sci, &entry->exact);
+            }
+        } else {
+            const Num *val = memory_get(a->calc.memory, index);
+            if (!val) return;
+            err = sci_recall_at(&a->sci, val);
+        }
+        if (err) {
+            calculator_notify(window, calc_error_text(err));
+            return;
+        }
+        a->notice = NULL;
+        scientific_present(a);
+        return;
+    }
     if (pane->tab == PANE_TAB_HISTORY) {
         const HistoryEntry *entry = history_get(&a->history, (uint32_t)index);
         if (!entry) return;
@@ -1395,7 +1428,7 @@ bool side_pane_traverse(im_window *window, bool back) {
     pane->focus_part = PANE_PART_NONE;
     pane->focus_index = -1;
     pane->actions_index = -1;
-    a->focus = RESULT - 1;
+    a->focus = calculator_last_key(a);
     return true;
 }
 

@@ -220,6 +220,7 @@ bool calculator_switch(im_window *w, Page page) {
     }
     side_pane_on_page_switch(w, prev_page, page);
     if (page == STANDARD_PAGE && !same) calculator_present_value(a);
+    else if (page == SCIENTIFIC_PAGE) scientific_present(a);
     if (w->state) im_window_invalidate(w, 0, 0, a->width, a->height);
     return true;
 }

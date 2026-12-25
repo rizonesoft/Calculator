@@ -39,7 +39,8 @@ static void label(Paint *p, PadRect box, const char *text, int weight, int size,
         style.features = &tabular;
         style.feature_count = 1;
     }
-    bool error = standard_page(p->app) && (p->app->calc.error || p->app->unfinished);
+    bool error = (standard_page(p->app) && (p->app->calc.error || p->app->unfinished)) ||
+                 (p->app->page == SCIENTIFIC_PAGE && p->app->sci.finished && p->app->sci.error);
     if (fit && !error) style.letter_spacing = -p->surface.scale;
     size_t bytes = txt_len(text);
     int minimum = fit ? 15 : size;
@@ -80,7 +81,7 @@ static void label(Paint *p, PadRect box, const char *text, int weight, int size,
     }
     int spare = space * IM_ONE - layout.width;
     int x = left + (end ? spare : role == HEADING ? 0 : spare / 2);
-    if (end && standard_page(p->app)) {
+    if (end && expr_page(p->app)) {
         Calculator *a = p->app;
         im_fixed extent = spare < 0 ? -spare : 0;
         if (fit) {
@@ -107,7 +108,7 @@ static void label(Paint *p, PadRect box, const char *text, int weight, int size,
     }
     /* CSS includes the final tracking interval in a right-aligned line. */
     if (fit && spare >= 0) x -= style.letter_spacing;
-    if (end && standard_page(p->app)) {
+    if (end && expr_page(p->app)) {
         RowItem *item = &p->app->body[p->app->body_count++];
         *item = (RowItem){.name = text, .text = text, .control = fit ? RESULT : NO_CONTROL,
                           .x = (box.x - inset) * IM_ONE, .y = box.y * IM_ONE, .width = box.w * IM_ONE,
@@ -190,18 +191,24 @@ static void first_row(Paint *p) {
 
 static im_fixed pad_coord(int64_t units) { return (im_fixed)(units * IM_ONE / PAD_UNIT); }
 
-static RowItem *key_item(Paint *p, int index, const PadKey *k, int size, int weight, uint32_t color) {
+static RowItem *key_item(Paint *p, int index, const PadKey *k, int size, int weight, uint32_t color,
+                         const char *name_override, bool is_backspace) {
     Calculator *a = p->app;
     PadBox b;
     int extra = px(p, a->row.extra);
     int height = a->page == SMALL_PAGE ? px(p, pages[SMALL_PAGE].height) : a->height - extra;
-    if (!pad_box(standard_pad(a), index, calculator_main_width_px(a), height, p->dpi, &b)) return NULL;
-    const char *text = k->action == STD_KEY_POINT ? a->format.decimal_sep :
-                       k->action <= STD_KEY_9 ? a->format.digits[k->action] : k->label;
-    const char *name = k->action == STD_KEY_C ? "Clear" : k->action == STD_KEY_NEGATE ? "Change sign"
-                       : k->action == STD_KEY_BACKSPACE ? "Backspace" : text;
+    if (!pad_box(active_pad(a), index, calculator_main_width_px(a), height, p->dpi, &b)) return NULL;
+    bool sci = a->page == SCIENTIFIC_PAGE;
+    const char *text = sci ? (txt_eq(k->label, ".") ? a->format.decimal_sep : k->label)
+                       : k->action == STD_KEY_POINT ? a->format.decimal_sep
+                       : k->action <= STD_KEY_9     ? a->format.digits[k->action]
+                                                    : k->label;
+    const char *name = name_override ? name_override
+                       : k->action == STD_KEY_C ? "Clear"
+                       : k->action == STD_KEY_NEGATE ? "Change sign"
+                       : is_backspace ? "Backspace" : text;
     RowItem *key = &a->body[a->body_count++];
-    *key = (RowItem){.name = name, .text = k->action == STD_KEY_BACKSPACE ? NULL : text,
+    *key = (RowItem){.name = name, .text = is_backspace ? NULL : text,
                      .control = index, .radius = grid_key(a, index) ? 6 : 4, .size = size, .weight = weight,
                      .x = pad_coord(b.x), .y = pad_coord(b.y) + extra * IM_ONE,
                      .width = pad_coord(b.w), .height = pad_coord(b.h), .ink = color};
@@ -233,12 +240,21 @@ static void control(Paint *p, int i) {
     bool pressed = enabled && i == a->down;
     bool contrast = p->surface.palette.theme == IM_CONTRAST;
     Colors c = p->colors;
-    const PadKey *k = pad_key(standard_pad(a), i);
+    bool sci = a->page == SCIENTIFIC_PAGE;
+    const PadKey *k = pad_key(active_pad(a), i);
     bool grid = k && grid_key(a, i);
     bool shrink = pressed && grid && !contrast;
-    bool equals = enabled && k && k->action == STD_KEY_EQUALS;
-    bool number = k && k->action <= STD_KEY_NEGATE;
-    bool op = k && k->action >= STD_KEY_ADD && k->action <= STD_KEY_DIVIDE;
+    bool equals = false, number = false, op = false, bs = false;
+    const char *name_override = NULL;
+    if (k && sci) {
+        scientific_key_info(k, &number, &op, &equals, &bs, &name_override);
+        equals = equals && enabled;
+    } else if (k) {
+        equals = enabled && k->action == STD_KEY_EQUALS;
+        number = k->action <= STD_KEY_NEGATE;
+        op = k->action >= STD_KEY_ADD && k->action <= STD_KEY_DIVIDE;
+        bs = k->action == STD_KEY_BACKSPACE;
+    }
     uint32_t fill = a->hover == i && enabled ? c.grid_hot : number ? c.num : c.sub;
     im_rect rect = bounds(r);
     bool drawn = asked(p, calculator_extent(a, i));
@@ -250,7 +266,7 @@ static void control(Paint *p, int i) {
                          : selected        ? c.action_text
                          : op && !contrast ? c.accent
                                            : c.button_text;
-        item = key_item(p, i, k, size, number || equals || !grid ? 600 : 400, color);
+        item = key_item(p, i, k, size, number || equals || !grid ? 600 : 400, color, name_override, bs);
         if (!item) {
             a->failed = true;
             return;
@@ -262,7 +278,7 @@ static void control(Paint *p, int i) {
             item->fill = fill;
         /* The keys are described whole, also where only a part is drawn. */
         if (!drawn) {
-            if (k->action == STD_KEY_BACKSPACE) backspace(p, item, false);
+            if (bs) backspace(p, item, false);
             return;
         }
     }
@@ -296,18 +312,22 @@ static void control(Paint *p, int i) {
         } else
             im_stroke_edges_argb(&p->surface, rect, radius, 0, IM_ONE, 0, 0, c.rule);
     }
-    if (op && a->calc.after_op && (int)a->calc.pending == k->action - STD_KEY_ADD + STD_OP_ADD)
+    if (!sci && op && a->calc.after_op && (int)a->calc.pending == k->action - STD_KEY_ADD + STD_OP_ADD)
         im_stroke_argb(&p->surface, rect, radius, p->surface.scale * 3 / 2, c.accent);
     if (!contrast && enabled && a->hover == i && !grid)
         im_fill_argb(&p->surface, rect, radius,
                      im_brush_over(&p->surface.palette, IM_BRUSH_SubtleFillColorSecondary, 0, 0, IM_ONE));
     if (i == RESULT) {
-        uint32_t ink = !enabled && !contrast
-                           ? im_brush_over(&p->surface.palette, IM_BRUSH_SystemFillColorCritical, 0, 0, IM_ONE)
-                           : c.ink;
-        label(p, r, a->shown, 600, !enabled ? 26 : a->page == SMALL_PAGE ? 32 : 43, ink, READOUT, true);
+        if (sci && !a->sci.finished) {
+            scientific_paint_expression(a, &p->surface, &c, p->alloc, p->dpi, r, contrast);
+        } else {
+            uint32_t ink = !enabled && !contrast
+                               ? im_brush_over(&p->surface.palette, IM_BRUSH_SystemFillColorCritical, 0, 0, IM_ONE)
+                               : c.ink;
+            label(p, r, a->shown, 600, !enabled ? 26 : a->page == SMALL_PAGE ? 32 : 43, ink, READOUT, true);
+        }
     } else if (k) {
-        if (k->action == STD_KEY_BACKSPACE)
+        if (bs)
             backspace(p, item, true);
         else
             label(p, r, item->text, item->weight, size, item->ink, KEY_LABEL, false);
@@ -322,7 +342,7 @@ static void control(Paint *p, int i) {
             rect = (im_rect){rect.left - offset, rect.top - offset, rect.right + offset, rect.bottom + offset};
             radius = corners(px(p, i == RESULT ? 7 : 9));
         }
-        uint32_t ring = k && k->action == STD_KEY_BACKSPACE && !contrast ? c.ink : c.focus;
+        uint32_t ring = bs && !contrast ? c.ink : c.focus;
         if (i == RESULT && !contrast) ring = c.ink;
         im_stroke_argb(&p->surface, rect, radius, px(p, 2) * IM_ONE, ring);
     }
@@ -348,7 +368,7 @@ static void part(im_window *window, Paint *p, const im_appearance *appearance, A
         } else a->caption_retry = false;
     }
     first_row(p);
-    if (standard_page(a)) {
+    if (expr_page(a)) {
         PadRect result;
         if (!calculator_bounds(a, RESULT, &result)) return;
         bool readouts = asked(p, calculator_extent(a, RESULT));
@@ -357,7 +377,9 @@ static void part(im_window *window, Paint *p, const im_appearance *appearance, A
             a->expression_overflow = 0;
             int top = px(p, standard_top(a));
             uint32_t message = c->dim;
-            if (a->notice && a->notice_kind == COPY_FAILED)
+            bool crit = (a->notice && a->notice_kind == COPY_FAILED) ||
+                        (!a->notice && a->page == SCIENTIFIC_PAGE && !a->sci.finished && a->sci.error);
+            if (crit && p->surface.palette.theme != IM_CONTRAST)
                 message = im_brush_over(&p->surface.palette, IM_BRUSH_SystemFillColorCritical, 0, 0, IM_ONE);
             int main_w = calculator_main_width_px(a);
             label(p, (PadRect){px(p, 9), top, main_w - 2 * px(p, 9), result.y - top},
@@ -365,14 +387,12 @@ static void part(im_window *window, Paint *p, const im_appearance *appearance, A
             control(p, RESULT);
             a->readouts = a->body_count;
         }
-        for (int i = 0; i < RESULT; i++)
+        int last = calculator_last_key(a);
+        for (int i = 0; i <= last; i++)
             control(p, i);
-    } else if (a->page == SCIENTIFIC_PAGE || a->page == PROGRAMMER_PAGE) {
-        const char *text = a->page == PROGRAMMER_PAGE                          ? a->prog.display
-                           : a->sci.finished || a->sci.error || !a->sci.length ? a->sci.display
-                                                                               : a->sci.text;
+    } else if (a->page == PROGRAMMER_PAGE) {
         label(p, (PadRect){px(p, 9), px(p, 96 + a->row.extra), calculator_main_width_px(a) - 2 * px(p, 9), px(p, 58)},
-              text, 600, 43, c->ink, READOUT, true);
+              a->prog.display, 600, 43, c->ink, READOUT, true);
     }
     if (a->pane.open) {
         im_fixed top_dip = a->pane.bounds.top - (a->pane.docked ? 0 : 24 * IM_ONE);

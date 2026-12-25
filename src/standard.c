@@ -34,7 +34,7 @@ bool calculator_bounds(const Calculator *app, int control, PadRect *r) {
         }
         return false;
     }
-    if (!standard_page(app)) return false;
+    if (!expr_page(app)) return false;
     if (app->page == SMALL_PAGE) {
         if (control != RESULT)
             return pad_rect(PAD_SMALL, control, width, scale(app, pages[SMALL_PAGE].height), app->dpi, r);
@@ -46,7 +46,7 @@ bool calculator_bounds(const Calculator *app, int control, PadRect *r) {
         *r = (PadRect){x, extra + scale(app, 96), width - 2 * x, scale(app, 154) - scale(app, 96)};
         break;
     default:
-        if (!pad_rect(PAD_STD, control, width, app->height - extra, app->dpi, r)) return false;
+        if (!pad_rect(active_pad(app), control, width, app->height - extra, app->dpi, r)) return false;
         r->y += extra;
     }
     return true;
@@ -87,6 +87,7 @@ static bool key_enabled(const Calculator *app, StdKey key) {
 bool calculator_enabled(const Calculator *app, int control) {
     PadRect box;
     if (control >= MODE) return calculator_bounds(app, control, &box);
+    if (app->page == SCIENTIFIC_PAGE) return scientific_enabled(app, control);
     if (!standard_page(app)) return false;
     if (control == RESULT) return !app->calc.error && !app->unfinished;
 
@@ -260,7 +261,12 @@ static void activate(im_window *window, int control) {
         return;
     }
     if (control == RESULT) {
+        if (app->page == SCIENTIFIC_PAGE && !app->sci.finished) return;
         calculator_clipboard(window, false);
+        return;
+    }
+    if (app->page == SCIENTIFIC_PAGE) {
+        scientific_press(window, control);
         return;
     }
     press(window, (StdKey)pad_key(standard_pad(app), control)->action);
@@ -334,9 +340,10 @@ void calculator_cancel(Calculator *a) {
 
 static bool move_key(Calculator *a, int arrow) {
     bool small = a->page == SMALL_PAGE;
+    bool sci = a->page == SCIENTIFIC_PAGE;
     int first = small || a->focus < 5 ? 0 : 5;
-    int columns = small || first ? 4 : 5;
-    int rows = small ? 5 : first ? 6 : 1;
+    int columns = small ? 4 : first == 0 ? 5 : sci ? 6 : 4;
+    int rows = small ? 5 : first == 0 ? 1 : sci ? 7 : 6;
     int row = (a->focus - first) / columns, col = (a->focus - first) % columns;
     int dx = (arrow == 39) - (arrow == 37), dy = (arrow == 40) - (arrow == 38);
     for (int i = 0; i < (dx ? columns : rows); ++i) {
@@ -353,9 +360,10 @@ static bool move_key(Calculator *a, int arrow) {
 
 static bool traverse(Calculator *a, bool back, bool row_only) {
     int order[HISTORY + 1] = {MODE, PAGE_ACTION, HISTORY, RESULT};
-    for (int i = 0; i < RESULT; i++)
+    int keys = expr_page(a) ? pad_count(active_pad(a)) : 0;
+    for (int i = 0; i < keys; i++)
         order[i + 4] = i;
-    int count = row_only ? 3 : HISTORY + 1;
+    int count = row_only ? 3 : 4 + keys;
     int at = back ? 0 : count - 1;
     for (int i = 0; i < count; i++)
         if (order[i] == a->focus) at = i;
@@ -380,6 +388,7 @@ static bool request_repeat(im_window *w, uint32_t delay) {
 }
 
 static bool repeats(const Calculator *a, int control) {
+    if (a->page == SCIENTIFIC_PAGE) return scientific_repeats(a, control);
     const PadKey *k = pad_key(standard_pad(a), control);
     return k && (k->action <= STD_KEY_9 || k->action == STD_KEY_BACKSPACE);
 }
@@ -443,7 +452,7 @@ static Look look(const Calculator *a) {
                  .pane_scroll_y = a->pane.scroll.scroller.axis[IM_SCROLLER_Y].offset,
                  .list_gen = a->list_gen};
     for (int i = 0; i <= HISTORY; i++) {
-        const PadKey *k = pad_key(standard_pad(a), i);
+        const PadKey *k = a->page == SCIENTIFIC_PAGE ? NULL : pad_key(standard_pad(a), i);
         bool chosen = k && a->calc.after_op && (int)a->calc.pending == k->action - STD_KEY_ADD + STD_OP_ADD;
         seen.control[i] = (uint8_t)(calculator_enabled(a, i) | (a->hover == i) << 1 | (a->down == i) << 2 |
                                     (a->focus == i) << 3 | chosen << 4);
@@ -477,7 +486,7 @@ static Change ask(im_window *w, const Look *old) {
                    now.kind != old->kind || now.leading != old->leading;
     if (now.page != old->page || now.angle != old->angle || now.menu != old->menu ||
         now.pane_open != old->pane_open || now.pane_docked != old->pane_docked ||
-        memcmp(&now.box, &old->box, sizeof now.box) || (readout && !standard_page(a)))
+        memcmp(&now.box, &old->box, sizeof now.box) || (readout && !expr_page(a)))
         return ALL;
     bool pane_changed = now.pane_open && old->pane_open &&
                         (now.pane_tab != old->pane_tab || now.pane_focus != old->pane_focus ||
@@ -604,7 +613,12 @@ static bool dispatch(im_window *window, const im_event *e) {
     case IM_TOUCH_UP:
     case IM_POINTER_UP:
         if (a->pointer != e->pointer_id) return false;
-        if (target != NO_CONTROL && a->down == target && !a->repeated) activate(window, target);
+        if (target != NO_CONTROL && a->down == target && !a->repeated) {
+            if (target == RESULT && a->page == SCIENTIFIC_PAGE)
+                scientific_click_result(window, e->x);
+            else
+                activate(window, target);
+        }
         cancel(a);
         return true;
     case IM_POINTER_LEAVE:
@@ -675,9 +689,10 @@ static bool dispatch(im_window *window, const im_event *e) {
             return true;
         }
         if (e->key == 9 && !(e->mods & ~IM_MOD_SHIFT) && a->pane.open &&
-            ((!e->mods && a->focus == RESULT - 1) || (e->mods && a->focus == MODE)))
+            ((!e->mods && a->focus == calculator_last_key(a)) || (e->mods && a->focus == MODE)))
             return side_pane_traverse(window, e->mods != 0);
         if (e->key == 9 && !(e->mods & ~IM_MOD_SHIFT)) return traverse(a, e->mods != 0, false);
+        if (a->page == SCIENTIFIC_PAGE && scientific_nav_key(window, e)) return true;
         if (standard_page(a) && !e->mods && a->overflow &&
             (a->focus == NO_CONTROL || a->focus == RESULT) && (e->key == 37 || e->key == 39)) {
             int step = scale(a, 32) * IM_ONE;
@@ -701,6 +716,7 @@ static bool dispatch(im_window *window, const im_event *e) {
             a->scroll = e->key == 36 ? a->overflow : 0;
             return true;
         }
+        if (a->page == SCIENTIFIC_PAGE) return scientific_key(window, e);
         break;
     case IM_TEXT_INPUT:
         if (e->codepoint == 32 && (e->mods & IM_MOD_ALT)) return false; /* Native system menu. */
@@ -714,6 +730,7 @@ static bool dispatch(im_window *window, const im_event *e) {
             a->skip_text = false;
             return false;
         }
+        if (a->page == SCIENTIFIC_PAGE) return scientific_text(window, e->codepoint, e->mods);
         break;
     default:
         return false;
@@ -783,7 +800,7 @@ bool calculator_event(im_window *window, const im_event *e) {
     bool key = e->kind == IM_KEY_DOWN || e->kind == IM_TEXT_INPUT || (e->kind == IM_KEY_UP && old.menu);
     bool input = contact || e->kind == IM_POINTER_MOVE || e->kind == IM_POINTER_LEAVE ||
                  e->kind == IM_POINTER_CANCEL || e->kind == IM_POINTER_DOWN || e->kind == IM_POINTER_UP ||
-                 e->kind == IM_TOUCH_MOVE || (key && standard_page(a)) || old.menu;
+                 e->kind == IM_TOUCH_MOVE || (key && expr_page(a)) || old.menu;
     /* The SDK draws the whole window after a handled input that asked for nothing, so one that leaves the picture as it
        is counts as unhandled. With Alt, Windows would then act on the key itself. */
     if (handled && input && ask(window, &old) == SAME) {

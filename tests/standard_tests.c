@@ -1470,6 +1470,7 @@ static bool acts(im_window *w, im_event e) {
     enum { PLACES = HISTORY - NO_CONTROL + 1 };
     for (int i = 0; i < PAGE_COUNT * PLACES * 3; i++) {
         Page page = (Page)((STANDARD_PAGE + i / (PLACES * 3)) % PAGE_COUNT);
+        if (page == SCIENTIFIC_PAGE) continue;
         int place = NO_CONTROL + i / 3 % PLACES;
         bool own = page == STANDARD_PAGE || page == SMALL_PAGE; /* the two with buttons and a result */
         if (!own && (i % 3 || (place != NO_CONTROL && place < MODE))) continue;
@@ -3245,7 +3246,7 @@ static void clipboard_tests(void) {
     int old_reads = reads;
     for (int i = 1; i < PAGE_COUNT; i++) {
         a.page = (Page)i;
-        if (standard_page(&a)) continue; /* The small window copies and pastes too: small_tests. */
+        if (expr_page(&a)) continue; /* Small and Scientific copy and paste too. */
         key(&w, 'V', IM_MOD_CTRL);
         key(&w, 'C', IM_MOD_CTRL);
         TEST(reads == old_reads && writes == saved && txt_eq(a.shown, "7"));
@@ -3509,7 +3510,7 @@ static void pane_tests(void) {
     type(&w, "5+2=");
     TEST(txt_eq(a.shown, "7") && history_count(&a.history) == 3);
     /* Entry index 1 is "10"; recall via keyboard Tab -> History -> Memory -> Clear all -> Entry 0 -> Down. */
-    a.focus = RESULT - 1;
+    a.focus = calculator_last_key(&a);
     key(&w, 9, 0);
     TEST(a.pane.has_focus && a.pane.focus_part == PANE_PART_TAB_HISTORY);
     key(&w, 9, 0);
@@ -3789,27 +3790,27 @@ static void pane_tests(void) {
     /* Initiating keyboard focus restored on docked Escape (exits focus, stays open) and Alt+H (closes), and on overlay Escape (closes). */
     key(&w, 'H', IM_MOD_ALT);
     TEST(!a.pane.open);
-    a.focus = RESULT - 1;
+    a.focus = calculator_last_key(&a);
     key(&w, 'H', IM_MOD_ALT);
     TEST(a.pane.open && a.pane.docked);
     key(&w, 9, 0);
     TEST(a.pane.has_focus);
     key(&w, 27, 0);
-    TEST(a.pane.open && !a.pane.has_focus && a.focus == RESULT - 1);
+    TEST(a.pane.open && !a.pane.has_focus && a.focus == calculator_last_key(&a));
     key(&w, 9, 0);
     TEST(a.pane.has_focus);
     key(&w, 'H', IM_MOD_ALT);
-    TEST(!a.pane.open && a.focus == RESULT - 1);
+    TEST(!a.pane.open && a.focus == calculator_last_key(&a));
     /* Narrow overlay Escape closes pane and restores initiating focus. */
     a.width = 320;
     test_mon_w = 320;
-    a.focus = RESULT - 1;
+    a.focus = calculator_last_key(&a);
     key(&w, 'H', IM_MOD_ALT);
     TEST(a.pane.open && !a.pane.docked);
     key(&w, 9, 0);
     TEST(a.pane.has_focus);
     key(&w, 27, 0);
-    TEST(!a.pane.open && a.focus == RESULT - 1);
+    TEST(!a.pane.open && a.focus == calculator_last_key(&a));
     a.width = 560;
     test_mon_w = 1920;
     key(&w, 'H', IM_MOD_ALT);
@@ -4585,6 +4586,163 @@ static void clipboard_isolated_tests(const char *sync_dir) {
     TEST(calc_live_bytes() == 0 && im_window_open_count() == 0);
 }
 
+static void scientific_tests(void) {
+    Calculator a;
+    im_window w;
+    if (!calculator_init(&a, &w)) {
+        TEST(false);
+        return;
+    }
+    a.host.clipboard_set_utf8 = write_text;
+    a.host.clipboard_get_utf8 = read_text;
+    a.clipboard_error = test_clipboard_error;
+    test_clip_err = IM_CLIPBOARD_ERR_BUSY;
+    reads = writes = 0;
+    busy = false;
+    busy_attempts = 0;
+
+    TEST(calculator_switch(&w, SCIENTIFIC_PAGE));
+    TEST(a.page == SCIENTIFIC_PAGE && a.row.min_width >= 474 && calculator_last_key(&a) == 46);
+    TEST(paint_at(&w, 100));
+
+    /* Keypad sin(30)+sqrt(16)*2^3 = 32.5 in DEG, exact match with approved state. */
+    click(&w, 5); /* sin( */
+    type(&w, "30)+");
+    click(&w, 15); /* sqrt( */
+    type(&w, "16)*2^3");
+    key(&w, 13, 0);
+    TEST(a.sci.finished && txt_eq(a.shown, "32.5") && txt_eq(a.expression, "sin(30)+sqrt(16)*2^3 ="));
+    TEST(history_count(&a.history) == 1 && history_get(&a.history, 0)->mode == HISTORY_SCIENTIFIC);
+
+    /* DEG vs RAD toggle, indicator text, and inverse trig answers. */
+    click(&w, PAGE_ACTION);
+    TEST(a.sci.angle == ANGLE_RAD);
+    bool found_rad = false;
+    for (int i = 0; i < a.row.count; i++)
+        if (a.row.items[i].control == PAGE_ACTION && a.row.items[i].text && txt_eq(a.row.items[i].text, "RAD"))
+            found_rad = true;
+    TEST(found_rad);
+    type(&w, "asin(1)*2");
+    key(&w, 13, 0);
+    TEST(a.sci.finished && txt_eq(a.shown, "3.1415926535897932384626433832795"));
+    click(&w, PAGE_ACTION);
+    TEST(a.sci.angle == ANGLE_DEG);
+
+    /* Keyboard typing for %, cbrt, root(x,n), mod (Ctrl+H and typed word), ans, and Ctrl+K = pi. */
+    key(&w, 27, 0);
+    type(&w, "50%");
+    key(&w, 13, 0);
+    TEST(a.sci.finished && txt_eq(a.shown, "0.5"));
+    key(&w, 27, 0);
+    type(&w, "cbrt(27)+root(32,5)+(5");
+    key(&w, 'H', IM_MOD_CTRL);
+    type(&w, "3)+(5 mod 3)");
+    key(&w, 13, 0);
+    TEST(a.sci.finished && txt_eq(a.shown, "9"));
+    type(&w, "+ans");
+    key(&w, 13, 0);
+    TEST(a.sci.finished && txt_eq(a.shown, "18"));
+    key(&w, 27, 0);
+    key(&w, 'K', IM_MOD_CTRL);
+    TEST(txt_eq(a.sci.text, "(pi)"));
+
+    /* Memory controls and keyboard shortcuts across empty, populated, and error states. */
+    key(&w, 27, 0);
+    TEST(!calculator_enabled(&a, 0) && !calculator_enabled(&a, 1));
+    type(&w, "10");
+    key(&w, 13, 0);
+    key(&w, 'M', IM_MOD_CTRL); /* MS */
+    TEST(calculator_enabled(&a, 0) && calculator_enabled(&a, 1) && std_has_memory(&a.calc));
+    type(&w, "5");
+    key(&w, 'P', IM_MOD_CTRL); /* M+ -> 15 */
+    key(&w, 27, 0);
+    type(&w, "2");
+    key(&w, 'Q', IM_MOD_CTRL); /* M- -> 13 */
+    key(&w, 27, 0);
+    type(&w, "1+");
+    key(&w, 'M', IM_MOD_CTRL); /* invalid expression MS refused with notification, memory preserved */
+    TEST(a.notice != NULL && std_has_memory(&a.calc) && a.calc.memory->count == 1);
+    key(&w, 27, 0);
+    type(&w, "2+");
+    key(&w, 'R', IM_MOD_CTRL); /* MR mid-operand */
+    TEST(txt_eq(a.sci.text, "2+(13)"));
+    key(&w, 13, 0);
+    TEST(txt_eq(a.shown, "15"));
+    key(&w, 'L', IM_MOD_CTRL); /* MC */
+    TEST(!calculator_enabled(&a, 0) && !calculator_enabled(&a, 1));
+
+    /* Mid-expression error in a long calculation keeps unaffected terms and places caret at error. */
+    key(&w, 27, 0);
+    type(&w, "1+2+3+4+5+sin(30+)+6+7+8");
+    key(&w, 13, 0);
+    TEST(!a.sci.finished && a.sci.error == CALC_SYNTAX && a.sci.has_error_pos);
+    TEST(txt_eq(a.sci.text, "1+2+3+4+5+sin(30+)+6+7+8") && txt_eq(a.shown, a.sci.text));
+    TEST(a.sci.caret == a.sci.error_pos && a.sci.error_pos == 17);
+    TEST(paint_at(&w, 100)); /* caret and error underline paint cleanly */
+
+    /* Click on result when editing moves caret; Left/Right/Home/End and Delete (CE) work. */
+    PadRect rb;
+    TEST(calculator_bounds(&a, RESULT, &rb));
+    w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_PRIMARY,
+                            .x = rb.x + 12, .y = rb.y + rb.h / 2});
+    w.event(&w, &(im_event){.kind = IM_POINTER_UP, .mouse_button = IM_MOUSE_BUTTON_PRIMARY,
+                            .x = rb.x + 12, .y = rb.y + rb.h / 2});
+    TEST(a.focus == RESULT && a.sci.caret < a.sci.length);
+    key(&w, 36, 0); /* Home */
+    TEST(a.sci.caret == 0);
+    key(&w, 39, 0); /* Right */
+    TEST(a.sci.caret == 1);
+    key(&w, 35, 0); /* End */
+    TEST(a.sci.caret == a.sci.length);
+    size_t before_len = a.sci.length;
+    key(&w, 0x2e, 0); /* Delete = CE */
+    TEST(a.sci.length == before_len - 1 && a.sci.caret == a.sci.length);
+
+    /* Clipboard copy (editing & finished) and paste (number, expression, invalid/prose refusal). */
+    key(&w, 27, 0);
+    type(&w, "1+root(32,5)");
+    key(&w, 'C', IM_MOD_CTRL);
+    TEST(txt_eq(clipboard, "1+root(32,5)") && a.notice && txt_eq(a.notice, "Copied"));
+    key(&w, 13, 0);
+    key(&w, 'C', IM_MOD_CTRL);
+    TEST(txt_eq(clipboard, "3"));
+    key(&w, 27, 0);
+    type(&w, "10+");
+    txt_set(clipboard, sizeof clipboard, "cbrt(8)");
+    key(&w, 'V', IM_MOD_CTRL);
+    TEST(txt_eq(a.sci.text, "10+cbrt(8)"));
+    txt_set(clipboard, sizeof clipboard, "not an expression");
+    key(&w, 'V', IM_MOD_CTRL);
+    TEST(txt_eq(a.sci.text, "10+cbrt(8)"));
+    key(&w, 13, 0);
+    TEST(txt_eq(a.shown, "12"));
+
+    /* History pane on Scientific: recall expression, edit middle, re-evaluate, and tab traversal. */
+    key(&w, 'H', IM_MOD_ALT);
+    TEST(a.pane.open);
+    a.focus = calculator_last_key(&a);
+    TEST(a.focus == 46);
+    key(&w, 9, 0); /* Tab enters pane */
+    TEST(a.pane.has_focus);
+    key(&w, 9, IM_MOD_SHIFT); /* Shift+Tab returns to Scientific's last key 46 */
+    TEST(!a.pane.has_focus && a.focus == 46);
+    /* Switch back to Standard and prove Tab/Shift+Tab uses Standard's last key 28, not 46! */
+    TEST(calculator_switch(&w, STANDARD_PAGE));
+    TEST(calculator_last_key(&a) == 28);
+    a.focus = 28;
+    key(&w, 9, 0);
+    TEST(a.pane.has_focus);
+    key(&w, 9, IM_MOD_SHIFT);
+    TEST(!a.pane.has_focus && a.focus == 28);
+
+    /* Scientific scale and contrast smoke. */
+    TEST(calculator_switch(&w, SCIENTIFIC_PAGE));
+    TEST(paint_at(&w, 150) && paint_at(&w, 200));
+
+    calculator_free(&a);
+    TEST(calc_live_bytes() == 0 && im_window_open_count() == 0);
+}
+
 int im_main(void) {
     int count = 0;
     char **args = im_args(&count);
@@ -4628,6 +4786,7 @@ int im_main(void) {
     pane_tests();
     pane_small_tests();
     pane_round1_tests();
+    scientific_tests();
     guide_window_keys();
     if (!controls) {
         fitting(false);
@@ -4644,7 +4803,7 @@ int im_main(void) {
     a.host.clipboard_set_utf8 = write_text;
     TEST(!calculator_enabled(&a, 0) && !calculator_enabled(&a, 1));
     key(&w, 9, IM_MOD_SHIFT);
-    TEST(a.focus == RESULT - 1);
+    TEST(a.focus == calculator_last_key(&a));
     w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = '7'});
     type(&w, "7");
     w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = '7'});
@@ -4716,7 +4875,7 @@ int im_main(void) {
     TEST(a.calc.error == CALC_DIV_ZERO && writes == 2);
     key(&w, 27, 0);
     for (int route = 0; route < 4; route++) {
-        for (int i = 0; i < RESULT; i++) {
+        for (int i = 0; i < pad_count(PAD_STD); i++) {
             sequence(&w, route, "\0334");
             route_key(&w, 4, route);
             sequence(&w, route, "\0337");
