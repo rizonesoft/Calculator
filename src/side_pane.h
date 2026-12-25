@@ -149,6 +149,7 @@ void side_pane_rollback_page_switch(im_window *window, Page prev, bool prev_open
                                     bool prev_docked, bool prev_auto_grown, int prev_width_dip);
 
 /* Event, timer, keyboard traversal and painting entry points. */
+bool side_pane_contains(const SidePane *pane, int dpi, int x, int y);
 bool side_pane_event(im_window *window, const im_event *e);
 bool side_pane_traverse(im_window *window, bool back);
 bool side_pane_escape(im_window *window);

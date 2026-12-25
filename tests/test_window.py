@@ -18,7 +18,7 @@ BUILD = Path(os.environ['IMPOSSIBLE_BUILD'])
 CAPTURE = BUILD / 'Calculator-capture.exe'
 DESIGN = native.design
 REFERENCE = json.loads(DESIGN.LAYOUT.read_text(encoding="utf-8"))
-WHOLE = ('standard', 'scientific', 'inactive-window', 'keep-on-top')  # their body is drawn too
+WHOLE = ('standard', 'scientific', 'programmer', 'inactive-window', 'keep-on-top')  # their body is drawn too
 PAGES = ('standard', 'scientific', 'programmer', 'date-calculation', 'add-to-a-date',
          'converter', 'settings', 'keep-on-top')
 

@@ -81,6 +81,11 @@ typedef struct {
     int row_h;
     int strip_h;
     int bits_top;
+    uint32_t strip_cache_scale;
+    int strip_cache_bits;
+    bool strip_cache_signed;
+    im_fixed strip_signed_w;
+    im_fixed strip_word_w;
     ProgExprKind expr_kind;
     ProgOp expr_op;
     uint64_t expr_left, expr_right;
@@ -181,7 +186,10 @@ static inline PadMode active_pad(const Calculator *a) {
          : a->page == PROGRAMMER_PAGE ? PAD_PROG
          : PAD_STD;
 }
-static inline int calculator_last_key(const Calculator *a) { return pad_count(active_pad(a)) - 1; }
+static inline int calculator_last_key(const Calculator *a) {
+    if (a->page == PROGRAMMER_PAGE && a->prog_ui.bits_view) return PROG_BIT_BASE;
+    return pad_count(active_pad(a)) - 1;
+}
 /* Where the line of the expression begins. */
 static inline int standard_top(const Calculator *a) { return a->page == SMALL_PAGE ? 32 : 72 + a->row.extra; }
 static inline bool grid_key(const Calculator *a, int control) {
@@ -194,7 +202,7 @@ void programmer_free(Calculator *a);
 void programmer_present(Calculator *a);
 void programmer_set_grouping(Calculator *a, bool grouping);
 size_t programmer_format_value(const Calculator *a, const Prog *p, int base, bool grouped, char *out, size_t cap);
-size_t programmer_format_copy(const Prog *p, int base, char *out, size_t cap);
+size_t programmer_format_copy(const im_number_format *f, const Prog *p, int base, char *out, size_t cap);
 void programmer_format_history_expr(const Calculator *a, const HistoryEntry *entry, char *out, size_t cap);
 int programmer_parse_paste(const im_number_format *f, int base, int bits, bool is_signed, const char *text, size_t len,
                            uint64_t *out);
@@ -223,6 +231,7 @@ void programmer_to_store(const Calculator *a, Store *s);
 void programmer_from_store(Calculator *a, const Store *s);
 void programmer_paint(im_window *window, im_surface *surface, const Colors *c, im_allocator alloc, int dpi);
 int programmer_extra_height(const Calculator *a);
+int programmer_extra_height_for_scale(uint32_t ts);
 void programmer_memory_key(im_window *window, MemoryKey key);
 void programmer_rebuild_expr(Calculator *a);
 bool programmer_copy_base_row(im_window *window, int base);

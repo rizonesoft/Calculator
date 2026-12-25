@@ -158,7 +158,7 @@ bool calculator_switch(im_window *w, Page page) {
     FirstRow next;
     if (!calculator_row(a, page, width, a->row.text_scale, &next)) return false;
     target.width = next.min_width;
-    target.height += next.extra;
+    target.height += next.extra + (page == PROGRAMMER_PAGE ? programmer_extra_height_for_scale(next.text_scale) : 0);
 
     /* Stage only the operand being replaced. Other numbers, history and memory stay
      * borrowed until the SDK accepts the entire window change. */

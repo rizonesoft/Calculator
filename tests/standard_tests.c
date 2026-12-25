@@ -5168,6 +5168,35 @@ static void clipboard_isolated_tests(const char *sync_dir) {
     key(&w, 'V', IM_MOD_CTRL);
     TEST(txt_eq(a.shown, "5"));
 
+    /* Step 7: Programmer real Win32 clipboard round-trip (Ctrl+C/V, RESULT click, DEC row, History copy). */
+    TEST(calculator_switch(&w, PROGRAMMER_PAGE));
+    key(&w, 116, 0); /* HEX */
+    key(&w, 27, 0);
+    history_clear(&a.history);
+    type(&w, "FF00|2A=");
+    TEST(a.prog.value == 0xFF2Au);
+    key(&w, 'C', IM_MOD_CTRL);
+    TEST(a.notice && txt_eq(a.notice, "Copied") && iso_clipboard_is(&w, "FF2A"));
+    key(&w, 27, 0);
+    key(&w, 'V', IM_MOD_CTRL);
+    TEST(a.prog.value == 0xFF2Au);
+    click(&w, RESULT);
+    TEST(a.notice && txt_eq(a.notice, "Copied") && iso_clipboard_is(&w, "FF2A"));
+    TEST(programmer_copy_base_row(&w, 10));
+    TEST(a.notice && txt_eq(a.notice, "Copied") && iso_clipboard_is(&w, "65322"));
+    key(&w, 117, 0); /* DEC active */
+    a.pane.open = true;
+    a.pane.tab = PANE_TAB_HISTORY;
+    calculator_bump_list(&a);
+    side_pane_on_list_mutation(&w);
+    a.pane.has_focus = true;
+    a.pane.focus_part = PANE_PART_ACTION_COPY;
+    a.pane.focus_index = 0;
+    key(&w, 13, 0);
+    TEST(a.notice && txt_eq(a.notice, "Copied") && iso_clipboard_is(&w, "FF2A"));
+    a.pane.has_focus = false;
+    a.pane.open = false;
+
     TEST(im_window_close(&w));
     calculator_free(&a);
     TEST(calc_live_bytes() == 0 && im_window_open_count() == 0);
@@ -5842,6 +5871,8 @@ static void programmer_tests(void) {
         return;
     }
     a.host.now_ms = test_time;
+    a.host.appearance = appearance;
+    im_appearance_defaults(&system_style);
     a.schedule = schedule;
     a.host.clipboard_set_utf8 = write_text;
     a.host.clipboard_get_utf8 = read_text;
@@ -5973,8 +6004,20 @@ static void programmer_tests(void) {
     TEST(programmer_menu_open(&w, PROG_MENU_SHIFT_RIGHT, 9, 0, true));
     key(&w, 40, 0); key(&w, 13, 0); /* Arithmetic shift right (Asr) */
     TEST(a.prog.pending == PROG_OP_SHR_ARITHMETIC && txt_eq(a.prog_ui.expr, "80 Asr"));
-    type(&w, "1=");
-    TEST(a.prog.value == 0xC0u);
+    {
+        size_t h_before_asr = history_count(&a.history);
+        type(&w, "1");
+        TEST(a.focus == NO_CONTROL);
+        key(&w, 13, 0); /* Enter must execute =, NOT previously focused » */
+        TEST(a.prog.value == 0xC0u && a.prog.pending == PROG_OP_NONE && history_count(&a.history) == h_before_asr + 1);
+        /* Digit entry clears focus even when a digit key was focused. */
+        key(&w, 27, 0);
+        a.focus = 26; /* digit '1' */
+        type(&w, "2");
+        TEST(a.focus == NO_CONTROL);
+        key(&w, 13, 0);
+        TEST(a.prog.value == 2);
+    }
     /* Touch long press on ROL opens menu without firing ROL on release. */
     key(&w, 27, 0);
     type(&w, "1");
@@ -6079,13 +6122,40 @@ static void programmer_tests(void) {
     key(&w, 27, 0);
     key(&w, 'V', IM_MOD_CTRL);
     TEST(a.prog.value == 0xFFu);
-    /* Hostile pastes leave a.prog unchanged. */
+    /* Hostile pastes leave a.prog, expr, and history byte-for-byte unchanged with a fresh notice. */
     Prog snap = a.prog;
+    char expr_snap[256];
+    txt_set(expr_snap, sizeof expr_snap, a.prog_ui.expr);
+    size_t hist_snap = history_count(&a.history);
     const char *bad_pastes[] = {"", "   ", "1\n2", "0b101", "FF.5", "100", "1 G", " 12"};
     for (size_t i = 0; i < sizeof bad_pastes / sizeof *bad_pastes; i++) {
+        a.notice = NULL;
         txt_set(clipboard, sizeof clipboard, bad_pastes[i]);
         key(&w, 'V', IM_MOD_CTRL);
-        TEST(a.prog.value == snap.value && a.prog.base == snap.base && a.prog.bits == snap.bits && a.notice != NULL);
+        TEST(memcmp(&a.prog, &snap, sizeof snap) == 0 && txt_eq(a.prog_ui.expr, expr_snap) &&
+             history_count(&a.history) == hist_snap && a.notice != NULL);
+    }
+    /* Unsigned DEC rejects negative zero ("-0", "-000") atomically. */
+    {
+        a.prog.is_signed = false;
+        key(&w, 117, 0); /* DEC */
+        key(&w, 27, 0);
+        type(&w, "42");
+        Prog usnap = a.prog;
+        char uexpr[256];
+        txt_set(uexpr, sizeof uexpr, a.prog_ui.expr);
+        const char *neg_zeros[] = {"-0", "-000"};
+        for (size_t i = 0; i < 2; i++) {
+            a.notice = NULL;
+            txt_set(clipboard, sizeof clipboard, neg_zeros[i]);
+            key(&w, 'V', IM_MOD_CTRL);
+            TEST(memcmp(&a.prog, &usnap, sizeof usnap) == 0 && txt_eq(a.prog_ui.expr, uexpr) &&
+                 a.notice != NULL && a.prog.value == 42);
+        }
+        a.prog.is_signed = true;
+        key(&w, 116, 0); /* HEX */
+        key(&w, 27, 0);
+        type(&w, "FF");
     }
     /* Copy base row DEC without switching active base HEX. */
     TEST(programmer_copy_base_row(&w, 10));
@@ -6138,6 +6208,41 @@ static void programmer_tests(void) {
         }
         im_number_format_default(&regional);
         w.event(&w, &(im_event){.kind = IM_NUMBER_FORMAT_CHANGED});
+        /* Regional DEC copy across Ctrl+C, DEC row, and History emits Arabic-Indic digits + U+2212. */
+        {
+            static const char *const arab[10] = {"\xD9\xA0", "\xD9\xA1", "\xD9\xA2", "\xD9\xA3", "\xD9\xA4",
+                                                 "\xD9\xA5", "\xD9\xA6", "\xD9\xA7", "\xD9\xA8", "\xD9\xA9"};
+            for (int d = 0; d < 10; d++) txt_set(regional.digits[d], sizeof regional.digits[d], arab[d]);
+            txt_set(regional.negative_sign, sizeof regional.negative_sign, "\xE2\x88\x92");
+            w.event(&w, &(im_event){.kind = IM_NUMBER_FORMAT_CHANGED});
+            history_clear(&a.history);
+            key(&w, 117, 0); /* DEC */
+            key(&w, 27, 0);
+            type(&w, "0-42=");
+            const char *want = "\xE2\x88\x92\xD9\xA4\xD9\xA2";
+            txt_set(clipboard, sizeof clipboard, "");
+            key(&w, 'C', IM_MOD_CTRL);
+            TEST(txt_eq(clipboard, want));
+            txt_set(clipboard, sizeof clipboard, "");
+            TEST(programmer_copy_base_row(&w, 10) && txt_eq(clipboard, want));
+            a.pane.open = true;
+            a.pane.tab = PANE_TAB_HISTORY;
+            calculator_bump_list(&a);
+            side_pane_on_list_mutation(&w);
+            txt_set(clipboard, sizeof clipboard, "");
+            a.pane.has_focus = true;
+            a.pane.focus_part = PANE_PART_ACTION_COPY;
+            a.pane.focus_index = 0;
+            key(&w, 13, 0);
+            TEST(txt_eq(clipboard, want));
+            a.pane.has_focus = false;
+            a.pane.open = false;
+            key(&w, 27, 0);
+            key(&w, 'V', IM_MOD_CTRL);
+            TEST(a.prog.value == (uint64_t)-42);
+            im_number_format_default(&regional);
+            w.event(&w, &(im_event){.kind = IM_NUMBER_FORMAT_CHANGED});
+        }
         key(&w, 116, 0); /* HEX */
     }
     /* History formatting has no decimal commas in HEX and copies in source base even when DEC active. */
@@ -6337,26 +6442,152 @@ static void programmer_tests(void) {
         TEST(a.focus == PROG_BIT_BASE + 6);
         key(&w, 113, 0); /* QWORD */
         click(&w, PROG_VIEW_KEYS);
+        /* Context menu cannot open on ROL hidden behind History overlay. */
+        {
+            PadRect rol_r;
+            TEST(calculator_bounds(&a, 30, &rol_r));
+            a.pane.open = true;
+            a.pane.docked = false;
+            side_pane_sync_layout(&w);
+            programmer_menu_cancel(&a);
+            im_event rdown = {.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_SECONDARY,
+                              .x = rol_r.x + rol_r.w / 2, .y = rol_r.y + rol_r.h / 2};
+            w.event(&w, &rdown);
+            rdown.kind = IM_POINTER_UP;
+            w.event(&w, &rdown);
+            TEST(!programmer_menu_box(&a, NULL));
+            a.pane.open = false;
+        }
+        /* Base-change reconstructs completed binary and unary NOT expressions. */
+        {
+            key(&w, 116, 0); /* HEX */
+            key(&w, 113, 0); key(&w, 113, 0); key(&w, 113, 0); /* BYTE */
+            a.prog.is_signed = false;
+            key(&w, 27, 0);
+            type(&w, "FF+1=");
+            key(&w, 117, 0); /* DEC */
+            TEST(txt_eq(a.prog_ui.expr, "255 + 1 ="));
+            key(&w, 116, 0); /* HEX */
+            key(&w, 27, 0);
+            type(&w, "FF~");
+            key(&w, 117, 0); /* DEC */
+            TEST(txt_eq(a.prog_ui.expr, "NOT(255)"));
+            key(&w, 113, 0); /* QWORD */
+            a.prog.is_signed = true;
+        }
+        /* Indexed Memory recall preserves pending expression (matches Ctrl+R). */
+        {
+            memory_clear(a.calc.memory);
+            key(&w, 117, 0); /* DEC */
+            key(&w, 27, 0);
+            type(&w, "3");
+            key(&w, 'M', IM_MOD_CTRL);
+            key(&w, 27, 0);
+            type(&w, "5+");
+            a.pane.open = true;
+            a.pane.tab = PANE_TAB_MEMORY;
+            calculator_bump_list(&a);
+            side_pane_on_list_mutation(&w);
+            a.pane.has_focus = true;
+            a.pane.focus_part = PANE_PART_ENTRY;
+            a.pane.focus_index = 0;
+            key(&w, 13, 0);
+            TEST(a.prog.value == 3 && txt_eq(a.prog_ui.expr, "5 +"));
+            a.pane.has_focus = false;
+            a.pane.open = false;
+            key(&w, 13, 0);
+            TEST(a.prog.value == 8 && txt_eq(a.prog_ui.expr, "5 + 3 ="));
+            memory_clear(a.calc.memory);
+        }
+        /* Bits view Tab traversal into and out of side pane. */
+        {
+            click(&w, PROG_VIEW_BITS);
+            a.pane.open = true;
+            a.pane.tab = PANE_TAB_HISTORY;
+            a.pane.has_focus = false;
+            a.focus = PROG_BIT_BASE;
+            key(&w, 9, 0);
+            TEST(a.pane.has_focus);
+            a.pane.focus_part = PANE_PART_TAB_HISTORY;
+            key(&w, 9, IM_MOD_SHIFT);
+            TEST(!a.pane.has_focus && a.focus == PROG_BIT_BASE);
+            a.pane.open = false;
+            click(&w, PROG_VIEW_KEYS);
+        }
+        /* Non-repeating press (Clear and bit button) cancelled on IM_THEME_CHANGED. */
+        {
+            key(&w, 117, 0); /* DEC */
+            key(&w, 27, 0);
+            type(&w, "9");
+            point(&w, 10, IM_POINTER_DOWN); /* Clear */
+            w.event(&w, &(im_event){.kind = IM_THEME_CHANGED});
+            TEST(a.down == NO_CONTROL);
+            point(&w, 10, IM_POINTER_UP);
+            TEST(a.prog.value == 9);
+            click(&w, PROG_VIEW_BITS);
+            point(&w, PROG_BIT_BASE, IM_POINTER_DOWN);
+            w.event(&w, &(im_event){.kind = IM_THEME_CHANGED});
+            TEST(a.down == NO_CONTROL);
+            point(&w, PROG_BIT_BASE, IM_POINTER_UP);
+            TEST(a.prog.value == 9);
+            click(&w, PROG_VIEW_KEYS);
+        }
         key(&w, 116, 0); /* HEX */
     }
 
-    /* 12. Group digits toggle updates result and base rows immediately. */
-    key(&w, 117, 0); /* DEC */
-    key(&w, 27, 0);
-    type(&w, "12345");
-    TEST(txt_eq(a.shown, "12,345"));
-    programmer_set_grouping(&a, false);
-    TEST(txt_eq(a.shown, "12345"));
-    programmer_set_grouping(&a, true);
-    TEST(txt_eq(a.shown, "12,345"));
+    /* 12. Group digits toggle updates result, expression, base rows, and History immediately. */
+    {
+        key(&w, 117, 0); /* DEC */
+        key(&w, 27, 0);
+        history_clear(&a.history);
+        type(&w, "12345+0=");
+        const HistoryEntry *he = history_get(&a.history, 0);
+        char hbuf[256];
+        TEST(txt_eq(a.shown, "12,345") && txt_eq(a.prog_ui.expr, "12,345 + 0 ="));
+        programmer_format_history_expr(&a, he, hbuf, sizeof hbuf);
+        TEST(txt_eq(hbuf, "12,345 + 0 ="));
+        {
+            im_canvas f = {.width = a.width, .height = a.height, .scale = (float)a.dpi / 96.0f};
+            f.pixels = im_alloc((size_t)a.width * a.height * sizeof *f.pixels);
+            if (f.pixels) {
+                w.paint(&w, &f);
+                bool found_grouped_dec = false;
+                for (int bi = 0; bi < a.body_count; bi++)
+                    if (a.body[bi].text && txt_eq(a.body[bi].text, "12,345")) found_grouped_dec = true;
+                TEST(found_grouped_dec);
+                im_free(f.pixels);
+            }
+        }
+        programmer_set_grouping(&a, false);
+        TEST(txt_eq(a.shown, "12345") && txt_eq(a.prog_ui.expr, "12345 + 0 ="));
+        programmer_format_history_expr(&a, he, hbuf, sizeof hbuf);
+        TEST(txt_eq(hbuf, "12345 + 0 ="));
+        {
+            im_canvas f = {.width = a.width, .height = a.height, .scale = (float)a.dpi / 96.0f};
+            f.pixels = im_alloc((size_t)a.width * a.height * sizeof *f.pixels);
+            if (f.pixels) {
+                w.paint(&w, &f);
+                bool found_ungrouped_dec = false;
+                for (int bi = 0; bi < a.body_count; bi++)
+                    if (a.body[bi].text && txt_eq(a.body[bi].text, "12345")) found_ungrouped_dec = true;
+                TEST(found_ungrouped_dec);
+                im_free(f.pixels);
+            }
+        }
+        programmer_set_grouping(&a, true);
+        TEST(txt_eq(a.shown, "12,345"));
+    }
 
-    /* 13. UI-to-Store-to-UI round trip preserves entering, after_op, bits_view, carry, and expr. */
+    /* 13. UI-to-Store-to-UI round trip into a brand-new Calculator preserves entering, after_op, bits_view, carry, grouping, and expr. */
     {
         Store *st = store_new();
         TEST(st != NULL);
         if (st) {
+            /* Case A: entering + bits_view + carry + grouping=false */
             click(&w, PROG_VIEW_BITS);
-            key(&w, 116, 0);
+            key(&w, 116, 0); /* HEX */
+            programmer_set_grouping(&a, false);
+            key(&w, 27, 0);
             type(&w, "12");
             a.prog.carry = true;
             programmer_to_store(&a, st);
@@ -6366,19 +6597,148 @@ static void programmer_tests(void) {
             Store *rt = NULL;
             TEST(store_decode(bytes, len, &rt) == STORE_OK);
             calc_free(bytes);
-            programmer_from_store(&a, rt);
-            TEST(a.prog_ui.bits_view && a.prog.entering && a.prog.carry && a.prog.value == 0x12u);
-            type(&w, "3");
-            TEST(a.prog.value == 0x123u);
-            store_free(st);
+            Calculator b;
+            im_window wb;
+            TEST(calculator_init(&b, &wb));
+            TEST(calculator_switch(&wb, PROGRAMMER_PAGE));
+            programmer_from_store(&b, rt);
+            TEST(b.prog_ui.bits_view && !b.grouping && b.prog.entering && b.prog.carry && b.prog.value == 0x12u);
+            type(&wb, "3");
+            TEST(b.prog.value == 0x123u);
+            calculator_free(&b);
             store_free(rt);
+
+            /* Case B: after_op + pending + expr reconstruction */
+            click(&w, PROG_VIEW_KEYS);
+            programmer_set_grouping(&a, true);
+            key(&w, 27, 0);
+            type(&w, "12+");
+            TEST(a.prog.after_op && a.prog.pending == PROG_OP_ADD && txt_eq(a.prog_ui.expr, "12 +"));
+            programmer_to_store(&a, st);
+            bytes = NULL; len = 0;
+            TEST(store_encode(st, &bytes, &len) == STORE_OK);
+            rt = NULL;
+            TEST(store_decode(bytes, len, &rt) == STORE_OK);
+            calc_free(bytes);
+            TEST(calculator_init(&b, &wb));
+            TEST(calculator_switch(&wb, PROGRAMMER_PAGE));
+            programmer_from_store(&b, rt);
+            TEST(b.prog.after_op && b.prog.pending == PROG_OP_ADD && txt_eq(b.prog_ui.expr, "12 +"));
+            type(&wb, "*3=");
+            TEST(b.prog.value == 0x36u);
+            calculator_free(&b);
+            store_free(rt);
+            store_free(st);
         }
     }
 
-    /* 14. Scale 100-300%, text scale 100-200%, and High Contrast paint cleanly. */
+    /* 14. DPI 100-300% (including 150% + 125% text scale), text scale 110-200%, 4 High Contrast themes, ungrouped BIN wrap, and result font fit. */
     {
-        int scales[3] = {96, 192, 288};
-        for (int si = 0; si < 3; si++) {
+        /* 14a. Fractional 150% DPI + 125% text scale at minimum height keeps all 36 keypad controls. */
+        im_appearance_defaults(&system_style);
+        system_style.text_scale_percent = 125;
+        a.dpi = 144;
+        int ts_line = (int)((im_scale_text_size(24 * IM_ONE, 125) + IM_ONE / 2) / IM_ONE) - 24;
+        a.width = (400 * a.dpi + 48) / 96;
+        a.height = ((589 + ts_line + programmer_extra_height_for_scale(125)) * a.dpi + 48) / 96;
+        {
+            im_canvas f = {.width = a.width, .height = a.height, .scale = 1.5f};
+            f.pixels = im_alloc((size_t)a.width * a.height * sizeof *f.pixels);
+            if (f.pixels) {
+                w.paint(&w, &f);
+                int keys_seen = 0;
+                for (int bi = 0; bi < a.body_count; bi++)
+                    if (a.body[bi].control >= 0 && a.body[bi].control < 36) keys_seen++;
+                TEST(!a.failed && !a.key_failed && keys_seen == 36);
+                PadRect kb;
+                TEST(programmer_bounds(&a, 35, &kb) && kb.w > 0 && kb.h > 0);
+                im_free(f.pixels);
+            }
+        }
+        /* 14b. Text scale 110% gives >= 32 DIP base rows. */
+        im_appearance_defaults(&system_style);
+        system_style.text_scale_percent = 110;
+        a.dpi = 96;
+        a.width = 400;
+        a.height = 589 + programmer_extra_height_for_scale(110);
+        {
+            im_canvas f = {.width = a.width, .height = a.height, .scale = 1.0f};
+            f.pixels = im_alloc((size_t)a.width * a.height * sizeof *f.pixels);
+            if (f.pixels) {
+                w.paint(&w, &f);
+                PadRect br;
+                TEST(!a.failed && a.prog_ui.row_h >= 32 && programmer_bounds(&a, PROG_BASE_HEX, &br) && br.h >= 32);
+                im_free(f.pixels);
+            }
+        }
+        /* 14c. Ungrouped 64-bit BIN wraps onto 2 lines without clipping. */
+        im_appearance_defaults(&system_style);
+        a.dpi = 96;
+        a.width = 400;
+        a.height = 589;
+        key(&w, 116, 0); /* HEX */
+        programmer_set_grouping(&a, false);
+        key(&w, 27, 0);
+        type(&w, "FFFFFFFFFFFFFFFF");
+        {
+            im_canvas f = {.width = a.width, .height = a.height, .scale = 1.0f};
+            f.pixels = im_alloc((size_t)a.width * a.height * sizeof *f.pixels);
+            if (f.pixels) {
+                w.paint(&w, &f);
+                bool bin_wrapped = false;
+                for (int bi = 0; bi < a.body_count; bi++)
+                    if (a.body[bi].text && txt_len(a.body[bi].text) == 64 && a.body[bi].size < 13) bin_wrapped = true;
+                TEST(!a.failed && bin_wrapped);
+                im_free(f.pixels);
+            }
+        }
+        /* 14d. Result font shrink tests intermediate sizes 30..42 (not jumping straight to 29). */
+        programmer_set_grouping(&a, true);
+        key(&w, 27, 0);
+        type(&w, "123456789ABCDEF0");
+        {
+            im_canvas f = {.width = a.width, .height = a.height, .scale = 1.0f};
+            f.pixels = im_alloc((size_t)a.width * a.height * sizeof *f.pixels);
+            if (f.pixels) {
+                w.paint(&w, &f);
+                int res_size = 0;
+                for (int bi = 0; bi < a.body_count; bi++)
+                    if (a.body[bi].control == RESULT) res_size = a.body[bi].size;
+                TEST(!a.failed && res_size >= 30 && res_size <= 42);
+                im_free(f.pixels);
+            }
+        }
+        /* 14e. 4 High Contrast themes across Keypad and Bits views paint all 36 keys / 64 bits. */
+        static const uint32_t phc_bg[4] = {0xff202020, 0xfffffaef, 0xff2d323e, 0xff000000};
+        static const uint32_t phc_fg[4] = {0xffffffff, 0xff3d3d3d, 0xffb6f6f0, 0xffffffff};
+        static const uint32_t phc_hi[4] = {0xff8ee3f0, 0xff903909, 0xffa1bfde, 0xff1aebff};
+        for (int view = 0; view < 2; view++) {
+            click(&w, view ? PROG_VIEW_BITS : PROG_VIEW_KEYS);
+            for (int hi = 0; hi < 4; hi++) {
+                im_appearance_defaults(&system_style);
+                system_style.palette.theme = IM_CONTRAST;
+                system_style.palette.slot[IM_SLOT_COLOR_WINDOW] = phc_bg[hi];
+                system_style.palette.slot[IM_SLOT_COLOR_WINDOW_TEXT] = phc_fg[hi];
+                system_style.palette.slot[IM_SLOT_COLOR_BUTTON_TEXT] = phc_fg[hi];
+                system_style.palette.slot[IM_SLOT_COLOR_HIGHLIGHT] = phc_hi[hi];
+                im_canvas f = {.width = 400, .height = 589, .scale = 1.0f};
+                f.pixels = im_alloc(400 * 589 * sizeof *f.pixels);
+                if (f.pixels) {
+                    w.paint(&w, &f);
+                    int cnt = 0;
+                    for (int bi = 0; bi < a.body_count; bi++) {
+                        if (view && a.body[bi].control >= PROG_BIT_BASE && a.body[bi].control < PROG_CONTROL_END) cnt++;
+                        else if (!view && a.body[bi].control >= 0 && a.body[bi].control < 36) cnt++;
+                    }
+                    TEST(!a.failed && !a.key_failed && cnt == (view ? 64 : 36));
+                    im_free(f.pixels);
+                }
+            }
+        }
+        click(&w, PROG_VIEW_KEYS);
+        im_appearance_defaults(&system_style);
+        int scales[4] = {96, 120, 192, 288};
+        for (int si = 0; si < 4; si++) {
             a.dpi = scales[si];
             a.width = (400 * a.dpi + 48) / 96;
             a.height = (589 * a.dpi + 48) / 96;
@@ -6386,10 +6746,38 @@ static void programmer_tests(void) {
             f.pixels = im_alloc((size_t)a.width * a.height * sizeof *f.pixels);
             if (f.pixels) {
                 w.paint(&w, &f);
-                TEST(!a.failed && !a.key_failed);
+                int keys_seen = 0;
+                for (int bi = 0; bi < a.body_count; bi++)
+                    if (a.body[bi].control >= 0 && a.body[bi].control < 36) keys_seen++;
+                TEST(!a.failed && !a.key_failed && keys_seen == 36);
                 im_free(f.pixels);
             }
         }
+    }
+    /* Moving hover from a Programmer control (> HISTORY) to HISTORY invalidates both rects. */
+    {
+        bool (*saved_inv)(im_window *, int, int, int, int) = a.invalidate;
+        a.dpi = 96;
+        a.width = 400;
+        a.height = 589;
+        a.invalidate = collect;
+        PadRect hb, yb;
+        TEST(calculator_bounds(&a, PROG_BASE_HEX, &hb) && calculator_bounds(&a, HISTORY, &yb));
+        w.event(&w, &(im_event){.kind = IM_POINTER_MOVE, .x = hb.x + hb.w / 2, .y = hb.y + hb.h / 2});
+        TEST(a.hover == PROG_BASE_HEX);
+        part_count = 0;
+        w.event(&w, &(im_event){.kind = IM_POINTER_MOVE, .x = yb.x + yb.w / 2, .y = yb.y + yb.h / 2});
+        TEST(a.hover == HISTORY);
+        bool saw_hex = false, saw_hist = false;
+        for (int pi = 0; pi < part_count; pi++) {
+            im_dirty_rect r = parts[pi];
+            if (r.left <= hb.x + hb.w / 2 && r.right > hb.x + hb.w / 2 &&
+                r.top <= hb.y + hb.h / 2 && r.bottom > hb.y + hb.h / 2) saw_hex = true;
+            if (r.left <= yb.x + yb.w / 2 && r.right > yb.x + yb.w / 2 &&
+                r.top <= yb.y + yb.h / 2 && r.bottom > yb.y + yb.h / 2) saw_hist = true;
+        }
+        TEST(part_count == 2 && saw_hex && saw_hist);
+        a.invalidate = saved_inv;
     }
     a.host.number_format = NULL;
     clock_ms = 0;

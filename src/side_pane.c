@@ -1237,8 +1237,8 @@ static void copy_entry(im_window *window, int index) {
             }
             Prog tmp = {.value = entry->word.value, .base = entry->word.base,
                         .bits = entry->word.bits, .is_signed = entry->word.is_signed};
-            char buf[96];
-            programmer_format_copy(&tmp, entry->word.base, buf, sizeof buf);
+            char buf[512];
+            programmer_format_copy(&a->format, &tmp, entry->word.base, buf, sizeof buf);
             calculator_copy_text(window, buf);
         } else {
             calculator_copy_value(window, &entry->exact);
@@ -1726,6 +1726,11 @@ static bool handle_pane_key(im_window *window, const im_event *e) {
         a->skip_text = true;
     }
     return handled;
+}
+
+bool side_pane_contains(const SidePane *pane, int dpi, int x, int y) {
+    if (!pane || !pane->open || !dpi) return false;
+    return rect_contains(pane->bounds, dip_from_px(x, dpi), dip_from_px(y, dpi));
 }
 
 bool side_pane_event(im_window *window, const im_event *e) {

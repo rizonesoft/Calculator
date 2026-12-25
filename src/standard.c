@@ -530,10 +530,26 @@ static Change ask(im_window *w, const Look *old) {
         now.grouping != old->grouping || now.prog_base != old->prog_base || now.prog_bits != old->prog_bits ||
         memcmp(&now.box, &old->box, sizeof now.box) ||
         memcmp(&now.pmenu_box, &old->pmenu_box, sizeof now.pmenu_box) ||
-        (a->page == PROGRAMMER_PAGE && (readout || now.prog_hover != old->prog_hover ||
-                                        now.prog_down != old->prog_down || now.prog_focus != old->prog_focus)) ||
+        (a->page == PROGRAMMER_PAGE && readout) ||
         (readout && !expr_page(a)))
         return ALL;
+    Change change = SAME;
+    if (a->page == PROGRAMMER_PAGE &&
+        (now.prog_hover != old->prog_hover || now.prog_down != old->prog_down || now.prog_focus != old->prog_focus)) {
+        int changed[6] = {old->prog_hover, now.prog_hover, old->prog_down, now.prog_down, old->prog_focus, now.prog_focus};
+        for (int i = 0; i < 6; i++) {
+            int ctl = changed[i];
+            if (ctl == NO_CONTROL || ctl <= HISTORY) continue;
+            bool dup = false;
+            for (int j = 0; j < i; j++)
+                if (changed[j] == ctl) { dup = true; break; }
+            if (dup) continue;
+            Area part = ringed(a, ctl);
+            if (part.left >= part.right || !a->invalidate(w, part.left, part.top, part.right, part.bottom))
+                return ALL;
+            change = PARTS;
+        }
+    }
     bool pane_changed = now.pane_open && old->pane_open &&
                         (now.pane_tab != old->pane_tab || now.pane_focus != old->pane_focus ||
                          now.pane_disabled != old->pane_disabled || now.pane_hover != old->pane_hover ||
@@ -541,7 +557,6 @@ static Change ask(im_window *w, const Look *old) {
                          now.pane_hover_idx != old->pane_hover_idx || now.pane_down_idx != old->pane_down_idx ||
                          now.pane_focus_idx != old->pane_focus_idx || now.pane_actions_idx != old->pane_actions_idx ||
                          now.pane_scroll_y != old->pane_scroll_y || now.list_gen != old->list_gen);
-    Change change = SAME;
     for (int i = 0; i <= HISTORY; i++) {
         if (now.control[i] == old->control[i] && !(i == RESULT && readout)) continue;
         /* A hover or a press on the result leaves the text above it as it is. */
@@ -634,6 +649,7 @@ static bool dispatch(im_window *window, const im_event *e) {
         return true;
     case IM_THEME_CHANGED:
         stop_repeat(a);
+        cancel(a);
         /* Leave this unhandled so the SDK invalidates the entire window. */
         return false;
     case IM_DISPLAYS_CHANGED:
@@ -839,8 +855,11 @@ bool calculator_event(im_window *window, const im_event *e) {
             handled = side_pane_undo(window);
         }
     } else {
-        handled = result_menu_input(window, e, hit(a, e->x, e->y) == RESULT) ||
-                  programmer_menu_input(window, e, hit(a, e->x, e->y)) ||
+        bool pointer_ev = e->kind == IM_POINTER_DOWN || e->kind == IM_POINTER_UP || e->kind == IM_POINTER_MOVE ||
+                          e->kind == IM_TOUCH_DOWN || e->kind == IM_TOUCH_UP || e->kind == IM_TOUCH_MOVE;
+        int hit_target = (pointer_ev && side_pane_contains(&a->pane, a->dpi, e->x, e->y)) ? NO_CONTROL : hit(a, e->x, e->y);
+        handled = result_menu_input(window, e, hit_target == RESULT) ||
+                  programmer_menu_input(window, e, hit_target) ||
                   (!is_global_shortcut && side_pane_event(window, e)) ||
                   dispatch(window, e);
     }

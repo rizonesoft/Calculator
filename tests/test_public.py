@@ -66,7 +66,7 @@ HEADS = {'docs/guide/standard.md': [('You press', 'It shows')],
          'docs/guide/files.md': [], 'docs/guide/accessibility.md': []}
 READ = {'docs/guide/standard.md': '4da07a56591b955d', 'docs/guide/keys.md': 'f9e11f906a2fa692',
         'docs/guide/files.md': '41b510a1596b80c3', 'docs/guide/accessibility.md': 'a56da86ac5427690'}
-TAKES = {'dispatch': '8e12f93c2ad87a60', 'calculator_event': '2bc021a720440855',
+TAKES = {'dispatch': '5602d56a05602ce3', 'calculator_event': '369803dc00264324',
          'handle_pane_key': '80722090dbcb130a', 'side_pane_event': '6fbba7050732eb39',
          'page_input': 'aca3a6d2158222f5', 'result_menu_input': '559ff08232fe7116',
          'scientific_key': 'fe7c18b77610b391', 'scientific_nav_key': 'b9188e352b408524',

@@ -81,9 +81,9 @@ static int copy_text(Calculator *a, char **text) {
     char raw[RAW_CAP];
     if (a->page == PROGRAMMER_PAGE) {
         if (a->prog.error) return a->prog.error;
-        *text = calc_alloc(96);
+        *text = calc_alloc(512);
         if (!*text) return CALC_MEMORY;
-        programmer_format_copy(&a->prog, a->prog.base, *text, 96);
+        programmer_format_copy(&a->format, &a->prog, a->prog.base, *text, 512);
         return CALC_OK;
     }
     if (a->page == SCIENTIFIC_PAGE) {
@@ -120,15 +120,20 @@ static const char *copy_error_message(im_clipboard_error err) {
                                         : "Copy failed. Try again.";
 }
 
-void calculator_copy_text(im_window *window, const char *text) {
-    if (!window || !window->user || !text) return;
-    Calculator *a = window->user;
-    size_t len = txt_len(text);
-    im_host_result result;
+static im_host_result clipboard_publish_utf8(Calculator *a, const char *text, size_t len) {
+    im_host_result result = IM_HOST_FAILED;
+    /* Each Windows call waits up to 500 ms. Never replay a failed publication. */
     for (int i = 0; i < 3; i++) {
         result = im_host_clipboard_set_utf8(&a->host, text, len);
         if (result != IM_HOST_FAILED || a->clipboard_error() != IM_CLIPBOARD_ERR_BUSY) break;
     }
+    return result;
+}
+
+void calculator_copy_text(im_window *window, const char *text) {
+    if (!window || !window->user || !text) return;
+    Calculator *a = window->user;
+    im_host_result result = clipboard_publish_utf8(a, text, txt_len(text));
     if (result == IM_HOST_OK) calculator_message(window, COPIED, "Copied");
     else calculator_message(window, COPY_FAILED, copy_error_message(a->clipboard_error()));
 }
@@ -145,16 +150,8 @@ void calculator_copy_value(im_window *window, const Num *value) {
         calculator_notify(window, calc_error_text(err));
         return;
     }
-    size_t len = txt_len(text);
-    im_host_result result;
-    /* Each Windows call waits up to 500 ms. Never replay a failed publication. */
-    for (int i = 0; i < 3; i++) {
-        result = im_host_clipboard_set_utf8(&a->host, text, len);
-        if (result != IM_HOST_FAILED || a->clipboard_error() != IM_CLIPBOARD_ERR_BUSY) break;
-    }
+    calculator_copy_text(window, text);
     calc_free(text);
-    if (result == IM_HOST_OK) calculator_message(window, COPIED, "Copied");
-    else calculator_message(window, COPY_FAILED, copy_error_message(a->clipboard_error()));
 }
 
 static int normalize_sci_expr(const im_number_format *f, const char *src, size_t len, char *out, size_t cap,
@@ -209,11 +206,14 @@ void calculator_clipboard(im_window *window, bool paste) {
     }
     size_t len = paste ? 0 : txt_len(text);
     im_host_result result;
-    /* Each Windows call waits up to 500 ms. Never replay a failed publication. */
-    for (int i = 0; i < 3; i++) {
-        result = paste ? im_host_clipboard_get_utf8(&a->host, text, TEXT_CAP, &len)
-                       : im_host_clipboard_set_utf8(&a->host, text, len);
-        if (result != IM_HOST_FAILED || a->clipboard_error() != IM_CLIPBOARD_ERR_BUSY) break;
+    if (paste) {
+        /* Each Windows call waits up to 500 ms. */
+        for (int i = 0; i < 3; i++) {
+            result = im_host_clipboard_get_utf8(&a->host, text, TEXT_CAP, &len);
+            if (result != IM_HOST_FAILED || a->clipboard_error() != IM_CLIPBOARD_ERR_BUSY) break;
+        }
+    } else {
+        result = clipboard_publish_utf8(a, text, len);
     }
     if (result != IM_HOST_OK || !paste) {
         calc_free(text);
