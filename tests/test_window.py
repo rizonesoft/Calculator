@@ -262,6 +262,20 @@ class Window(unittest.TestCase):
                     self.assertEqual([item['name'] for item in items], [item['name'] for item in actual['items']])
                     self.assertIsNone(DESIGN.compare_layout(want, actual))
 
+    def test_clipboard_isolated(self):
+        sdk_tools = str(native.sdk_tools())
+        if sdk_tools not in sys.path:
+            sys.path.insert(0, sdk_tools)
+        import private_station
+        python = sys.executable if os.name == 'nt' else os.getenv('WINDOWS_PYTHON', 'python.exe')
+        with tempfile.TemporaryDirectory(prefix='clip-iso ', dir=native.capture_temp()) as temp:
+            res = private_station.run(
+                [python, '-I', '-B', native.windows_path(ROOT / 'tests/clipboard_holder.py'),
+                 native.windows_path(BUILD / 'standard-tests.exe'), native.windows_path(Path(temp))],
+                timeout=45, capture_output=True, text=True,
+            )
+            self.assertEqual(res.returncode, 0, (res.stdout or '') + (res.stderr or ''))
+
     def test_native_window_walk(self):
         # Each walk also maximises, minimises and restores, and the window must return to its exact rectangle.
         python = sys.executable if os.name == 'nt' else os.getenv('WINDOWS_PYTHON', 'python.exe')

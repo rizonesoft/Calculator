@@ -1,9 +1,11 @@
 #include "../engine/text.h"
 #include "../src/standard.h"
 #include "../src/surface.h"
+#include <impossible/clipboard.h>
 #include <impossible/file.h>
 #include <impossible/pointer.h>
 #include <impossible/text.h>
+#include <impossible/thread.h>
 #include <impossible/win_host.h>
 #include "ui/text.h"
 #include "guide_fixture.h"
@@ -4467,9 +4469,130 @@ static void pane_round1_tests(void) {
     TEST(calc_live_bytes() == 0);
 }
 
+static bool iso_path(char *out, size_t cap, const char *dir, const char *name) {
+    size_t dn = txt_len(dir), nn = txt_len(name);
+    if (!dn || dn + 1 + nn + 1 > cap) return false;
+    memcpy(out, dir, dn);
+    char sep = '\\';
+    out[dn] = sep;
+    memcpy(out + dn + 1, name, nn + 1);
+    return true;
+}
+
+static bool iso_write(const char *dir, const char *name, const char *unique) {
+    char p[512];
+    return iso_path(p, sizeof p, dir, name) && im_write(p, "ok", 2, true, unique) == IM_OK;
+}
+
+static bool iso_wait(const im_host *host, const char *dir, const char *name, uint64_t timeout_ms) {
+    char p[512];
+    if (!iso_path(p, sizeof p, dir, name)) return false;
+    uint64_t start = im_host_now_ms(host);
+    while (!im_exists(p)) {
+        if (im_host_now_ms(host) - start >= timeout_ms) return false;
+        im_thread_sleep_ms(10);
+    }
+    return true;
+}
+
+static bool iso_clipboard_is(im_window *w, const char *want) {
+    char *got = NULL;
+    size_t len = 0;
+    bool ok = im_clipboard_get_text(w, &got, &len) && got && len == txt_len(want) && txt_eq(got, want);
+    im_clipboard_free(got);
+    return ok;
+}
+
+static void clipboard_isolated_tests(const char *sync_dir) {
+    Calculator a;
+    im_window w;
+    if (!calculator_init(&a, &w)) {
+        TEST(false);
+        return;
+    }
+    TEST(im_window_open(&w, false));
+    if (!w.state) {
+        calculator_free(&a);
+        return;
+    }
+    /* Step 1: real 1s hold during Ctrl+C survives retry and publishes exact 1/3. */
+    type(&w, "1/3=");
+    TEST(iso_write(sync_dir, "req-1", "r1") && iso_wait(&a.host, sync_dir, "ack-1", 10000));
+    uint64_t t0 = im_host_now_ms(&a.host);
+    key(&w, 'C', IM_MOD_CTRL);
+    uint64_t dt = im_host_now_ms(&a.host) - t0;
+    TEST(dt >= 900 && dt < 15000 && a.notice && txt_eq(a.notice, "Copied"));
+    TEST(iso_clipboard_is(&w, "1/3") && iso_wait(&a.host, sync_dir, "rel-1", 10000));
+
+    /* Step 2: real 1s hold during Ctrl+V survives retry and finishes calculation. */
+    key(&w, 27, 0);
+    type(&w, "10+");
+    TEST(iso_write(sync_dir, "req-2", "r2") && iso_wait(&a.host, sync_dir, "ack-2", 10000));
+    t0 = im_host_now_ms(&a.host);
+    key(&w, 'V', IM_MOD_CTRL);
+    dt = im_host_now_ms(&a.host) - t0;
+    key(&w, 13, 0);
+    TEST(dt >= 900 && dt < 15000 && txt_eq(a.shown, "52.25"));
+    TEST(iso_wait(&a.host, sync_dir, "rel-2", 10000));
+
+    /* Step 3: real 2.5s hold exhausts copy retries, keeps prior text, then recovers. */
+    key(&w, 27, 0);
+    type(&w, "77");
+    TEST(iso_write(sync_dir, "req-3", "r3") && iso_wait(&a.host, sync_dir, "ack-3", 10000));
+    t0 = im_host_now_ms(&a.host);
+    key(&w, 'C', IM_MOD_CTRL);
+    dt = im_host_now_ms(&a.host) - t0;
+    TEST(dt >= 900 && dt < 15000 && a.notice && txt_eq(a.notice, "Copy failed. Try again."));
+    TEST(iso_wait(&a.host, sync_dir, "rel-3", 10000) && iso_clipboard_is(&w, "keep-me"));
+    key(&w, 'C', IM_MOD_CTRL);
+    TEST(a.notice && txt_eq(a.notice, "Copied") && iso_clipboard_is(&w, "77"));
+
+    /* Step 4: real 2.5s hold exhausts paste retries, keeps operand, then recovers. */
+    key(&w, 27, 0);
+    type(&w, "10+5");
+    TEST(iso_write(sync_dir, "req-4", "r4") && iso_wait(&a.host, sync_dir, "ack-4", 10000));
+    t0 = im_host_now_ms(&a.host);
+    key(&w, 'V', IM_MOD_CTRL);
+    dt = im_host_now_ms(&a.host) - t0;
+    TEST(dt >= 900 && dt < 15000 && a.notice && txt_eq(a.notice, "Paste unavailable"));
+    TEST(txt_eq(a.shown, "5") && a.calc.pending == STD_OP_ADD);
+    TEST(iso_wait(&a.host, sync_dir, "rel-4", 10000));
+    key(&w, 'V', IM_MOD_CTRL);
+    key(&w, 13, 0);
+    TEST(txt_eq(a.shown, "109"));
+
+    /* Step 5: empty clipboard fails paste cleanly and preserves pending state. */
+    key(&w, 27, 0);
+    type(&w, "10+5");
+    TEST(iso_write(sync_dir, "req-5", "r5") && iso_wait(&a.host, sync_dir, "ack-5", 10000));
+    key(&w, 'V', IM_MOD_CTRL);
+    TEST(a.notice && txt_eq(a.notice, "Paste unavailable") && txt_eq(a.shown, "5") &&
+         a.calc.pending == STD_OP_ADD);
+
+    /* Step 6: non-text clipboard format fails paste cleanly, then copy/paste recovers. */
+    TEST(iso_write(sync_dir, "req-6", "r6") && iso_wait(&a.host, sync_dir, "ack-6", 10000));
+    key(&w, 'V', IM_MOD_CTRL);
+    TEST(a.notice && txt_eq(a.notice, "Paste unavailable") && txt_eq(a.shown, "5") &&
+         a.calc.pending == STD_OP_ADD);
+    key(&w, 'C', IM_MOD_CTRL);
+    TEST(a.notice && txt_eq(a.notice, "Copied") && iso_clipboard_is(&w, "5"));
+    key(&w, 27, 0);
+    key(&w, 'V', IM_MOD_CTRL);
+    TEST(txt_eq(a.shown, "5"));
+
+    TEST(im_window_close(&w));
+    calculator_free(&a);
+    TEST(calc_live_bytes() == 0 && im_window_open_count() == 0);
+}
+
 int im_main(void) {
     int count = 0;
     char **args = im_args(&count);
+    if (args && count == 3 && im_equal(args[1], "--clipboard-isolated")) {
+        clipboard_isolated_tests(args[2]);
+        im_args_free(args);
+        return failures ? 1 : 0;
+    }
     track_pages = args && count == 2 && im_equal(args[1], "--track-pages");
     bool live_only = track_pages || (args && count == 2 && im_equal(args[1], "--live-pages"));
     bool fit_dark = args && count == 2 && im_equal(args[1], "--fit-dark");
