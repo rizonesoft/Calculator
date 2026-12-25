@@ -17,6 +17,9 @@
 Num expr_eval(const char *text, size_t length, Angle angle, const Num *ans);
 /* Like expr_eval, distinguishing CALC_UNFINISHED from CALC_SYNTAX and recording the error byte offset. */
 Num expr_eval_at(const char *text, size_t length, Angle angle, const Num *ans, size_t *out_error_pos);
+/* Validates full expression grammar independently of arithmetic errors (for example 1/0+garbage fails).
+ * Returns CALC_OK, CALC_SYNTAX, CALC_UNFINISHED, CALC_OVERFLOW, or CALC_MEMORY. */
+int expr_validate(const char *text, size_t length, size_t *out_error_pos);
 
 typedef struct {
     char text[SCI_MAX_EXPRESSION + 1];
@@ -26,6 +29,9 @@ typedef struct {
     bool has_error_pos;
     Angle angle;
     Num ans;
+    Num prev_ans;                  /* ans before the most recent successful sci_equals */
+    bool has_prev_ans;
+    Angle prev_angle;
     int error;
     bool finished;                 /* the text was just evaluated */
     char display[NUM_TEXT_MAX];    /* the last result or the error */
@@ -43,16 +49,22 @@ void sci_set_angle(Scientific *s, Angle angle);
 void sci_set_caret(Scientific *s, size_t pos);
 /* delta: -1 left one codepoint, +1 right one codepoint, -2 Home, +2 End. */
 void sci_move_caret(Scientific *s, int delta);
-/* Appends text (a key, or a pasted expression); text past the length limit is dropped. */
+/* Reopens a finished expression for editing while restoring prev_ans when available. */
+void sci_reopen(Scientific *s);
+/* Recomputes error_pos for an errored unfinished expression without mutating state. */
+bool sci_diagnose_error(const Scientific *s, size_t *out_pos);
+/* End-based editing wrappers (always append or delete at the end when unfinished). */
 void sci_insert(Scientific *s, const char *text);
+void sci_backspace(Scientific *s);
+/* Caret-based editing operations (operate at s->caret). sci_try_insert_at is atomic on overflow. */
+int sci_try_insert_at(Scientific *s, const char *text);
 void sci_insert_at(Scientific *s, const char *text);
-void sci_backspace(Scientific *s);   /* removes the last character, or the last whole UTF-8 sign */
 void sci_backspace_at(Scientific *s);
 void sci_ce_at(Scientific *s);
 void sci_erase_at(Scientific *s);
 int sci_paste_expression(Scientific *s, const char *text, size_t length);
 void sci_clear(Scientific *s);
-/* Evaluates the text; on success the result becomes ans and is recorded in the history. Returns the
- * error. Auto-closes valid open brackets on success only; preserves original text on error, and when
- * memory runs out (CALC_MEMORY) nothing at all is changed. */
+/* Evaluates the text; on success the result becomes ans (saving prior ans in prev_ans) and is recorded
+ * in the history. Returns the error. Auto-closes valid open brackets on success only; preserves original
+ * text on error, and when memory runs out (CALC_MEMORY) nothing at all is changed. */
 int sci_equals(Scientific *s);

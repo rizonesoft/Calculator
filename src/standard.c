@@ -618,6 +618,13 @@ static bool dispatch(im_window *window, const im_event *e) {
                 scientific_click_result(window, e->x);
             else
                 activate(window, target);
+        } else if (target == NO_CONTROL && a->down == NO_CONTROL && a->page == SCIENTIFIC_PAGE &&
+                   (a->sci.finished || a->sci.error)) {
+            PadRect rb;
+            if (calculator_bounds(a, RESULT, &rb) && e->x >= 0 && e->x < calculator_main_width_px(a) &&
+                e->y >= scale(a, standard_top(a)) && e->y < rb.y) {
+                scientific_click_expr_row(window, e->x);
+            }
         }
         cancel(a);
         return true;
@@ -775,7 +782,8 @@ bool calculator_event(im_window *window, const im_event *e) {
                      e->kind == IM_WINDOW_ACTIVE_CHANGED;
     if (env_event) side_pane_on_env_change(window, e);
     bool handled = false;
-    if (a->pane.open && e->kind == IM_KEY_DOWN && e->mods == IM_MOD_CTRL && e->key == 'Z') {
+    if (a->pane.open && e->kind == IM_KEY_DOWN && e->mods == IM_MOD_CTRL && e->key == 'Z' &&
+        (a->pane.has_focus || a->page != SCIENTIFIC_PAGE)) {
         if (e->key_repeat || a->held['Z']) {
             a->skip_text = true;
             handled = true;
@@ -876,6 +884,7 @@ void calculator_free(Calculator *a) {
     im_title_bar_destroy(&a->caption);
     im_font_fallback_destroy(&a->fallback);
     im_win_font_fallback_store_destroy(&a->regional_fonts);
+    scientific_free_undo(a);
     sci_free(&a->sci);
     std_free(&a->calc);
     history_clear(&a->history);

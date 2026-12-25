@@ -172,6 +172,8 @@ bool calculator_switch(im_window *w, Page page) {
     if (valid && a->page == STANDARD_PAGE && page == SCIENTIFIC_PAGE && (!sci->length || sci->finished)) {
         Scientific staged = *sci;
         staged.ans = (Num){0};
+        staged.prev_ans = (Num){0};
+        staged.has_prev_ans = false;
         Num typed = {0};
         if (s->entering) typed = num_parse(s->entry, txt_len(s->entry));
         int err = s->entering ? num_err(&typed) : CALC_OK;
@@ -179,11 +181,13 @@ bool calculator_switch(im_window *w, Page page) {
         num_free(&typed);
         if (err || !resize_page(w, spec)) {
             num_free(&staged.ans);
+            num_free(&staged.prev_ans);
             side_pane_rollback_page_switch(w, prev_page, prev_open, prev_requested, prev_docked, prev_auto_grown,
                                            prev_width_dip);
             return false;
         }
         num_free(&sci->ans);
+        num_free(&sci->prev_ans);
         *sci = staged;
     } else if (valid && a->page == SCIENTIFIC_PAGE && page == STANDARD_PAGE && sci->finished &&
                s->pending == STD_OP_NONE) {

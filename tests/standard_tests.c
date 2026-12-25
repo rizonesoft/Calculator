@@ -54,8 +54,18 @@ static void key(im_window *w, int vk, int mods) {
     w->event(w, &(im_event){.kind = IM_KEY_UP, .key = vk});
 }
 static void type(im_window *w, const char *text) {
-    while (*text)
-        w->event(w, &(im_event){.kind = IM_TEXT_INPUT, .codepoint = (uint32_t)*text++});
+    while (*text) {
+        uint32_t cp = (unsigned char)*text;
+        size_t len = 1;
+        if (cp >= 0xC0) {
+            if ((cp & 0xE0) == 0xC0) len = 2;
+            else if ((cp & 0xF0) == 0xE0) len = 3;
+            else if ((cp & 0xF8) == 0xF0) len = 4;
+            if (!im_utf8_decode(text, len, &cp)) cp = (unsigned char)*text;
+        }
+        w->event(w, &(im_event){.kind = IM_TEXT_INPUT, .codepoint = cp});
+        text += len;
+    }
 }
 static void point(im_window *w, int index, im_event_kind kind) {
     PadRect r;
@@ -633,7 +643,7 @@ static void pages_test(im_window *w) {
     key(w, '2', IM_MOD_ALT);
     TEST(a->page == SCIENTIFIC_PAGE && a->sci.finished);
     type(w, "*3=");
-    TEST(txt_eq(a->sci.display, "1") && txt_eq(a->sci.text, "ans*3"));
+    TEST(txt_eq(a->sci.display, "1") && txt_eq(a->sci.text, "ans×3"));
     type(w, "1/3=");
     key(w, '1', IM_MOD_ALT);
     type(w, "*3=");
@@ -5182,13 +5192,15 @@ static void scientific_tests(void) {
     TEST(a.page == SCIENTIFIC_PAGE && a.row.min_width >= 474 && calculator_last_key(&a) == 46);
     TEST(paint_at(&w, 100));
 
-    /* Keypad sin(30)+sqrt(16)*2^3 = 32.5 in DEG, exact match with approved state. */
+    /* Keypad sin(30)+√(16)×2^3 = 32.5 in DEG, exact match with approved state. */
     click(&w, 5); /* sin( */
     type(&w, "30)+");
-    click(&w, 15); /* sqrt( */
-    type(&w, "16)*2^3");
+    click(&w, 15); /* √( */
+    type(&w, "16)");
+    click(&w, 22); /* × */
+    type(&w, "2^3");
     key(&w, 13, 0);
-    TEST(a.sci.finished && txt_eq(a.shown, "32.5") && txt_eq(a.expression, "sin(30)+sqrt(16)*2^3 ="));
+    TEST(a.sci.finished && txt_eq(a.shown, "32.5") && txt_eq(a.expression, "sin(30)+√(16)×2^3 ="));
     TEST(history_count(&a.history) == 1 && history_get(&a.history, 0)->mode == HISTORY_SCIENTIFIC);
 
     /* DEG vs RAD toggle, indicator text, and inverse trig answers. */
@@ -5205,7 +5217,7 @@ static void scientific_tests(void) {
     click(&w, PAGE_ACTION);
     TEST(a.sci.angle == ANGLE_DEG);
 
-    /* Keyboard typing for %, cbrt, root(x,n), mod (Ctrl+H and typed word), ans, and Ctrl+K = pi. */
+    /* Keyboard typing for %, cbrt, root(x,n), mod (Ctrl+H and typed word), ans, and Ctrl+K = π. */
     key(&w, 27, 0);
     type(&w, "50%");
     key(&w, 13, 0);
@@ -5221,7 +5233,7 @@ static void scientific_tests(void) {
     TEST(a.sci.finished && txt_eq(a.shown, "18"));
     key(&w, 27, 0);
     key(&w, 'K', IM_MOD_CTRL);
-    TEST(txt_eq(a.sci.text, "(pi)"));
+    TEST(txt_eq(a.sci.text, "π"));
 
     /* Memory controls and keyboard shortcuts across empty, populated, and error states. */
     key(&w, 27, 0);
@@ -5248,14 +5260,31 @@ static void scientific_tests(void) {
     key(&w, 'L', IM_MOD_CTRL); /* MC */
     TEST(!calculator_enabled(&a, 0) && !calculator_enabled(&a, 1));
 
-    /* Mid-expression error in a long calculation keeps unaffected terms and places caret at error. */
+    /* Plan review #9: result-row error presentation across all error classes with retained editable expression. */
+    static const struct { const char *expr, *want_expr, *msg; int err; } err_cases[] = {
+        {"1/0", "1÷0", "Cannot divide by zero", CALC_DIV_ZERO},
+        {"sqrt(-1)", "sqrt(−1)", "Invalid input", CALC_INVALID},
+        {"1+2+3+4+5+sin(30+)+6+7+8", "1+2+3+4+5+sin(30+)+6+7+8", "Invalid input", CALC_SYNTAX},
+        {"10^1234", "10^1234", "Overflow", CALC_OVERFLOW},
+        {"sin(30+", "sin(30+", "Unfinished expression", CALC_UNFINISHED},
+    };
+    for (int ei = 0; ei < 5; ei++) {
+        key(&w, 27, 0);
+        type(&w, err_cases[ei].expr);
+        key(&w, 13, 0);
+        TEST(!a.sci.finished && a.sci.error == err_cases[ei].err && a.sci.has_error_pos);
+        TEST(txt_eq(a.shown, err_cases[ei].msg) && txt_eq(a.expression, err_cases[ei].want_expr));
+        TEST(paint_at(&w, 100));
+    }
+    /* Next-key recovery on the last error edits in place at error_pos. */
+    key(&w, 37, 0); /* Left clears error, keeps editable expression */
+    TEST(!a.sci.error && txt_eq(a.shown, "sin(30+"));
     key(&w, 27, 0);
     type(&w, "1+2+3+4+5+sin(30+)+6+7+8");
     key(&w, 13, 0);
-    TEST(!a.sci.finished && a.sci.error == CALC_SYNTAX && a.sci.has_error_pos);
-    TEST(txt_eq(a.sci.text, "1+2+3+4+5+sin(30+)+6+7+8") && txt_eq(a.shown, a.sci.text));
-    TEST(a.sci.caret == a.sci.error_pos && a.sci.error_pos == 17);
-    TEST(paint_at(&w, 100)); /* caret and error underline paint cleanly */
+    TEST(!a.sci.finished && a.sci.error == CALC_SYNTAX && a.sci.caret == 17);
+    key(&w, 37, 0); /* clears error and moves caret left */
+    TEST(!a.sci.error && txt_eq(a.shown, "1+2+3+4+5+sin(30+)+6+7+8"));
 
     /* Click on result when editing moves caret; Left/Right/Home/End and Delete (CE) work. */
     PadRect rb;
@@ -5275,7 +5304,7 @@ static void scientific_tests(void) {
     key(&w, 0x2e, 0); /* Delete = CE */
     TEST(a.sci.length == before_len - 1 && a.sci.caret == a.sci.length);
 
-    /* Clipboard copy (editing & finished) and paste (number, expression, invalid/prose refusal). */
+    /* Clipboard copy, paste, grammar refusal (1/0+garbage), operand wrapping (2× + 3+4 -> 14), and %/mod parity. */
     key(&w, 27, 0);
     type(&w, "1+root(32,5)");
     key(&w, 'C', IM_MOD_CTRL);
@@ -5291,8 +5320,124 @@ static void scientific_tests(void) {
     txt_set(clipboard, sizeof clipboard, "not an expression");
     key(&w, 'V', IM_MOD_CTRL);
     TEST(txt_eq(a.sci.text, "10+cbrt(8)"));
+    txt_set(clipboard, sizeof clipboard, "1/0+garbage");
+    key(&w, 'V', IM_MOD_CTRL);
+    TEST(txt_eq(a.sci.text, "10+cbrt(8)"));
     key(&w, 13, 0);
     TEST(txt_eq(a.shown, "12"));
+    /* Operand paste wraps 3+4 after 2× so result is 14, not 10. */
+    key(&w, 27, 0);
+    type(&w, "2");
+    click(&w, 22); /* × */
+    txt_set(clipboard, sizeof clipboard, "3+4");
+    key(&w, 'V', IM_MOD_CTRL);
+    TEST(txt_eq(a.sci.text, "2×(3+4)"));
+    key(&w, 13, 0);
+    TEST(txt_eq(a.shown, "14"));
+    /* Ctrl+Z one-step undo after paste and clear (Plan review #14). */
+    key(&w, 27, 0);
+    type(&w, "7+8");
+    key(&w, 27, 0); /* clear */
+    TEST(a.sci.length == 0);
+    key(&w, 'Z', IM_MOD_CTRL);
+    TEST(txt_eq(a.sci.text, "7+8"));
+    txt_set(clipboard, sizeof clipboard, "9+1");
+    key(&w, 'V', IM_MOD_CTRL);
+    TEST(txt_eq(a.sci.text, "7+8(9+1)"));
+    key(&w, 'Z', IM_MOD_CTRL);
+    TEST(txt_eq(a.sci.text, "7+8"));
+
+    /* Plan review #14: keyboard-only finished-expression resume preserves prev_ans and angle. */
+    key(&w, 27, 0);
+    type(&w, "5");
+    key(&w, 13, 0);
+    type(&w, "ans+2");
+    key(&w, 13, 0);
+    TEST(a.sci.finished && txt_eq(a.shown, "7"));
+    key(&w, 37, 0); /* Left reopens finished expression preserving prev_ans=5 */
+    TEST(!a.sci.finished && txt_eq(a.sci.text, "ans+2") && a.sci.caret == 4);
+    key(&w, 39, 0);
+    key(&w, 8, 0);
+    type(&w, "3");
+    key(&w, 13, 0);
+    TEST(a.sci.finished && txt_eq(a.shown, "8"));
+
+    /* Plan review #3: % and mod parity through copy/paste. */
+    key(&w, 27, 0);
+    type(&w, "50%");
+    key(&w, 'C', IM_MOD_CTRL);
+    TEST(txt_eq(clipboard, "50%"));
+    key(&w, 13, 0);
+    TEST(txt_eq(a.shown, "0.5"));
+    key(&w, 27, 0);
+    key(&w, 'V', IM_MOD_CTRL);
+    key(&w, 13, 0);
+    TEST(txt_eq(a.shown, "0.5"));
+    key(&w, 27, 0);
+    type(&w, "17 mod 5");
+    key(&w, 'C', IM_MOD_CTRL);
+    key(&w, 13, 0);
+    TEST(txt_eq(a.shown, "2"));
+    key(&w, 27, 0);
+    key(&w, 'V', IM_MOD_CTRL);
+    key(&w, 13, 0);
+    TEST(txt_eq(a.shown, "2"));
+
+    /* Plan review #4: capacity overflow shows visible Overflow notification and recovers after deletion. */
+    key(&w, 27, 0);
+    char full_expr[SCI_MAX_EXPRESSION + 1];
+    memset(full_expr, '1', SCI_MAX_EXPRESSION);
+    full_expr[SCI_MAX_EXPRESSION] = 0;
+    sci_insert(&a.sci, full_expr);
+    scientific_present(&a);
+    w.event(&w, &(im_event){.kind = IM_TEXT_INPUT, .codepoint = '2'});
+    TEST(a.sci.length == SCI_MAX_EXPRESSION && a.notice && txt_eq(a.notice, "Overflow"));
+    key(&w, 8, 0);
+    w.event(&w, &(im_event){.kind = IM_TEXT_INPUT, .codepoint = '2'});
+    TEST(a.sci.length == SCI_MAX_EXPRESSION && a.sci.text[SCI_MAX_EXPRESSION - 1] == '2');
+
+    /* Plan review #10: regional decimal-comma, Arabic-Indic digits, ';' arg separator, and caret round-trip. */
+    im_number_format old_fmt = a.format;
+    txt_set(a.format.decimal_sep, sizeof a.format.decimal_sep, ",");
+    txt_set(a.format.grouping_sep, sizeof a.format.grouping_sep, " ");
+    static const char *const ar_digits[10] = {"٠", "١", "٢", "٣", "٤", "٥", "٦", "٧", "٨", "٩"};
+    for (int d = 0; d < 10; d++) txt_set(a.format.digits[d], sizeof a.format.digits[d], ar_digits[d]);
+    key(&w, 27, 0);
+    type(&w, "root(٣٢;٥)+١,٥");
+    TEST(txt_eq(a.sci.text, "root(32,5)+1.5"));
+    TEST(txt_eq(a.shown, "root(٣٢;٥)+١,٥"));
+    key(&w, 'C', IM_MOD_CTRL);
+    TEST(txt_eq(clipboard, "root(٣٢;٥)+١,٥"));
+    key(&w, 13, 0);
+    TEST(txt_eq(a.shown, "٣,٥"));
+    key(&w, 27, 0);
+    key(&w, 'V', IM_MOD_CTRL);
+    TEST(txt_eq(a.sci.text, "root(32,5)+1.5"));
+    a.format = old_fmt;
+
+    /* Plan review #11: cancellation, repeat termination, stale release, page switch, DPI/scale/contrast. */
+    key(&w, 27, 0);
+    type(&w, "12+");
+    PadRect k7;
+    TEST(calculator_bounds(&a, 19, &k7)); /* digit 7 */
+    w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_PRIMARY,
+                            .pointer_id = 7, .x = k7.x + k7.w / 2, .y = k7.y + k7.h / 2});
+    TEST(a.down == 19);
+    w.event(&w, &(im_event){.kind = IM_POINTER_CANCEL, .pointer_id = 7});
+    TEST(a.down == NO_CONTROL);
+    w.event(&w, &(im_event){.kind = IM_POINTER_UP, .mouse_button = IM_MOUSE_BUTTON_PRIMARY,
+                            .pointer_id = 7, .x = k7.x + k7.w / 2, .y = k7.y + k7.h / 2});
+    TEST(txt_eq(a.sci.text, "12+"));
+    /* Focus loss cancels press and repeat. */
+    w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_PRIMARY,
+                            .pointer_id = 8, .x = k7.x + k7.w / 2, .y = k7.y + k7.h / 2});
+    w.event(&w, &(im_event){.kind = IM_WINDOW_FOCUS_LOST});
+    TEST(a.down == NO_CONTROL);
+    /* Page switch preserves unfinished expression and caret. */
+    sci_set_caret(&a.sci, 1);
+    TEST(calculator_switch(&w, STANDARD_PAGE));
+    TEST(calculator_switch(&w, SCIENTIFIC_PAGE));
+    TEST(txt_eq(a.sci.text, "12+") && a.sci.caret == 1);
 
     /* History pane on Scientific: recall expression, edit middle, re-evaluate, and tab traversal. */
     key(&w, 'H', IM_MOD_ALT);
@@ -5312,9 +5457,15 @@ static void scientific_tests(void) {
     key(&w, 9, IM_MOD_SHIFT);
     TEST(!a.pane.has_focus && a.focus == 28);
 
-    /* Scientific scale and contrast smoke. */
+    /* Scientific scale, DPI relayout hit-test, and contrast smoke. */
     TEST(calculator_switch(&w, SCIENTIFIC_PAGE));
-    TEST(paint_at(&w, 150) && paint_at(&w, 200));
+    TEST(paint_at(&w, 150) && paint_at(&w, 200) && paint_at(&w, 300));
+    TEST(calculator_bounds(&a, RESULT, &rb));
+    w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_PRIMARY,
+                            .x = rb.x + 12, .y = rb.y + rb.h / 2});
+    w.event(&w, &(im_event){.kind = IM_POINTER_UP, .mouse_button = IM_MOUSE_BUTTON_PRIMARY,
+                            .x = rb.x + 12, .y = rb.y + rb.h / 2});
+    TEST(a.focus == RESULT);
 
     calculator_free(&a);
     TEST(calc_live_bytes() == 0 && im_window_open_count() == 0);

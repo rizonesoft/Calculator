@@ -253,36 +253,64 @@ static int percent(const char *text) {
     return !*text && value >= 100 && value <= 500 && value % 25 == 0 ? value : 0;
 }
 
+static void capture_click_key(im_window *w, int index) {
+    Calculator *a = w->user;
+    PadRect r;
+    if (!calculator_bounds(a, index, &r)) return;
+    int x = r.x + r.w / 2, y = r.y + r.h / 2;
+    w->event(w, &(im_event){.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .x = x, .y = y});
+    w->event(w, &(im_event){.kind = IM_POINTER_UP, .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .x = x, .y = y});
+}
+
+static bool capture_type(im_window *w, const char *s) {
+    for (; *s; s++) {
+        uint32_t cp = (unsigned char)*s;
+        if (cp >= 0xC0) {
+            size_t len = 1;
+            if ((cp & 0xE0) == 0xC0) len = 2;
+            else if ((cp & 0xF0) == 0xE0) len = 3;
+            else if ((cp & 0xF8) == 0xF0) len = 4;
+            if (!im_utf8_decode(s, len, &cp)) return false;
+            s += len - 1;
+        }
+        if (!w->event(w, &(im_event){.kind = IM_TEXT_INPUT, .codepoint = cp})) return false;
+    }
+    return true;
+}
+
 static bool scientific_example(im_window *w) {
     Calculator *a = w->user;
-    sci_clear(&a->sci);
-    sci_set_angle(&a->sci, ANGLE_DEG);
-    sci_insert(&a->sci, "sin(30)+√(16)×2^3");
-    if (sci_equals(&a->sci) != CALC_OK) return false;
-    scientific_present(a);
-    return true;
+    capture_click_key(w, 5); /* sin( */
+    if (!capture_type(w, "30)+")) return false;
+    capture_click_key(w, 15); /* √( */
+    if (!capture_type(w, "16)")) return false;
+    capture_click_key(w, 22); /* × */
+    if (!capture_type(w, "2^3")) return false;
+    capture_click_key(w, 40); /* = */
+    return a->sci.finished && !a->sci.error;
 }
 
 static bool scientific_edit_example(im_window *w) {
     Calculator *a = w->user;
-    sci_clear(&a->sci);
-    sci_set_angle(&a->sci, ANGLE_RAD);
-    FirstRow row;
-    if (!calculator_row(a, a->page, a->row.width, a->row.text_scale, &row)) return false;
-    a->row = row;
-    sci_insert(&a->sci, "sin(30)+√(16)×2^3");
-    sci_set_caret(&a->sci, 11);
-    scientific_present(a);
-    return true;
+    capture_click_key(w, PAGE_ACTION); /* RAD */
+    capture_click_key(w, 5); /* sin( */
+    if (!capture_type(w, "30)+")) return false;
+    capture_click_key(w, 15); /* √( */
+    if (!capture_type(w, "16)")) return false;
+    capture_click_key(w, 22); /* × */
+    if (!capture_type(w, "2^3")) return false;
+    for (int i = 0; i < 8; i++) {
+        w->event(w, &(im_event){.kind = IM_KEY_DOWN, .key = 37}); /* Left to byte 11 (after √) */
+        w->event(w, &(im_event){.kind = IM_KEY_UP, .key = 37});
+    }
+    return !a->sci.finished && a->sci.angle == ANGLE_RAD;
 }
 
 static bool scientific_error_example(im_window *w) {
     Calculator *a = w->user;
-    sci_clear(&a->sci);
-    sci_set_angle(&a->sci, ANGLE_DEG);
-    sci_insert(&a->sci, "sin(30+)+2^3");
-    (void)sci_equals(&a->sci);
-    scientific_present(a);
+    capture_click_key(w, 5); /* sin( */
+    if (!capture_type(w, "30+)+2^3")) return false;
+    capture_click_key(w, 40); /* = */
     return !a->sci.finished && a->sci.error && a->sci.has_error_pos;
 }
 

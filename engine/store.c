@@ -199,13 +199,19 @@ static void scientific(Stream *r, Scientific *s, size_t *caret) {
     size_t length = TEXT(s->text);
     if (r->input) s->length = length;
     require(r, length == s->length && (!s->finished || (!s->error && length)));
-    FIELD(*caret, length);
+    size_t pos = r->input ? 0 : s->caret;
+    FIELD(pos, length);
     if (r->error) return;
-    require(r, ((unsigned char)s->text[*caret] & 192) != 128);
+    require(r, ((unsigned char)s->text[pos] & 192) != 128);
     if (r->input) {
-        s->caret = *caret;
-        s->error_pos = 0;
-        s->has_error_pos = false;
+        s->caret = pos;
+        *caret = pos;
+        if (s->error && !s->finished && length && sci_diagnose_error(s, &s->error_pos)) {
+            s->has_error_pos = true;
+        } else {
+            s->error_pos = 0;
+            s->has_error_pos = false;
+        }
     }
     /* Clear resets the display but retains ans. A partially typed expression may
      * still show the previous result or the previous error until evaluation. */

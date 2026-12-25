@@ -24,6 +24,19 @@ typedef struct {
 
 typedef enum { INFO, COPIED, COPY_FAILED } NoticeKind;
 
+typedef struct {
+    bool valid;
+    char text[SCI_MAX_EXPRESSION + 1];
+    size_t length, caret;
+    Angle angle;
+    Num ans, prev_ans;
+    bool has_prev_ans;
+    Angle prev_angle;
+    int error;
+    bool finished;
+    char display[NUM_TEXT_MAX];
+} SciUndo;
+
 enum { NO_CONTROL = -1, RESULT = 47, MODE, PAGE_ACTION, HISTORY };
 typedef struct {
     Standard calc;
@@ -31,6 +44,7 @@ typedef struct {
     im_number_format format;
     im_win_font_fallback_store regional_fonts;
     Scientific sci;
+    SciUndo sci_undo;
     Prog prog;
     Page page;
     FirstRow row;
@@ -108,7 +122,15 @@ bool scientific_text(im_window *window, uint32_t cp, uint32_t mods);
 bool scientific_nav_key(im_window *window, const im_event *e);
 bool scientific_key(im_window *window, const im_event *e);
 bool scientific_click_result(im_window *window, int x_px);
+bool scientific_click_expr_row(im_window *window, int x_px);
+void scientific_format_expr(const im_number_format *fmt, const char *eng, size_t eng_len, char *disp, size_t disp_cap,
+                            size_t *eng_to_disp);
+void scientific_save_undo(Calculator *a);
+bool scientific_restore_undo(im_window *window);
+void scientific_free_undo(Calculator *a);
 void scientific_paint_expression(Calculator *a, im_surface *surface, const Colors *c, im_allocator alloc,
+                                 int dpi, PadRect r, bool contrast);
+void scientific_paint_error_expr(Calculator *a, im_surface *surface, const Colors *c, im_allocator alloc,
                                  int dpi, PadRect r, bool contrast);
 
 im_text_style calculator_style(const Calculator *a, int weight, bool readout);

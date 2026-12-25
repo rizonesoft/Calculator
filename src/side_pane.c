@@ -1089,10 +1089,18 @@ static void recall_entry(im_window *window, int index) {
     SidePane *pane = &a->pane;
     if (index < 0 || (uint32_t)index >= active_list_count(a)) return;
     if (a->page == SCIENTIFIC_PAGE) {
+        SciUndo saved_undo = a->sci_undo;
+        bool had_undo = saved_undo.valid;
+        a->sci_undo = (SciUndo){0};
+        scientific_save_undo(a);
         int err = CALC_OK;
         if (pane->tab == PANE_TAB_HISTORY) {
             const HistoryEntry *entry = history_get(&a->history, (uint32_t)index);
-            if (!entry) return;
+            if (!entry) {
+                scientific_free_undo(a);
+                if (had_undo) a->sci_undo = saved_undo;
+                return;
+            }
             if (entry->mode == HISTORY_SCIENTIFIC) {
                 err = sci_recall_expression(&a->sci, entry);
                 if (!err) {
@@ -1110,12 +1118,22 @@ static void recall_entry(im_window *window, int index) {
             }
         } else {
             const Num *val = memory_get(a->calc.memory, index);
-            if (!val) return;
+            if (!val) {
+                scientific_free_undo(a);
+                if (had_undo) a->sci_undo = saved_undo;
+                return;
+            }
             err = sci_recall_at(&a->sci, val);
         }
         if (err) {
+            scientific_free_undo(a);
+            if (had_undo) a->sci_undo = saved_undo;
             calculator_notify(window, calc_error_text(err));
             return;
+        }
+        if (had_undo) {
+            num_free(&saved_undo.ans);
+            num_free(&saved_undo.prev_ans);
         }
         a->notice = NULL;
         scientific_present(a);

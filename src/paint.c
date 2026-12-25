@@ -40,7 +40,7 @@ static void label(Paint *p, PadRect box, const char *text, int weight, int size,
         style.feature_count = 1;
     }
     bool error = (standard_page(p->app) && (p->app->calc.error || p->app->unfinished)) ||
-                 (p->app->page == SCIENTIFIC_PAGE && p->app->sci.finished && p->app->sci.error);
+                 (p->app->page == SCIENTIFIC_PAGE && p->app->sci.error);
     if (fit && !error) style.letter_spacing = -p->surface.scale;
     size_t bytes = txt_len(text);
     int minimum = fit ? 15 : size;
@@ -318,13 +318,20 @@ static void control(Paint *p, int i) {
         im_fill_argb(&p->surface, rect, radius,
                      im_brush_over(&p->surface.palette, IM_BRUSH_SubtleFillColorSecondary, 0, 0, IM_ONE));
     if (i == RESULT) {
-        if (sci && !a->sci.finished) {
+        if (sci && !a->sci.finished && !a->sci.error) {
             scientific_paint_expression(a, &p->surface, &c, p->alloc, p->dpi, r, contrast);
         } else {
-            uint32_t ink = !enabled && !contrast
+            bool sci_err = sci && !a->sci.finished && a->sci.error;
+            uint32_t ink = (!enabled || sci_err) && !contrast
                                ? im_brush_over(&p->surface.palette, IM_BRUSH_SystemFillColorCritical, 0, 0, IM_ONE)
                                : c.ink;
-            label(p, r, a->shown, 600, !enabled ? 26 : a->page == SMALL_PAGE ? 32 : 43, ink, READOUT, true);
+            PadRect rr = r;
+            if (sci_err) {
+                rr.y += px(p, 14);
+                rr.h = rr.h > px(p, 14) ? rr.h - px(p, 14) : rr.h;
+            }
+            label(p, rr, a->shown, 600, sci_err ? 18 : !enabled ? 26 : a->page == SMALL_PAGE ? 32 : 43,
+                  ink, READOUT, true);
         }
     } else if (k) {
         if (bs)
@@ -377,13 +384,17 @@ static void part(im_window *window, Paint *p, const im_appearance *appearance, A
             a->expression_overflow = 0;
             int top = px(p, standard_top(a));
             uint32_t message = c->dim;
-            bool crit = (a->notice && a->notice_kind == COPY_FAILED) ||
-                        (!a->notice && a->page == SCIENTIFIC_PAGE && !a->sci.finished && a->sci.error);
+            bool crit = a->notice && a->notice_kind == COPY_FAILED;
             if (crit && p->surface.palette.theme != IM_CONTRAST)
                 message = im_brush_over(&p->surface.palette, IM_BRUSH_SystemFillColorCritical, 0, 0, IM_ONE);
             int main_w = calculator_main_width_px(a);
-            label(p, (PadRect){px(p, 9), top, main_w - 2 * px(p, 9), result.y - top},
-                  a->notice ? a->notice : a->expression, 400, 15, message, READOUT, false);
+            PadRect expr_rect = {px(p, 9), top, main_w - 2 * px(p, 9), result.y - top};
+            if (!a->notice && a->page == SCIENTIFIC_PAGE && !a->sci.finished && a->sci.error && a->sci.length) {
+                PadRect sci_expr_rect = {px(p, 9), top, main_w - 2 * px(p, 9), result.y - top + px(p, 14)};
+                scientific_paint_error_expr(a, &p->surface, c, p->alloc, p->dpi, sci_expr_rect,
+                                            p->surface.palette.theme == IM_CONTRAST);
+            } else
+                label(p, expr_rect, a->notice ? a->notice : a->expression, 400, 15, message, READOUT, false);
             control(p, RESULT);
             a->readouts = a->body_count;
         }

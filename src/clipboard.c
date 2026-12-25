@@ -81,11 +81,10 @@ static int copy_text(Calculator *a, char **text) {
     char raw[RAW_CAP];
     if (a->page == SCIENTIFIC_PAGE) {
         if (!a->sci.finished) {
-            size_t n = a->sci.length;
-            *text = calc_alloc(n + 1);
+            size_t cap = a->sci.length * 22 + 1;
+            *text = calc_alloc(cap);
             if (!*text) return CALC_MEMORY;
-            memcpy(*text, a->sci.text, n);
-            (*text)[n] = 0;
+            scientific_format_expr(&a->format, a->sci.text, a->sci.length, *text, cap, NULL);
             return CALC_OK;
         }
         int err = display_exchange(&a->sci.ans, raw, sizeof raw);
@@ -136,6 +135,41 @@ void calculator_copy_value(im_window *window, const Num *value) {
     else calculator_message(window, COPY_FAILED, copy_error_message(a->clipboard_error()));
 }
 
+static int normalize_sci_expr(const im_number_format *f, const char *src, size_t len, char *out, size_t cap,
+                              size_t *out_len) {
+    const char *p = src, *end = src + len;
+    bool comma_dec = f && txt_eq(f->decimal_sep, ",");
+    size_t used = 0;
+    while (p < end) {
+        if (used + 4 >= cap) return CALC_OVERFLOW;
+        int d = 0;
+        while (f && d < 10 && !take(&p, end, f->digits[d])) d++;
+        if (f && d < 10) {
+            out[used++] = (char)('0' + d);
+            continue;
+        }
+        if (comma_dec) {
+            if (*p == ',') {
+                out[used++] = '.';
+                p++;
+                continue;
+            }
+            if (*p == ';') {
+                out[used++] = ',';
+                p++;
+                continue;
+            }
+        } else if (f && f->decimal_sep[0] && !txt_eq(f->decimal_sep, ".") && take(&p, end, f->decimal_sep)) {
+            out[used++] = '.';
+            continue;
+        }
+        out[used++] = *p++;
+    }
+    out[used] = 0;
+    *out_len = used;
+    return CALC_OK;
+}
+
 void calculator_clipboard(im_window *window, bool paste) {
     Calculator *a = window->user;
     bool sci = a->page == SCIENTIFIC_PAGE;
@@ -171,13 +205,28 @@ void calculator_clipboard(im_window *window, bool paste) {
         if (err == CALC_SYNTAX) err = display_read_exchange(text, len, &value);
     }
     if (sci) {
+        SciUndo saved_undo = a->sci_undo;
+        bool had_undo = saved_undo.valid;
+        a->sci_undo = (SciUndo){0};
+        scientific_save_undo(a);
         if (!err) err = sci_recall_at(&a->sci, &value);
-        else if (err == CALC_SYNTAX) err = sci_paste_expression(&a->sci, text, len);
+        else if (err == CALC_SYNTAX) {
+            char norm[SCI_MAX_EXPRESSION + 16];
+            size_t norm_len = 0;
+            err = normalize_sci_expr(&a->format, text, len, norm, sizeof norm, &norm_len);
+            if (!err) err = sci_paste_expression(&a->sci, norm, norm_len);
+        }
         calc_free(text);
         num_free(&value);
         if (err) {
+            scientific_free_undo(a);
+            if (had_undo) a->sci_undo = saved_undo;
             calculator_notify(window, calc_error_text(err));
             return;
+        }
+        if (had_undo) {
+            num_free(&saved_undo.ans);
+            num_free(&saved_undo.prev_ans);
         }
         a->notice = NULL;
         scientific_present(a);

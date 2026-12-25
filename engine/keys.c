@@ -45,9 +45,7 @@ bool pad_small_input(Standard *s, bool text, uint32_t value, uint32_t mods) {
 bool pad_scientific_text(Scientific *s, uint32_t value, uint32_t mods) {
     if (!s || (mods & ~(uint32_t)PAD_SHIFT_MOD)) return false;
     if ((value >= 'a' && value <= 'z') || (value >= 'A' && value <= 'Z') || value == ',' || value == ' ') {
-        if (!s->finished && s->length >= SCI_MAX_EXPRESSION) return false;
-        sci_insert_at(s, (char[]){(char)value, 0});
-        return true;
+        return sci_try_insert_at(s, (char[]){(char)value, 0}) == CALC_OK;
     }
     return pad_scientific(s, pad_input(PAD_SCI, true, value, mods));
 }
@@ -70,8 +68,7 @@ bool pad_scientific(Scientific *s, int index) {
     case SCI_EQUAL:
         return sci_equals(s) != CALC_MEMORY;
     default:
-        if (!s->finished && txt_len(k->token) > SCI_MAX_EXPRESSION - s->length) return false;
-        sci_insert_at(s, k->token);
+        return sci_try_insert_at(s, k->token) == CALC_OK;
     }
     return true;
 }

@@ -74,7 +74,7 @@ static bool resume(void) {
     prog_key(&s->programmer, PROG_KEY_3);
     sci_set_angle(&s->scientific, ANGLE_GRAD);
     sci_insert(&s->scientific, "2+");
-    s->caret = 1;
+    sci_set_caret(&s->scientific, 1);
     Store *t = cycle(s);
     CHECK(t && !t->grouping && t->theme == 2 && t->page == PAGE_DATES);
     CHECK(t->dates[0].day == 29 && t->dates[1].year == 9999 && t->dates[1].month == 12 &&
@@ -606,33 +606,48 @@ static bool scientific_unfinished_store(void) {
     s->caret = s->scientific.caret;
     Store *t = cycle(s);
     CHECK(t && t->scientific.error == CALC_UNFINISHED && !t->scientific.finished);
-    CHECK(t->scientific.angle == ANGLE_RAD && t->scientific.caret == s->scientific.caret);
+    CHECK(t->scientific.angle == ANGLE_RAD && t->scientific.caret == s->scientific.caret &&
+          t->caret == s->scientific.caret);
+    CHECK(t->scientific.has_error_pos && t->scientific.error_pos == s->scientific.error_pos);
     CHECK(txt_eq(t->scientific.text, "π+sin(30+") &&
           txt_eq(t->scientific.display, calc_error_text(CALC_UNFINISHED)));
+    store_free(t);
+    /* Distinct mid-expression caret edit after reload (sci_insert_at vs append sci_insert). */
+    sci_clear(&s->scientific);
+    sci_insert(&s->scientific, "2+4");
+    sci_set_caret(&s->scientific, 1);
+    t = cycle(s);
+    CHECK(t && t->scientific.caret == 1 && t->caret == 1);
+    sci_insert_at(&t->scientific, "0");
+    CHECK(txt_eq(t->scientific.text, "20+4") && sci_equals(&t->scientific) == CALC_OK &&
+          txt_eq(t->scientific.display, "24"));
     store_free(t);
     sci_clear(&s->scientific);
     sci_insert(&s->scientific, "0/0");
     CHECK(sci_equals(&s->scientific) == CALC_DIV_ZERO);
-    s->caret = 2;
+    sci_set_caret(&s->scientific, 2);
     t = cycle(s);
     CHECK(t && t->scientific.error == CALC_DIV_ZERO && !t->scientific.finished);
-    CHECK(t->scientific.caret == 2 && txt_eq(t->scientific.display, calc_error_text(CALC_DIV_ZERO)));
+    CHECK(t->scientific.has_error_pos && t->scientific.caret == 2 &&
+          txt_eq(t->scientific.display, calc_error_text(CALC_DIV_ZERO)));
     store_free(t);
     sci_clear(&s->scientific);
     sci_insert(&s->scientific, "sin(30+)");
     CHECK(sci_equals(&s->scientific) == CALC_SYNTAX);
-    s->caret = 2;
+    sci_set_caret(&s->scientific, 2);
     t = cycle(s);
     CHECK(t && t->scientific.error == CALC_SYNTAX && !t->scientific.finished);
-    CHECK(t->scientific.caret == 2 && txt_eq(t->scientific.display, calc_error_text(CALC_SYNTAX)));
+    CHECK(t->scientific.has_error_pos && t->scientific.caret == 2 &&
+          txt_eq(t->scientific.display, calc_error_text(CALC_SYNTAX)));
     store_free(t);
     sci_clear(&s->scientific);
     sci_insert(&s->scientific, "sqrt(-1)");
     CHECK(sci_equals(&s->scientific) == CALC_INVALID);
-    s->caret = 2;
+    sci_set_caret(&s->scientific, 2);
     t = cycle(s);
     CHECK(t && t->scientific.error == CALC_INVALID && !t->scientific.finished);
-    CHECK(t->scientific.caret == 2 && txt_eq(t->scientific.display, calc_error_text(CALC_INVALID)));
+    CHECK(t->scientific.has_error_pos && t->scientific.caret == 2 &&
+          txt_eq(t->scientific.display, calc_error_text(CALC_INVALID)));
     store_free(t);
     store_free(s);
     return true;

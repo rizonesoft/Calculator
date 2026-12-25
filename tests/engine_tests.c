@@ -1244,7 +1244,8 @@ static void test_expressions(void) {
     static const char *const cases[][2] = {
         {"2+3*4", "14"}, {"(2+3)*4", "20"}, {"2^3^2", "512"}, {"-2^2", "-4"}, {"2^-2", "0.25"}, {"2*-3", "-6"}, {"--3", "3"}, {"+4", "4"},
         {"10-4-3", "3"}, {"100/10/5", "2"}, {"2^2^3", "256"}, {"10 mod 3", "1"}, {"-10 mod 3", "-1"}, {"10 MOD -3", "1"},
-        {"5.5 mod 2", "1.5"}, {"10%4", "2"}, {"1e3", "1000"}, {"2e-3", "0.002"}, {"2.5E2", "250"}, {".5+.5", "1"},
+        {"5.5 mod 2", "1.5"}, {"10 mod 4", "2"}, {"50%", "0.5"}, {"200×50%", "100"}, {"(1+1)%", "0.02"},
+        {"1e3", "1000"}, {"2e-3", "0.002"}, {"2.5E2", "250"}, {".5+.5", "1"},
         {"3!", "6"}, {"0!", "1"}, {"1!", "1"}, {"2^3!", "64"}, {"(1+2)!", "6"}, 
         {"3(4+1)", "15"}, {"2(3)(4)", "24"}, {"(2)3", "6"}, 
         {" 1 + 2 ", "3"}, {"1 \t+\t 2", "3"}, {"\xCF\x80", "3.1415926535897932384626433832795"},
@@ -2846,10 +2847,10 @@ static void test_layout(void) {
                                      13, 18, 19, 3,  32, 35, 4,  10, 5,  29, 23, 17, 11,
                                      34, 0,  1,  2,  24, 25, 8,  9,  9,  30, 31, 30, 31};
     static const char *tokens[] = {
-        "",      "",      "",  "",      "",  "sin(", "asin(", "/(100)", "",  "",     "",  "cos(",
-        "acos(", "(1)/(", "²", "sqrt(", "/", "tan(", "atan(", "7",      "8", "9",    "*", "log(",
-        "(10)^", "4",     "5", "6",     "-", "ln(",  "(e)^",  "1",      "2", "3",    "+", "(pi)",
-        "(e)",   "-",     "0", ".",     "",  "(",    ")",     "^",      "!", "abs(", "%"};
+        "",      "",      "",  "",      "",  "sin(", "asin(", "%", "",  "",     "",  "cos(",
+        "acos(", "(1)/(", "²", "√(", "÷", "tan(", "atan(", "7",      "8", "9",    "×", "log(",
+        "(10)^", "4",     "5", "6",     "−", "ln(",  "(e)^",  "1",      "2", "3",    "+", "π",
+        "(e)",   "-",     "0", ".",     "",  "(",    ")",     "^",      "!", "abs(", " mod "};
     static const int counts[] = {29, 47, 36, 15, 20}, sign[] = {25, 37, 32, 12, 16};
     CHECK(!pad_key((PadMode)-1, 0) && !pad_key(PAD_MODES, 0));
     for (int m = 0; m < PAD_MODES; m++) {
@@ -4029,7 +4030,7 @@ static void test_s16_scientific_engine(void) {
         {"sin(30)+sqrt(16", "sin(30)+sqrt(16)", "4.5"},
         {"(1+(2+(3", "(1+(2+(3)))", "6"},
         {"root(27,3)+abs(-1", "root(27,3)+abs(-1)", "4"},
-        {"(5%3)+(5 mod 3", "(5%3)+(5 mod 3)", "4"},
+        {"(5 mod 3)+(5 mod 3", "(5 mod 3)+(5 mod 3)", "4"},
     };
     for (int i = 0; i < 20; i++) {
         sci_clear(&s);
@@ -4048,7 +4049,7 @@ static void test_s16_scientific_engine(void) {
         {"2*", CALC_UNFINISHED, 2},
         {"2/", CALC_UNFINISHED, 2},
         {"2^", CALC_UNFINISHED, 2},
-        {"5%", CALC_UNFINISHED, 2},
+        {"5 mod ", CALC_UNFINISHED, 6},
         {"5 mod", CALC_UNFINISHED, 5},
         {"-", CALC_UNFINISHED, 1},
         {"+", CALC_UNFINISHED, 1},
@@ -4135,11 +4136,11 @@ static void test_s16_scientific_engine(void) {
     CHECK_TEXT(s.text, "sin(90)+1");
     CHECK(sci_equals(&s) == CALC_OK && txt_eq(s.display, "2"));
 
-    /* Ctrl+K inserts pi; post-equals operator continues from exact ans, digit starts fresh. */
+    /* Ctrl+K inserts π; post-equals operator continues from exact ans, digit starts fresh. */
     sci_clear(&s);
     int pi_idx = pad_input(PAD_SCI, false, 'K', PAD_CTRL_MOD);
     CHECK(pi_idx >= 0 && pad_scientific(&s, pi_idx));
-    CHECK_TEXT(s.text, "(pi)");
+    CHECK_TEXT(s.text, "π");
     sci_clear(&s);
     sci_insert(&s, "1/3");
     CHECK(sci_equals(&s) == CALC_OK);
@@ -4150,17 +4151,118 @@ static void test_s16_scientific_engine(void) {
     sci_insert_at(&s, "7");
     CHECK_TEXT(s.text, "7");
 
-    /* CALC_MEMORY / history-add failure rollback leaves s and history intact without setting error_pos. */
+    /* CALC_MEMORY rollback across eval, num_to_text, and history_add_scientific, then clean retry. */
+    for (int fstep = 1; fstep <= 40; fstep++) {
+        sci_clear(&s);
+        sci_insert(&s, "(2+3");
+        size_t hb = history_count(&h);
+        calc_fail_allocation((size_t)fstep, true);
+        int er = sci_equals(&s);
+        calc_fail_allocation(0, false);
+        if (er == CALC_MEMORY) {
+            CHECK_TEXT(s.text, "(2+3");
+            CHECK(!s.finished && !s.has_error_pos && s.error == CALC_OK && history_count(&h) == hb);
+            CHECK(sci_equals(&s) == CALC_OK);
+            CHECK(s.finished && txt_eq(s.display, "5") && history_count(&h) == hb + 1);
+        } else {
+            CHECK(er == CALC_OK && s.finished && txt_eq(s.display, "5") && history_count(&h) == hb + 1);
+        }
+    }
+
+    /* Plan review #1: grammar-only expr_validate rejects bad or over-nested suffixes after arithmetic errors. */
+    size_t vpos = 0;
+    CHECK(expr_validate("1/0", 3, &vpos) == CALC_OK);
+    CHECK(expr_validate("1/0+garbage", 11, &vpos) == CALC_SYNTAX && vpos == 4);
+    CHECK(expr_validate("1/0+", 4, &vpos) == CALC_UNFINISHED && vpos == 4);
+    char deep_err[224];
+    memcpy(deep_err, "1/0+", 4);
+    for (int i = 0; i < 105; i++) deep_err[4 + i] = '(';
+    deep_err[109] = '1';
+    for (int i = 0; i < 105; i++) deep_err[110 + i] = ')';
+    deep_err[215] = 0;
+    CHECK(expr_validate(deep_err, 215, &vpos) == CALC_SYNTAX);
     sci_clear(&s);
-    sci_insert(&s, "(2+3");
-    size_t hist_before = history_count(&h);
-    size_t last = calc_allocation_count();
-    (void)last;
-    calc_fail_allocation(1, true);
-    CHECK(sci_equals(&s) == CALC_MEMORY);
-    calc_fail_allocation(0, false);
-    CHECK_TEXT(s.text, "(2+3");
-    CHECK(!s.finished && !s.has_error_pos && history_count(&h) == hist_before);
+    sci_insert(&s, "2+");
+    CHECK(sci_paste_expression(&s, "1/0+garbage", 11) == CALC_SYNTAX);
+    CHECK(sci_paste_expression(&s, "1/0+", 4) == CALC_UNFINISHED);
+    CHECK(sci_paste_expression(&s, deep_err, 215) == CALC_SYNTAX);
+    CHECK_TEXT(s.text, "2+");
+
+    /* Plan review #2: operand vs whole-expression paste wrapping and identifier boundaries. */
+    sci_clear(&s);
+    sci_insert(&s, "2×");
+    CHECK(sci_paste_expression(&s, "3+4", 3) == CALC_OK);
+    CHECK_TEXT(s.text, "2×(3+4)");
+    CHECK(sci_equals(&s) == CALC_OK && txt_eq(s.display, "14"));
+    /* Whole-expression paste when finished replaces without outer parens. */
+    CHECK(sci_paste_expression(&s, "3+4", 3) == CALC_OK);
+    CHECK_TEXT(s.text, "3+4");
+    sci_clear(&s);
+    sci_insert(&s, "2×");
+    CHECK(sci_paste_expression(&s, "-3+4", 4) == CALC_OK);
+    CHECK_TEXT(s.text, "2×(-3+4)");
+    CHECK(sci_equals(&s) == CALC_OK && txt_eq(s.display, "2"));
+    sci_clear(&s);
+    sci_insert(&s, "2");
+    CHECK(sci_paste_expression(&s, "3+4", 3) == CALC_OK);
+    CHECK_TEXT(s.text, "2(3+4)");
+    CHECK(sci_equals(&s) == CALC_OK && txt_eq(s.display, "14"));
+    sci_clear(&s);
+    sci_insert(&s, "×2");
+    sci_set_caret(&s, 0);
+    CHECK(sci_paste_expression(&s, "3+4", 3) == CALC_OK);
+    CHECK_TEXT(s.text, "(3+4)×2");
+    CHECK(sci_equals(&s) == CALC_OK && txt_eq(s.display, "14"));
+    sci_clear(&s);
+    sci_insert(&s, "2×");
+    CHECK(sci_paste_expression(&s, "(3+4)", 5) == CALC_OK);
+    CHECK_TEXT(s.text, "2×(3+4)");
+    sci_clear(&s);
+    sci_insert(&s, "ans");
+    CHECK(sci_paste_expression(&s, "cbrt(8)", 7) == CALC_OK);
+    CHECK_TEXT(s.text, "ans(cbrt(8))");
+    /* Wrapping parens capacity check is atomic. */
+    sci_clear(&s);
+    char almost[SCI_MAX_EXPRESSION + 1];
+    memset(almost, '1', SCI_MAX_EXPRESSION - 4);
+    almost[SCI_MAX_EXPRESSION - 4] = 0;
+    sci_insert(&s, almost);
+    CHECK(sci_paste_expression(&s, "3+4", 3) == CALC_OVERFLOW); /* needs 5 bytes with parens */
+    CHECK(s.length == SCI_MAX_EXPRESSION - 4);
+
+    /* Plan review #4: atomic token insertion refuses multibyte tokens and finished continuation on overflow. */
+    sci_clear(&s);
+    memset(almost, '1', SCI_MAX_EXPRESSION - 1);
+    almost[SCI_MAX_EXPRESSION - 1] = 0;
+    sci_insert(&s, almost);
+    CHECK(sci_try_insert_at(&s, "√(") == CALC_OVERFLOW);
+    CHECK(sci_try_insert_at(&s, "π") == CALC_OVERFLOW);
+    CHECK(sci_try_insert_at(&s, "sin(") == CALC_OVERFLOW);
+    CHECK(s.length == SCI_MAX_EXPRESSION - 1);
+    sci_backspace_at(&s);
+    sci_backspace_at(&s);
+    sci_backspace_at(&s);
+    CHECK(sci_try_insert_at(&s, "√(") == CALC_OK);
+    CHECK(s.length == SCI_MAX_EXPRESSION);
+
+    /* Plan review #5: reopen after Equals restores original ans (including repeated Equals & MS before reopen). */
+    sci_clear(&s);
+    sci_insert(&s, "5");
+    CHECK(sci_equals(&s) == CALC_OK && txt_eq(s.display, "5"));
+    sci_insert(&s, "ans+2");
+    CHECK(sci_equals(&s) == CALC_OK && txt_eq(s.display, "7"));
+    CHECK(sci_memory(&s, MEM_STORE, 0) == CALC_OK);
+    Num mv = num_zero();
+    CHECK(num_cmp(memory_get(&m, 0), &s.ans, &(int){0}) == 0);
+    num_free(&mv);
+    sci_backspace_at(&s);
+    sci_insert_at(&s, "3");
+    CHECK_TEXT(s.text, "ans+3");
+    CHECK(sci_equals(&s) == CALC_OK && txt_eq(s.display, "8"));
+    CHECK(sci_equals(&s) == CALC_OK && txt_eq(s.display, "11"));
+    sci_reopen(&s);
+    CHECK(!s.finished && txt_eq(s.text, "ans+3"));
+    CHECK(sci_equals(&s) == CALC_OK && txt_eq(s.display, "11"));
 
     /* sci_paste_expression validates atomically and rejects bad UTF-8, NUL, control, oversized, nested, prose. */
     sci_clear(&s);
