@@ -14,6 +14,7 @@ uint8_t memory_places(const Memory *m, int index) {
 bool memory_set_places(Memory *m, int index, uint8_t places) {
     if (!memory_get(m, index) || places > NUM_SHOWN_DIGITS) return false;
     m->places[index] = places;
+    m->gen++;
     return true;
 }
 
@@ -31,7 +32,29 @@ bool memory_remove(Memory *m, int index) {
     }
     m->values[m->count] = (Num){0};
     m->places[m->count] = 0;
+    m->gen++;
     return true;
+}
+
+int memory_insert_at(Memory *m, int index, const Num *val, uint8_t places) {
+    if (!valid(m) || !val || index < 0 || index > m->count || m->count >= MEMORY_LIMIT ||
+        places > NUM_SHOWN_DIGITS)
+        return CALC_INVALID;
+    Num copy = num_copy(val);
+    int err = num_err(&copy);
+    if (err) {
+        num_free(&copy);
+        return err;
+    }
+    if (index < m->count) {
+        memmove(m->values + index + 1, m->values + index, (size_t)(m->count - index) * sizeof(Num));
+        memmove(m->places + index + 1, m->places + index, (size_t)(m->count - index) * sizeof(uint8_t));
+    }
+    m->values[index] = copy;
+    m->places[index] = places;
+    m->count++;
+    m->gen++;
+    return CALC_OK;
 }
 
 void memory_clear(Memory *m) {
@@ -66,6 +89,7 @@ int memory_write_places(Memory *m, MemoryKey key, int index, const Num *operand,
         if (places > m->places[index]) m->places[index] = places;
     }
     m->values[index] = next;
+    m->gen++;
     return CALC_OK;
 }
 

@@ -28,7 +28,43 @@ bool history_remove(History *h, uint32_t index) {
         h->items[slot(h, index)] = h->items[slot(h, index - 1)];
     h->items[slot(h, 0)] = NULL;
     h->count--;
+    h->gen++;
     return true;
+}
+
+int history_insert_at(History *h, uint32_t index, const HistoryEntry *src) {
+    if (!h || !src || h->disabled || index > history_count(h) || history_count(h) >= HISTORY_CAPACITY)
+        return CALC_INVALID;
+    HistoryEntry *copy = calc_alloc(sizeof *copy);
+    if (!copy) return CALC_MEMORY;
+    copy->mode = src->mode;
+    copy->word = src->word;
+    copy->angle = src->angle;
+    copy->places = src->places;
+    txt_set(copy->expression, sizeof copy->expression, src->expression);
+    txt_set(copy->result, sizeof copy->result, src->result);
+    if (src->mode != HISTORY_PROGRAMMER) {
+        copy->exact = num_copy(&src->exact);
+        int err = num_err(&copy->exact);
+        if (err) {
+            release_entry(copy);
+            return err;
+        }
+    }
+    if (src->mode == HISTORY_SCIENTIFIC) {
+        copy->previous = num_copy(&src->previous);
+        int err = num_err(&copy->previous);
+        if (err) {
+            release_entry(copy);
+            return err;
+        }
+    }
+    h->count++;
+    for (uint32_t i = 0; i < index; i++)
+        h->items[slot(h, i)] = h->items[slot(h, i + 1)];
+    h->items[slot(h, index)] = copy;
+    h->gen++;
+    return CALC_OK;
 }
 
 void history_clear(History *h) {
@@ -40,7 +76,10 @@ void history_clear(History *h) {
 
 void history_set_enabled(History *h, bool enabled) {
     if (!enabled) history_clear(h);
-    h->disabled = !enabled;
+    if (h->disabled != !enabled) {
+        h->disabled = !enabled;
+        h->gen++;
+    }
 }
 
 static bool terminated(const char *s, size_t cap) {
@@ -86,6 +125,7 @@ static int append(History *h, HistoryMode mode, const char *expression, const ch
         h->count++;
     }
     h->items[at] = next;
+    h->gen++;
     return CALC_OK;
 }
 
@@ -103,6 +143,7 @@ int history_add_scientific(History *h, const char *expression, const char *resul
 bool history_set_places(History *h, uint32_t index, uint8_t places) {
     if (index >= history_count(h) || places > NUM_SHOWN_DIGITS) return false;
     h->items[slot(h, index)]->places = places;
+    h->gen++;
     return true;
 }
 

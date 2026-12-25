@@ -27,6 +27,7 @@ typedef struct {
 typedef struct {
     HistoryEntry *items[HISTORY_CAPACITY];
     uint32_t first, count;
+    uint64_t gen;
     bool disabled;
 } History;
 
@@ -45,3 +46,4 @@ uint32_t history_count(const History *h);
 /* Newest first. Entries remain valid until removed, evicted or cleared. */
 const HistoryEntry *history_get(const History *h, uint32_t index);
 bool history_remove(History *h, uint32_t index);
+int history_insert_at(History *h, uint32_t index, const HistoryEntry *src);

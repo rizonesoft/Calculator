@@ -47,5 +47,6 @@ Hold Backspace to repeat it.
 | Esc | Lets go of a button that you still hold down, and does not press it |
 | Menu key, Shift+F10 | Opens the menu of the result once it is chosen; Esc closes it |
 | Alt+H | Opens or closes the history and memory pane |
+| Ctrl+Z | Undoes clearing or removing from history or memory while the pane is open |
 
 Only Standard has its buttons so far. The other pages open, and are [being built](../../README.md).

@@ -144,10 +144,6 @@ void calculator_format_value(const im_number_format *f, const Num *value, int pl
     calculator_format_text(f, raw, out, cap);
 }
 
-void calculator_bump_list(Calculator *app) {
-    app->list_gen++;
-}
-
 void calculator_present_value(Calculator *app) {
     Standard *s = &app->calc;
     app->revision++;
@@ -238,7 +234,11 @@ static void activate(im_window *window, int control) {
     StdKey key = (StdKey)pad_key(PAD_STD, control)->action;
     Standard *s = &app->calc;
     int places = app->places;
-    if (key == STD_KEY_EQUALS && s->entering && s->pending == STD_OP_MULTIPLY) {
+    if ((key == STD_KEY_MS || key == STD_KEY_MPLUS || key == STD_KEY_MMINUS) && s->entering) {
+        const char *p = s->entry;
+        while (*p && *p != '.') p++;
+        places = *p ? (int)txt_len(p + 1) : 0;
+    } else if (key == STD_KEY_EQUALS && s->entering && s->pending == STD_OP_MULTIPLY) {
         const char *p = s->entry;
         while (*p && *p != '.')
             p++;
@@ -464,8 +464,22 @@ static Change ask(im_window *w, const Look *old) {
     return change;
 }
 
+static void sync_list_gen(im_window *window) {
+    Calculator *a = window->user;
+    uint64_t g = a->history.gen + (a->calc.memory ? a->calc.memory->gen : 0);
+    if (g != a->list_gen) {
+        a->list_gen = g;
+        side_pane_on_list_mutation(window);
+    }
+}
+
+void calculator_bump_list(Calculator *app) {
+    app->list_gen = app->history.gen + (app->calc.memory ? app->calc.memory->gen : 0);
+}
+
 void calculator_tick(im_window *window) {
     Calculator *app = window->user;
+    sync_list_gen(window);
     Look old = look(app);
     uint32_t now = im_host_now_ms(&app->host);
     bool changed = app->notice && (int32_t)(now - app->notice_until) >= 0;
@@ -646,11 +660,21 @@ static bool dispatch(im_window *window, const im_event *e) {
 
 bool calculator_event(im_window *window, const im_event *e) {
     Calculator *a = window->user;
+    sync_list_gen(window);
     bool pressing = a->down != NO_CONTROL;
     Look old = look(a);
     bool holding = repeats(a->down);
+    bool pane_hold_before = a->pane.touch_holding;
+    bool pane_anim_before = a->pane.scroll_animating;
     const char *notice = a->notice;
     uint32_t deadline = a->notice_until;
+    if (e->kind == IM_KEY_UP && (unsigned)e->key < 256)
+        a->held[e->key] = a->blocked[e->key] = false;
+    if (a->down != NO_CONTROL && e->pointer_id == a->pointer &&
+        (e->kind == IM_POINTER_MOVE || e->kind == IM_TOUCH_MOVE ||
+         e->kind == IM_POINTER_UP || e->kind == IM_TOUCH_UP)) {
+        if (hit(a, e->x, e->y) != a->down) cancel(a);
+    }
     bool is_global_shortcut = e->kind == IM_KEY_DOWN &&
                               ((e->mods == IM_MOD_ALT && (e->key == 'H' || (e->key >= '1' && e->key <= '4'))) ||
                                (e->mods == IM_MOD_CTRL &&
@@ -662,11 +686,26 @@ bool calculator_event(im_window *window, const im_event *e) {
                      e->kind == IM_WINDOW_ACTIVE_CHANGED || e->kind == IM_POINTER_CANCEL ||
                      e->kind == IM_TOUCH_CANCEL;
     if (env_event) side_pane_on_env_change(window, e);
-    bool handled = result_menu_input(window, e, hit(a, e->x, e->y) == RESULT) ||
-                   (!is_global_shortcut && side_pane_event(window, e)) ||
-                   dispatch(window, e);
+    bool handled = false;
+    if (a->pane.open && e->kind == IM_KEY_DOWN && e->mods == IM_MOD_CTRL && e->key == 'Z') {
+        if (e->key_repeat || a->held['Z']) {
+            a->skip_text = true;
+            handled = true;
+        } else {
+            a->held['Z'] = true;
+            a->skip_text = true;
+            handled = side_pane_undo(window);
+        }
+    } else {
+        handled = result_menu_input(window, e, hit(a, e->x, e->y) == RESULT) ||
+                  (!is_global_shortcut && side_pane_event(window, e)) ||
+                  dispatch(window, e);
+    }
+    sync_list_gen(window);
     bool contact = e->kind == IM_TOUCH_DOWN || e->kind == IM_TOUCH_UP || e->kind == IM_TOUCH_CANCEL;
-    if ((contact && a->result_menu) || holding != repeats(a->down) || notice != a->notice || deadline != a->notice_until)
+    if ((contact && (a->result_menu || a->pane.open)) || pane_hold_before != a->pane.touch_holding ||
+        pane_anim_before != a->pane.scroll_animating || (e->kind == IM_POINTER_WHEEL && a->pane.open) ||
+        holding != repeats(a->down) || notice != a->notice || deadline != a->notice_until)
         schedule_next(window);
     /* A cancelled press needs the SDK's repaint even for a modifier with no action. */
     handled = handled || (pressing && a->down == NO_CONTROL && e->kind != IM_THEME_CHANGED);

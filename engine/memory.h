@@ -9,6 +9,7 @@ typedef struct {
     Num values[MEMORY_LIMIT];
     uint8_t places[MEMORY_LIMIT];
     int count;
+    uint64_t gen;
 } Memory;
 
 /* Borrowed until the next change. Index zero is the newest value. */
@@ -17,6 +18,7 @@ uint8_t memory_places(const Memory *m, int index);
 bool memory_set_places(Memory *m, int index, uint8_t places);
 bool memory_enabled(const Memory *m, MemoryKey key);
 bool memory_remove(Memory *m, int index);
+int memory_insert_at(Memory *m, int index, const Num *val, uint8_t places);
 void memory_clear(Memory *m);
 /* Store prepends, add and subtract update a selection (zero starts an empty list).
  * All failures leave the entire list intact. */

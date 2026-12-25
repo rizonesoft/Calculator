@@ -52,14 +52,16 @@ WINDOW = {  # keys of docs/guide/keys.md, what they do, and the words of src/ th
     'Menu key, Shift+F10': ('Opens the menu of the result once it is chosen; Esc closes it',
                             'im_menu_context_key(&input);\n    if (key && a->focus != RESULT) return false'),
     'Alt+H': ('Opens or closes the history and memory pane',
-              "if (e->key != 'H' || !calculator_enabled(a, HISTORY)) return false")}
+              "if (e->key != 'H' || !calculator_enabled(a, HISTORY)) return false"),
+    'Ctrl+Z': ('Undoes clearing or removing from history or memory while the pane is open',
+               "e->key == 'Z'")}
 HEADS = {'docs/guide/standard.md': [('You press', 'It shows')],
          'docs/guide/keys.md': [('Keyboard', 'Button'), ('Keyboard', 'What it does')],
          'docs/guide/files.md': [], 'docs/guide/accessibility.md': []}
-READ = {'docs/guide/standard.md': '7249ff70115421fc', 'docs/guide/keys.md': '2f4e8359f6185940',
+READ = {'docs/guide/standard.md': '7249ff70115421fc', 'docs/guide/keys.md': '035cc01b39338180',
         'docs/guide/files.md': '41b510a1596b80c3', 'docs/guide/accessibility.md': 'a56da86ac5427690'}
-TAKES = {'dispatch': '4440cd344153ca85', 'calculator_event': 'd30a9db35352aeed',
-         'handle_pane_key': '64791a8af44cae37', 'side_pane_event': 'c1f9336c5cf99ad6',
+TAKES = {'dispatch': '4440cd344153ca85', 'calculator_event': '4370738c43ed65d4',
+         'handle_pane_key': '627bd6f2886b82e4', 'side_pane_event': '8efc7d7bd1855852',
          'page_input': 'e553bc3b281e361d', 'result_menu_input': 'a03ecbdac68ab4fb'}
 # All that build.yml asks GitHub for.
 ASKED = {'${{ steps.sdk.outputs.commit }}', "${{ hashFiles('SDK/toolchain.json') }}",

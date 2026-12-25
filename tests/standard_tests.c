@@ -1379,6 +1379,22 @@ static bool acts(im_window *w, im_event e) {
         if (e.kind == IM_KEY_DOWN) w->event(w, &(im_event){.kind = IM_KEY_UP, .key = e.key});
         if (seen) return true;
     }
+    if (e.kind == IM_KEY_DOWN) {
+        ready(w, STANDARD_PAGE, NO_CONTROL, 0);
+        a->width = 560;
+        key(w, 'H', IM_MOD_ALT);
+        a->pane.tab = PANE_TAB_MEMORY;
+        side_pane_sync_layout(w);
+        int cx = (int)(((int64_t)(a->pane.clear_rect.left + a->pane.clear_rect.right) / 2) * a->dpi / (96 * IM_ONE));
+        int cy = (int)(((int64_t)(a->pane.clear_rect.top + a->pane.clear_rect.bottom) / 2) * a->dpi / (96 * IM_ONE));
+        w->event(w, &(im_event){.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .x = cx, .y = cy});
+        w->event(w, &(im_event){.kind = IM_POINTER_UP, .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .x = cx, .y = cy});
+        int before = a->calc.memory->count;
+        w->event(w, &e);
+        bool restored = a->calc.memory->count != before;
+        w->event(w, &(im_event){.kind = IM_KEY_UP, .key = e.key});
+        if (restored) return true;
+    }
     return false;
 }
 
@@ -2791,18 +2807,18 @@ static void pane_tests(void) {
     key(&w, 27, 0);
     type(&w, "1435.2");
     key(&w, 'M', IM_MOD_CTRL);
-    TEST(a.calc.memory->count == 1);
+    TEST(a.calc.memory->count == 1 && memory_places(a.calc.memory, 0) == 1);
     key(&w, 27, 0);
     type(&w, "1435.20");
     memory_write_places(a.calc.memory, MEM_STORE, 0, &a.calc.cur, 2);
     calculator_bump_list(&a);
     side_pane_on_list_mutation(&w);
     memory_set_places(a.calc.memory, 0, 2);
-    TEST(a.calc.memory->count == 2 && memory_places(a.calc.memory, 0) == 2 && memory_places(a.calc.memory, 1) == 0);
+    TEST(a.calc.memory->count == 2 && memory_places(a.calc.memory, 0) == 2 && memory_places(a.calc.memory, 1) == 1);
     TEST(memory_remove(a.calc.memory, 0));
     calculator_bump_list(&a);
     side_pane_on_list_mutation(&w);
-    TEST(a.calc.memory->count == 1 && memory_places(a.calc.memory, 0) == 0);
+    TEST(a.calc.memory->count == 1 && memory_places(a.calc.memory, 0) == 1);
     uint32_t saved_hist = history_count(&a.history);
     a.pane.tab = PANE_TAB_MEMORY;
     pane_paint_now(&w);
@@ -2819,6 +2835,22 @@ static void pane_tests(void) {
     w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .x = cx, .y = cy});
     w.event(&w, &(im_event){.kind = IM_POINTER_UP, .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .x = cx, .y = cy});
     TEST(a.calc.memory->count == 0 && history_count(&a.history) == saved_hist);
+
+    /* Ctrl+Z restores cleared Memory entry (places promoted to 2 by Ctrl+P on 1435.20); key repeat is ignored; removing one History entry also undoes. */
+    key(&w, 'Z', IM_MOD_CTRL);
+    TEST(a.calc.memory->count == 1 && memory_places(a.calc.memory, 0) == 2);
+    w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 'Z', .mods = IM_MOD_CTRL, .key_repeat = true});
+    TEST(a.calc.memory->count == 1);
+    w.event(&w, &(im_event){.kind = IM_KEY_UP, .key = 'Z', .mods = IM_MOD_CTRL});
+    a.pane.tab = PANE_TAB_HISTORY;
+    a.pane.has_focus = true;
+    a.pane.focus_part = PANE_PART_ENTRY;
+    a.pane.focus_index = 0;
+    TEST(saved_hist > 0);
+    key(&w, 46, 0);
+    TEST(history_count(&a.history) == saved_hist - 1);
+    key(&w, 'Z', IM_MOD_CTRL);
+    TEST(history_count(&a.history) == saved_hist);
 
     /* Crossing docking threshold cancels pending action and preserves tab. */
     a.pane.tab = PANE_TAB_HISTORY;

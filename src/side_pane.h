@@ -23,11 +23,24 @@ typedef enum {
 enum { PANE_LAYOUT_MAX = 64 };
 
 typedef struct {
+    bool active, is_clear;
+    PaneTab tab;
+    uint32_t index, count;
+    HistoryEntry *hist_items;
+    Num *mem_vals;
+    uint8_t *mem_places;
+    PanePart focus_part;
+    int focus_index;
+    int64_t scroll_y;
+} PaneUndo;
+
+typedef struct {
     bool open, requested_open, docked;
     PaneTab tab;
     im_scroll_view scroll;
     im_scroll_bar vbar;
     int64_t tab_scroll[2];
+    PaneUndo undo;
 
     /* Automatic placement tracking when opening a narrow window. */
     bool auto_grown;
@@ -43,12 +56,21 @@ typedef struct {
     int hover_index, down_index, focus_index;
     int actions_index;
     bool actions_pinned_touch;
+    bool touch_long_fired;
+    bool scroll_touch_active;
+    bool scroll_animating;
+    im_fixed touch_origin_y_dip;
+    int32_t wheel_rem;
     uint32_t down_pointer;
     uint32_t touch_hold_until;
     bool touch_holding;
     int touch_start_x, touch_start_y;
     uint64_t down_gen;
     bool has_focus;
+    int saved_focus;
+    bool saved_has_focus;
+    PanePart saved_focus_part;
+    int saved_focus_index;
 
     /* Cached pane outer rect and tab/list geometry in DIPs (updated on layout/paint). */
     im_rect bounds;
@@ -60,8 +82,15 @@ typedef struct {
     int scroll_div;
     uint32_t list_count;
 
-    /* Per-entry cached heights for wrapped rows (invalidated on width/scale/gen change). */
+    /* Cached tab widths (invalidated on tab/scale/dpi change). */
+    im_fixed cached_tab_w[2];
+    int cached_tab_active;
+    int cached_tab_dpi;
+    uint32_t cached_tab_scale;
+
+    /* Per-entry cached heights and prefix sums for O(log N) visibility lookup. */
     uint16_t cached_h[1000];
+    int64_t prefix_y[1001];
     uint64_t cache_gen;
     int cache_tab;
     int cache_width_dip;
@@ -71,6 +100,7 @@ typedef struct {
 
     /* Snapshot of live rendered pane items for capture layout.json emission. */
     RowItem layout_items[PANE_LAYOUT_MAX];
+    char layout_text[PANE_LAYOUT_MAX][96];
     int layout_count;
 } SidePane;
 
@@ -101,8 +131,8 @@ void side_pane_rollback_page_switch(im_window *window, Page prev, bool prev_open
 bool side_pane_event(im_window *window, const im_event *e);
 bool side_pane_traverse(im_window *window, bool back);
 bool side_pane_escape(im_window *window);
+bool side_pane_undo(im_window *window);
 bool side_pane_next_deadline_ms(im_window *window, uint32_t now_ms, uint32_t *out_delay_ms);
 bool side_pane_tick(im_window *window, uint32_t now_ms);
-bool side_pane_contains_px(const im_window *window, int x, int y);
 void side_pane_paint(im_window *window, im_surface *surface, const Colors *colors, im_allocator alloc,
                      int dpi, bool transparency);
