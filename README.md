@@ -62,6 +62,8 @@ A calculator for Windows 11 and Impossible OS: exact sums, one small file, no wa
 
 The Standard page works. The others are being built, in the order of [the plan](todo/implementation-plan.md).
 
+Temporary check: [dead link](docs/dead-link-s5-proof.md).
+
 ✅ works · 🚧 in progress · 📋 planned
 
 | Page | | Today |
