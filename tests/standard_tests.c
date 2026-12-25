@@ -4057,6 +4057,62 @@ static void pane_tests(void) {
     TEST(calc_live_bytes() == 0);
 }
 
+static void pane_small_tests(void) {
+    Calculator a;
+    im_window w;
+    if (!calculator_init(&a, &w)) {
+        TEST(false);
+        return;
+    }
+    a.host.now_ms = test_time;
+    a.schedule = schedule;
+    a.get_monitor = pane_test_monitor;
+    test_mon_x = 0;
+    test_mon_w = 1920;
+    test_mon_h = 1080;
+    TEST(im_window_open(&w, false));
+    if (!w.state) {
+        calculator_free(&a);
+        return;
+    }
+    TEST(paint_at(&w, 100));
+    /* Populate enough history entries to scroll the docked pane. */
+    for (int i = 1; i <= 12; i++) {
+        type(&w, "1+1=");
+    }
+    key(&w, 'H', IM_MOD_ALT);
+    TEST(a.pane.open && a.pane.docked);
+    a.pane.tab = PANE_TAB_HISTORY;
+    a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset = 48 * IM_ONE;
+    a.pane.tab_scroll[PANE_TAB_HISTORY] = 48 * IM_ONE;
+    pane_paint_now(&w);
+    im_fixed saved_scroll = a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset;
+    TEST(saved_scroll > 0);
+    /* Failed Keep on top keeps Standard open with its docked pane intact. */
+    refuse_step(&a, 2);
+    click(&w, PAGE_ACTION);
+    TEST(refusals);
+    refuse_step(&a, -1);
+    TEST(a.page == STANDARD_PAGE && a.pane.open && a.pane.requested_open && !a.failed);
+    TEST(a.notice && txt_eq(a.notice, "Keep on top failed"));
+    /* Live Keep on top hides the pane and ignores Alt+H while compact. */
+    click(&w, PAGE_ACTION);
+    TEST(a.page == SMALL_PAGE && !a.pane.open && a.pane.requested_open && !a.failed);
+    key(&w, 'H', IM_MOD_ALT);
+    TEST(a.page == SMALL_PAGE && !a.pane.open && a.pane.requested_open);
+    /* Returning restores the pane with preserved tab, scroll, and non-overlapping layout. */
+    click(&w, PAGE_ACTION);
+    TEST(a.page == STANDARD_PAGE && a.pane.open && a.pane.tab == PANE_TAB_HISTORY && !a.failed);
+    pane_paint_now(&w);
+    TEST(a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset == saved_scroll);
+    TEST(!rects_overlap(a.pane.tab_rect[0], a.pane.clear_rect));
+    TEST(!rects_overlap(a.pane.tab_rect[1], a.pane.clear_rect));
+    TEST(im_window_close(&w));
+    calculator_free(&a);
+    clock_ms = 0;
+    TEST(calc_live_bytes() == 0 && im_window_open_count() == 0);
+}
+
 int im_main(void) {
     int count = 0;
     char **args = im_args(&count);
@@ -4093,6 +4149,7 @@ int im_main(void) {
     erase_tests();
     interactions();
     pane_tests();
+    pane_small_tests();
     guide_window_keys();
     if (!controls) {
         fitting(false);

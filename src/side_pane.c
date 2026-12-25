@@ -538,6 +538,8 @@ static bool try_restore_auto_width(im_window *w) {
         calculator_notify(w, "Could not restore window size");
         return false;
     }
+    a->width = (w->state && w->width > 0) ? (w->width * a->dpi + 48) / 96
+                                          : (restore_dip * a->dpi + 48) / 96;
     pane->auto_grown = false;
     return true;
 }
@@ -599,9 +601,11 @@ static void open_pane(im_window *w) {
                 if (a->set_placement(w, &next)) {
                     im_window_placement after = {0};
                     if (a->get_placement(w, &after) && after.width >= pl.width + add_px - 2) {
+                        a->width = (w->state && w->width > 0) ? (w->width * a->dpi + 48) / 96
+                                                              : (threshold_dip * a->dpi + 48) / 96;
                         pane->auto_grown = true;
                         pane->auto_added_dip = add_dip;
-                        pane->expected_width_dip = threshold_dip;
+                        pane->expected_width_dip = width_dip_of(a);
                         pane->saved_left_px = pl.left;
                         pane->saved_width_px = pl.width;
                         pane->saved_dpi = pl.dpi;

@@ -40,6 +40,19 @@ bool calculator_leave_small(im_window *w, Page page) {
     return false;
 }
 
+static void sync_size(im_window *w) {
+    Calculator *a = w->user;
+    if (w->state && w->width > 0 && w->height > 0) {
+        a->width = (w->width * a->dpi + 48) / 96;
+        a->height = (w->height * a->dpi + 48) / 96;
+    }
+    if (a->pane.open) side_pane_sync_layout(w);
+    FirstRow row;
+    int main_width = calculator_main_width_dip(a);
+    if (a->row.width != main_width && calculator_row(a, a->page, main_width, a->row.text_scale, &row))
+        a->row = row;
+}
+
 bool calculator_small(im_window *w, bool small) {
     Calculator *a = w->user;
     Page from = a->page, to = small ? SMALL_PAGE : STANDARD_PAGE;
@@ -53,12 +66,13 @@ bool calculator_small(im_window *w, bool small) {
     if (ok) {
         a->place[!small] = here;
         a->placed[!small] = true;
-        if (!small && a->pane.open) side_pane_sync_layout(w);
+        sync_size(w);
         return true;
     }
     /* Back to the window that was there. */
     bool back = (!small || hold(w, false)) && calculator_switch(w, from) && (small || hold(w, true)) &&
                 a->set_place(w, &here);
+    if (back) sync_size(w);
     if (!back) {
         a->failed = true;
         im_window_close(w);
