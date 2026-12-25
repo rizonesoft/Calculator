@@ -50,6 +50,20 @@ typedef struct {
     int saved_width_px;
     int saved_dpi;
     bool shifted_left;
+    int grown_left_px;
+    int grown_top_px;
+    bool want_dock_growth;
+    bool force_overlay;
+    bool defer_open;
+    bool saved_auto_valid;
+    int saved_auto_added_dip;
+    int saved_expected_width_dip;
+    int saved_origin_left_px;
+    int saved_origin_width_px;
+    int saved_origin_dpi;
+    bool saved_shifted_left;
+    int saved_grown_left_px;
+    int saved_grown_top_px;
 
     /* Pointer, touch, keyboard and mutation-generation state. */
     PanePart hover_part, down_part, focus_part;
@@ -96,7 +110,10 @@ typedef struct {
     int cache_width_dip;
     int cache_dpi;
     uint32_t cache_scale;
+    int cache_actions_index;
     bool cache_valid;
+    uint32_t measure_count;
+    uint32_t prefix_rebuilds;
 
     /* Snapshot of live rendered pane items for capture layout.json emission. */
     RowItem layout_items[PANE_LAYOUT_MAX];
@@ -124,6 +141,7 @@ void side_pane_sync_layout(im_window *window);
 
 /* Hide pane cleanly on switch to a non-History page, or restore on return if requested_open. */
 void side_pane_on_page_switch(im_window *window, Page from, Page to);
+void side_pane_finish_restore(im_window *window);
 void side_pane_rollback_page_switch(im_window *window, Page prev, bool prev_open, bool prev_requested,
                                     bool prev_docked, bool prev_auto_grown, int prev_width_dip);
 

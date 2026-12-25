@@ -4,6 +4,7 @@
 #include <impossible/file.h>
 #include <impossible/pointer.h>
 #include <impossible/text.h>
+#include <impossible/win_host.h>
 #include "ui/text.h"
 #include "guide_fixture.h"
 
@@ -3332,23 +3333,43 @@ static void clipboard_tests(void) {
 }
 
 static int test_mon_x = 0, test_mon_w = 1920, test_mon_h = 1080;
+static bool test_two_monitors = false;
+static int test_get_pl_calls = 0;
+static int test_fail_get_pl_after = -1;
+static int test_refuse_set_pl_after = -1;
 static im_window_placement test_pl = {100, 100, 320, 481, 96, IM_WINDOW_NORMAL};
 static bool test_refuse_set_pl = false;
 static im_window_state_kind test_win_state = IM_WINDOW_NORMAL;
 static Calculator *test_pl_app = NULL;
 static bool pane_test_monitor(unsigned index, im_monitor *out) {
-    if (index || !out) return false;
-    *out = (im_monitor){.x = test_mon_x, .y = 0, .width = test_mon_w, .height = test_mon_h, .primary = true};
-    return true;
+    if (!out) return false;
+    if (index == 0) {
+        *out = (im_monitor){.x = test_mon_x, .y = 0, .width = test_mon_w, .height = test_mon_h, .primary = true};
+        return true;
+    }
+    if (index == 1 && test_two_monitors) {
+        *out = (im_monitor){.x = test_mon_x + test_mon_w, .y = 0, .width = 1920, .height = 1080, .primary = false};
+        return true;
+    }
+    return false;
 }
 static bool pane_test_get_pl(const im_window *w, im_window_placement *out) {
     (void)w;
+    test_get_pl_calls++;
+    if (test_fail_get_pl_after >= 0) {
+        if (test_fail_get_pl_after == 0) return false;
+        test_fail_get_pl_after--;
+    }
     if (!out) return false;
     *out = test_pl;
     return true;
 }
 static bool pane_test_set_pl(im_window *w, const im_window_placement *pl) {
     (void)w;
+    if (test_refuse_set_pl_after >= 0) {
+        if (test_refuse_set_pl_after == 0) return false;
+        test_refuse_set_pl_after--;
+    }
     if (test_refuse_set_pl || !pl) return false;
     test_pl = *pl;
     if (test_pl_app) {
@@ -3361,9 +3382,10 @@ static im_window_state_kind pane_test_get_state(const im_window *w) {
     (void)w;
     return test_win_state;
 }
-static double pane_now_ms(void) {
-    im_host real_host = {0};
-    return (double)im_host_now_ms(&real_host);
+static uint32_t pane_now_ms(im_window *w) {
+    im_host real_host;
+    im_win_host_init(&real_host, w);
+    return im_host_now_ms(&real_host);
 }
 static bool rects_overlap(im_rect a, im_rect b) {
     return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
@@ -3880,32 +3902,49 @@ static void pane_tests(void) {
     pane_paint_now(&w);
     TEST(a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset > 0);
 
-    /* Virtualization count + 10-frame wall-clock timing (< 16.67 ms target) + mid-list deletion. */
+    /* Virtualization count + O(1) prefix cache + 20-frame pane dirty-rect timing (< 16.67 ms target) + mid-list deletion. */
     im_canvas perf_c = {.width = a.width, .height = a.height, .scale = (float)a.dpi / 96.0f,
                         .pixels = im_alloc((size_t)a.width * (size_t)a.height * 4)};
     TEST(perf_c.pixels != NULL);
     if (perf_c.pixels) {
         perf_c.full_redraw = true;
-        double t0 = pane_now_ms();
-        for (int f = 0; f < 10; f++) w.paint(&w, &perf_c);
-        double avg_ms = (pane_now_ms() - t0) / 10.0;
+        w.paint(&w, &perf_c);
+        im_dirty_rect pane_dirty = {
+            px_of_dip(a.pane.bounds.left, a.dpi),
+            px_of_dip(a.pane.bounds.top, a.dpi),
+            px_of_dip(a.pane.bounds.right, a.dpi),
+            px_of_dip(a.pane.bounds.bottom, a.dpi)
+        };
+        perf_c.full_redraw = false;
+        perf_c.dirty_rects = &pane_dirty;
+        perf_c.dirty_count = 1;
+        uint32_t rb_before = a.pane.prefix_rebuilds;
+        uint32_t t0 = pane_now_ms(&w);
+        TEST(t0 > 0);
+        for (int f = 0; f < 20; f++) w.paint(&w, &perf_c);
+        uint32_t t1 = pane_now_ms(&w);
+        double avg_ms = (double)(t1 - t0) / 20.0;
         im_free(perf_c.pixels);
+        TEST(a.pane.prefix_rebuilds == rb_before);
+        TEST(a.pane.measure_count > 0 && a.pane.measure_count < 25);
         TEST(a.pane.layout_count > 0 && a.pane.layout_count < 40);
-        if (avg_ms > 0.0) {
-            im_text msg = {0};
-            im_add(&msg, "pane 1000-entry avg paint ms: ");
-            im_add_number(&msg, (unsigned)(avg_ms + 0.5), 1);
-            im_add(&msg, "\n");
-            im_print(msg.data);
-            im_text_free(&msg);
-            TEST(avg_ms < 16.67);
-        }
+        im_text msg = {0};
+        im_add(&msg, "pane 1000-entry avg paint ms: ");
+        im_add_number(&msg, (unsigned)(avg_ms + 0.5), 1);
+        im_add(&msg, "\n");
+        im_print(msg.data);
+        im_text_free(&msg);
+        TEST(t1 >= t0 && avg_ms < 16.67);
     }
+    im_fixed before_off = a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset;
+    TEST(before_off > 0);
     TEST(history_remove(&a.history, 500));
     calculator_bump_list(&a);
     side_pane_on_list_mutation(&w);
     pane_paint_now(&w);
-    TEST(!a.failed && a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset >= 0);
+    im_fixed after_off = a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset;
+    im_fixed off_delta = after_off > before_off ? after_off - before_off : before_off - after_off;
+    TEST(!a.failed && after_off > 0 && off_delta <= 128 * IM_ONE);
 
     /* --- Batch B Finding 21: live UI Copy click, disabled history, cross-mode recall, touch long-press, HC themes, 200% text scale --- */
     history_clear(&a.history);
@@ -4033,7 +4072,7 @@ static void pane_tests(void) {
              a.pane.focus_part == PANE_PART_ENTRY && a.pane.focus_index == 1);
     }
 
-    /* 200% text scaling on 240-DIP docked pane: tabs and Clear all do not overlap; Clear all works. */
+    /* 200% text scaling on 240-DIP docked pane: tabs, Clear all, wrapped values and actions do not overlap. */
     system_style = prev_style;
     system_style.text_scale_percent = 200;
     w.event(&w, &(im_event){.kind = IM_THEME_CHANGED});
@@ -4048,6 +4087,46 @@ static void pane_tests(void) {
     w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .x = s_cx, .y = s_cy});
     w.event(&w, &(im_event){.kind = IM_POINTER_UP, .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .x = s_cx, .y = s_cy});
     TEST(history_count(&a.history) == 0);
+
+    /* Finding 12 & 15: two 14-digit ungrouped Memory values at 200% text scale wrap without overlap. */
+    char old_grp[16];
+    txt_set(old_grp, sizeof old_grp, a.format.grouping_sep);
+    txt_set(a.format.grouping_sep, sizeof a.format.grouping_sep, "");
+    memory_clear(a.calc.memory);
+    Num mv1 = num_from_i64(12345678901234LL), mv2 = num_from_i64(98765432109876LL);
+    TEST(memory_write(a.calc.memory, MEM_STORE, 0, &mv1) == CALC_OK);
+    TEST(memory_write(a.calc.memory, MEM_STORE, 0, &mv2) == CALC_OK);
+    num_free(&mv1);
+    num_free(&mv2);
+    calculator_bump_list(&a);
+    side_pane_on_list_mutation(&w);
+    a.pane.tab = PANE_TAB_MEMORY;
+    a.pane.has_focus = true;
+    a.pane.focus_part = PANE_PART_ENTRY;
+    a.pane.focus_index = 0;
+    a.pane.actions_index = 0;
+    a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset = 0;
+    a.pane.tab_scroll[PANE_TAB_MEMORY] = 0;
+    pane_paint_now(&w);
+    int v0 = -1, v1 = -1;
+    for (int i = 0; i < a.pane.layout_count; i++) {
+        if (txt_eq(a.pane.layout_items[i].name, "98765432109876")) v0 = i;
+        else if (txt_eq(a.pane.layout_items[i].name, "12345678901234")) v1 = i;
+    }
+    TEST(v0 >= 0 && v1 >= 0);
+    if (v0 >= 0 && v1 >= 0) {
+        RowItem *i0 = &a.pane.layout_items[v0], *i1 = &a.pane.layout_items[v1];
+        TEST(i0->height > 56 * IM_ONE && i1->height > 56 * IM_ONE);
+        TEST(i0->y + i0->height <= i1->y);
+        TEST(i0->x >= a.pane.list_rect.left && i0->x + i0->width <= a.pane.list_rect.right);
+        TEST(i1->x >= a.pane.list_rect.left && i1->x + i1->width <= a.pane.list_rect.right);
+        im_rect r0 = {i0->x, i0->y, i0->x + i0->width, i0->y + i0->height};
+        im_rect act_box = {a.pane.list_rect.left + 4 * IM_ONE, i0->y + i0->height - 26 * IM_ONE,
+                          a.pane.list_rect.left + 70 * IM_ONE, i0->y + i0->height + 6 * IM_ONE};
+        TEST(act_box.left >= a.pane.list_rect.left && act_box.right <= a.pane.list_rect.right);
+        TEST(!rects_overlap(r0, act_box));
+    }
+    txt_set(a.format.grouping_sep, sizeof a.format.grouping_sep, old_grp);
 
     system_style = prev_style;
     calculator_free(&a);
@@ -4066,22 +4145,34 @@ static void pane_small_tests(void) {
     }
     a.host.now_ms = test_time;
     a.schedule = schedule;
-    a.get_monitor = pane_test_monitor;
-    test_mon_x = 0;
-    test_mon_w = 1920;
-    test_mon_h = 1080;
     TEST(im_window_open(&w, false));
     if (!w.state) {
         calculator_free(&a);
         return;
     }
-    TEST(paint_at(&w, 100));
+    im_window_placement orig_pl = {0};
+    int host_pct = 100;
+    if (im_window_get_placement(&w, &orig_pl) && orig_pl.dpi > 0)
+        host_pct = (int)((orig_pl.dpi * 100 + 48) / 96);
+    TEST(paint_at(&w, host_pct));
+    /* Position live window near the right edge so opening History shifts it left (Finding 5). */
+    im_monitor mon0 = {0};
+    bool positioned = im_window_monitor(0, &mon0) && im_window_get_placement(&w, &orig_pl);
+    if (positioned && mon0.width >= 600) {
+        orig_pl.left = mon0.x + mon0.width - orig_pl.width;
+        if (orig_pl.left < mon0.x) orig_pl.left = mon0.x;
+        positioned = im_window_set_placement(&w, &orig_pl) && im_window_get_placement(&w, &orig_pl);
+    } else {
+        positioned = false;
+    }
     /* Populate enough history entries to scroll the docked pane. */
     for (int i = 1; i <= 12; i++) {
         type(&w, "1+1=");
     }
     key(&w, 'H', IM_MOD_ALT);
     TEST(a.pane.open && a.pane.docked);
+    im_window_placement open_pl = {0};
+    if (positioned && im_window_get_placement(&w, &open_pl)) TEST(open_pl.left < orig_pl.left);
     a.pane.tab = PANE_TAB_HISTORY;
     a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset = 48 * IM_ONE;
     a.pane.tab_scroll[PANE_TAB_HISTORY] = 48 * IM_ONE;
@@ -4107,10 +4198,246 @@ static void pane_small_tests(void) {
     TEST(a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset == saved_scroll);
     TEST(!rects_overlap(a.pane.tab_rect[0], a.pane.clear_rect));
     TEST(!rects_overlap(a.pane.tab_rect[1], a.pane.clear_rect));
+    /* Closing the restored pane returns to its original pre-growth position and width (Finding 5). */
+    key(&w, 'H', IM_MOD_ALT);
+    TEST(!a.pane.open);
+    if (positioned) {
+        im_window_placement closed_pl = {0};
+        TEST(im_window_get_placement(&w, &closed_pl));
+        int dl = closed_pl.left - orig_pl.left;
+        int dw = closed_pl.width - orig_pl.width;
+        TEST(dl >= -2 && dl <= 2 && dw >= -2 && dw <= 2);
+    }
     TEST(im_window_close(&w));
     calculator_free(&a);
     clock_ms = 0;
     TEST(calc_live_bytes() == 0 && im_window_open_count() == 0);
+}
+
+static void pane_round1_tests(void) {
+    im_appearance prev_style = system_style;
+    Calculator a;
+    im_window w;
+    TEST(calculator_init(&a, &w));
+    a.host.now_ms = test_time;
+    a.host.appearance = appearance;
+    a.schedule = schedule;
+    a.get_monitor = pane_test_monitor;
+    a.get_placement = pane_test_get_pl;
+    a.set_placement = pane_test_set_pl;
+    a.get_state = pane_test_get_state;
+    test_pl_app = &a;
+    test_mon_x = 0;
+    test_mon_w = 1920;
+    test_mon_h = 1080;
+    test_two_monitors = false;
+    test_win_state = IM_WINDOW_NORMAL;
+    test_refuse_set_pl = false;
+    test_fail_get_pl_after = -1;
+    test_refuse_set_pl_after = -1;
+    test_pl = (im_window_placement){100, 100, 320, 481, 96, IM_WINDOW_NORMAL};
+    a.width = 320;
+    a.height = 481;
+
+    /* Finding 1: Memory undo when full again preserves snapshot and refuses atomically. */
+    key(&w, 'H', IM_MOD_ALT);
+    a.pane.tab = PANE_TAB_MEMORY;
+    memory_clear(a.calc.memory);
+    for (int i = 0; i < MEMORY_LIMIT; i++) {
+        Num v = num_from_i64(i + 1);
+        TEST(memory_write(a.calc.memory, MEM_STORE, 0, &v) == CALC_OK);
+        num_free(&v);
+    }
+    calculator_bump_list(&a);
+    side_pane_on_list_mutation(&w);
+    a.pane.has_focus = true;
+    a.pane.focus_part = PANE_PART_ENTRY;
+    a.pane.focus_index = 0;
+    key(&w, 46, 0); /* Delete top entry (100) */
+    TEST(a.calc.memory->count == MEMORY_LIMIT - 1 && a.pane.undo.active);
+    Num extra = num_from_i64(999);
+    TEST(memory_write(a.calc.memory, MEM_STORE, 0, &extra) == CALC_OK);
+    num_free(&extra);
+    calculator_bump_list(&a);
+    side_pane_on_list_mutation(&w);
+    TEST(a.calc.memory->count == MEMORY_LIMIT);
+    w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 'Z', .mods = IM_MOD_CTRL});
+    w.event(&w, &(im_event){.kind = IM_KEY_UP, .key = 'Z'});
+    TEST(a.calc.memory->count == MEMORY_LIMIT && a.pane.undo.active);
+    TEST(a.notice && txt_eq(a.notice, "Could not undo"));
+    TEST(memory_remove(a.calc.memory, 0));
+    calculator_bump_list(&a);
+    side_pane_on_list_mutation(&w);
+    TEST(side_pane_undo(&w) && a.calc.memory->count == MEMORY_LIMIT && !a.pane.undo.active);
+
+    /* Finding 1 (Clear-all partial overflow): 5 saved + 98 present > 100 refuses atomically. */
+    memory_clear(a.calc.memory);
+    for (int i = 0; i < 5; i++) {
+        Num v = num_from_i64(i + 10);
+        TEST(memory_write(a.calc.memory, MEM_STORE, 0, &v) == CALC_OK);
+        num_free(&v);
+    }
+    calculator_bump_list(&a);
+    side_pane_on_list_mutation(&w);
+    a.pane.focus_part = PANE_PART_CLEAR_ALL;
+    key(&w, 13, 0);
+    TEST(a.calc.memory->count == 0 && a.pane.undo.active);
+    for (int i = 0; i < 98; i++) {
+        Num v = num_from_i64(i + 200);
+        TEST(memory_write(a.calc.memory, MEM_STORE, 0, &v) == CALC_OK);
+        num_free(&v);
+    }
+    calculator_bump_list(&a);
+    side_pane_on_list_mutation(&w);
+    TEST(!side_pane_undo(&w) && a.calc.memory->count == 98 && a.pane.undo.active);
+    memory_clear(a.calc.memory);
+    calculator_bump_list(&a);
+    side_pane_on_list_mutation(&w);
+    TEST(side_pane_undo(&w) && a.calc.memory->count == 5);
+
+    /* Finding 2: OOM while snapshotting undo aborts Remove and Clear all. */
+    a.notice = NULL;
+    a.pane.has_focus = true;
+    a.pane.focus_part = PANE_PART_ENTRY;
+    a.pane.focus_index = 0;
+    calc_fail_allocation(1, true);
+    key(&w, 46, 0);
+    calc_fail_allocation(0, false);
+    TEST(a.calc.memory->count == 5 && a.notice && txt_eq(a.notice, "Out of memory"));
+    a.notice = NULL;
+    a.pane.focus_part = PANE_PART_CLEAR_ALL;
+    calc_fail_allocation(1, true);
+    key(&w, 13, 0);
+    calc_fail_allocation(0, false);
+    TEST(a.calc.memory->count == 5 && a.notice && txt_eq(a.notice, "Out of memory"));
+
+    /* Finding 4: Ordinary calculator keys work while pane has focus. */
+    a.pane.tab = PANE_TAB_HISTORY;
+    a.pane.has_focus = true;
+    a.pane.focus_part = PANE_PART_TAB_HISTORY;
+    key(&w, 27, 0); /* escape clears pane focus; re-focus explicitly for typing test */
+    a.pane.has_focus = true;
+    a.pane.focus_part = PANE_PART_TAB_HISTORY;
+    w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = '5'});
+    w.event(&w, &(im_event){.kind = IM_TEXT_INPUT, .codepoint = '5'});
+    w.event(&w, &(im_event){.kind = IM_KEY_UP, .key = '5'});
+    TEST(txt_eq(a.shown, "5"));
+
+    /* Finding 3: Touch cancel reaches SDK scroll gesture and clears scroll_touch_active. */
+    history_clear(&a.history);
+    for (int i = 0; i < 20; i++) {
+        Num v = num_from_i64(i + 1);
+        TEST(history_add(&a.history, HISTORY_STANDARD, "1+1", "2", &v) == CALC_OK);
+        num_free(&v);
+    }
+    calculator_bump_list(&a);
+    side_pane_on_list_mutation(&w);
+    pane_paint_now(&w);
+    int tx = px_of_dip((a.pane.list_rect.left + a.pane.list_rect.right) / 2, a.dpi);
+    int ty = px_of_dip(a.pane.list_rect.top + 40 * IM_ONE, a.dpi);
+    w.event(&w, &(im_event){.kind = IM_TOUCH_DOWN, .pointer_id = 31, .x = tx, .y = ty});
+    w.event(&w, &(im_event){.kind = IM_TOUCH_MOVE, .pointer_id = 31, .x = tx, .y = ty - 24});
+    TEST(a.pane.scroll_touch_active);
+    w.event(&w, &(im_event){.kind = IM_TOUCH_CANCEL, .pointer_id = 31, .x = tx, .y = ty - 24});
+    TEST(!a.pane.scroll_touch_active && a.pane.scroll.gesture.active_count == 0);
+
+    /* Finding 6: Moving a shifted pane to another monitor never jumps back on close. */
+    if (a.pane.open) key(&w, 'H', IM_MOD_ALT);
+    test_two_monitors = true;
+    test_pl = (im_window_placement){1600, 100, 320, 481, 96, IM_WINDOW_NORMAL};
+    a.width = 320;
+    key(&w, 'H', IM_MOD_ALT);
+    TEST(a.pane.open && a.pane.docked && a.pane.auto_grown && a.pane.shifted_left);
+    test_pl.left = 2100;
+    test_get_pl_calls = 0;
+    w.event(&w, &(im_event){.kind = IM_WINDOW_MOVED});
+    /* Finding 9: env event dispatched once (not twice). */
+    TEST(test_get_pl_calls == 1);
+    TEST(!a.pane.shifted_left);
+    key(&w, 'H', IM_MOD_ALT);
+    TEST(!a.pane.open && test_pl.width == 320 && test_pl.left == 2100);
+    test_two_monitors = false;
+
+    /* Finding 7: Work-area contraction forces overlay; expansion retries docked growth. */
+    test_pl = (im_window_placement){100, 100, 320, 481, 96, IM_WINDOW_NORMAL};
+    a.width = 320;
+    key(&w, 'H', IM_MOD_ALT);
+    TEST(a.pane.open && a.pane.docked && test_pl.width == 560);
+    test_mon_w = 480;
+    w.event(&w, &(im_event){.kind = IM_DISPLAYS_CHANGED});
+    TEST(a.pane.open && !a.pane.docked && test_pl.width == 320);
+    test_mon_w = 1920;
+    w.event(&w, &(im_event){.kind = IM_DISPLAYS_CHANGED});
+    TEST(a.pane.open && a.pane.docked && test_pl.width == 560);
+    key(&w, 'H', IM_MOD_ALT);
+
+    /* Finding 8: Refused rollback after failed readback keeps overlay forced and notifies. */
+    test_pl = (im_window_placement){100, 100, 320, 481, 96, IM_WINDOW_NORMAL};
+    a.width = 320;
+    a.notice = NULL;
+    test_fail_get_pl_after = 1;
+    test_refuse_set_pl_after = 1;
+    key(&w, 'H', IM_MOD_ALT);
+    test_fail_get_pl_after = -1;
+    test_refuse_set_pl_after = -1;
+    TEST(a.pane.open && !a.pane.docked && a.pane.force_overlay);
+    TEST(a.notice && txt_eq(a.notice, "Could not restore window size"));
+    pane_paint_now(&w);
+    TEST(!a.pane.docked);
+    key(&w, 'H', IM_MOD_ALT);
+    TEST(!a.pane.force_overlay);
+
+    /* Finding 16: Partially visible wrapped action row stays visible and hit-testable. */
+    test_pl = (im_window_placement){100, 100, 560, 481, 96, IM_WINDOW_NORMAL};
+    a.width = 560;
+    history_clear(&a.history);
+    Num big = num_from_i64(12345678901234567LL);
+    char long_expr[256];
+    txt_set(long_expr, sizeof long_expr, "12345678901234567890+12345678901234567890+12345678901234567890");
+    for (int i = 0; i < 12; i++) TEST(history_add(&a.history, HISTORY_STANDARD, "1+1", "2", &big) == CALC_OK);
+    TEST(history_add(&a.history, HISTORY_STANDARD, long_expr, "12345678901234567", &big) == CALC_OK);
+    num_free(&big);
+    calculator_bump_list(&a);
+    side_pane_on_list_mutation(&w);
+    key(&w, 'H', IM_MOD_ALT);
+    a.pane.tab = PANE_TAB_HISTORY;
+    a.pane.has_focus = true;
+    a.pane.focus_part = PANE_PART_ENTRY;
+    a.pane.actions_index = 0;
+    a.pane.focus_index = 0;
+    a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset = 0;
+    a.pane.tab_scroll[PANE_TAB_HISTORY] = 0;
+    pane_paint_now(&w);
+    im_fixed row0_h = (im_fixed)(a.pane.prefix_y[1] - a.pane.prefix_y[0]);
+    TEST(row0_h > 80 * IM_ONE);
+    a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset = 72 * IM_ONE;
+    a.pane.tab_scroll[PANE_TAB_HISTORY] = 72 * IM_ONE;
+    pane_paint_now(&w);
+    int act_x = px_of_dip(a.pane.list_rect.left + 4 * IM_ONE + 16 * IM_ONE, a.dpi);
+    int act_y = px_of_dip(a.pane.list_rect.top + (row0_h - 72 * IM_ONE) - 18 * IM_ONE, a.dpi);
+    w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .x = act_x, .y = act_y});
+    TEST(a.pane.down_part == PANE_PART_ACTION_COPY && a.pane.down_index == 0);
+    w.event(&w, &(im_event){.kind = IM_POINTER_CANCEL, .pointer_id = 0});
+
+    /* Finding 17: Live text-scale change rebuilds a.row.min_width before side_pane_sync_layout decides docking. */
+    a.width = 550;
+    test_pl.width = 550;
+    a.pane.docked = true;
+    a.row.text_scale = 100;
+    a.row.min_width = 300;
+    system_style.text_scale_percent = 200;
+    a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset = 0;
+    a.pane.tab_scroll[PANE_TAB_HISTORY] = 0;
+    pane_paint_now(&w);
+    TEST(a.row.text_scale == 200 && a.row.min_width >= 320 && !a.pane.docked && a.row.width == 550);
+
+    system_style = prev_style;
+    test_pl_app = NULL;
+    calculator_free(&a);
+    reads = writes = 0;
+    clock_ms = 0;
+    requested = 0;
+    TEST(calc_live_bytes() == 0);
 }
 
 int im_main(void) {
@@ -4150,6 +4477,7 @@ int im_main(void) {
     interactions();
     pane_tests();
     pane_small_tests();
+    pane_round1_tests();
     guide_window_keys();
     if (!controls) {
         fitting(false);

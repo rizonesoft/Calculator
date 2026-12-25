@@ -374,8 +374,17 @@ static void part(im_window *window, Paint *p, const im_appearance *appearance, A
         label(p, (PadRect){px(p, 9), px(p, 96 + a->row.extra), calculator_main_width_px(a) - 2 * px(p, 9), px(p, 58)},
               text, 600, 43, c->ink, READOUT, true);
     }
-    if (a->pane.open)
-        side_pane_paint(window, &p->surface, c, p->alloc, p->dpi, appearance->transparency_enabled);
+    if (a->pane.open) {
+        im_fixed top_dip = a->pane.bounds.top - (a->pane.docked ? 0 : 24 * IM_ONE);
+        Area pb = {
+            (int)(((int64_t)a->pane.bounds.left * p->dpi) / (96 * IM_ONE)),
+            (int)(((int64_t)top_dip * p->dpi) / (96 * IM_ONE)),
+            (int)(((int64_t)a->pane.bounds.right * p->dpi + 96 * IM_ONE - 1) / (96 * IM_ONE)),
+            (int)(((int64_t)a->pane.bounds.bottom * p->dpi + 96 * IM_ONE - 1) / (96 * IM_ONE))
+        };
+        if (asked(p, pb))
+            side_pane_paint(window, &p->surface, c, p->alloc, p->dpi, appearance->transparency_enabled);
+    }
     if (a->result_menu && a->result_menu->menu.depth)
         im_popup_manager_paint(&a->result_menu->manager, &p->surface, a->result_menu->menu.work,
                                im_host_now_ms(&a->host));
@@ -404,13 +413,21 @@ void calculator_paint(im_window *window, im_canvas *canvas) {
     if (a->width != canvas->width || a->height != canvas->height || dpi != a->dpi) result_menu_cancel(a);
     im_appearance appearance;
     if (im_host_appearance(&a->host, &appearance) != IM_HOST_OK) im_appearance_defaults(&appearance);
+    int prev_dpi = a->dpi;
     a->width = canvas->width;
     a->height = canvas->height;
     a->dpi = dpi;
+    if (a->row.text_scale != appearance.text_scale_percent || a->row.category != a->category || prev_dpi != dpi) {
+        FirstRow row;
+        if (!calculator_row(a, a->page, calculator_main_width_dip(a), appearance.text_scale_percent, &row)) {
+            a->failed = true;
+            return;
+        }
+        a->row = row;
+    }
     side_pane_sync_layout(window);
     int main_width = calculator_main_width_dip(a);
-    if (a->row.width != main_width || a->row.text_scale != appearance.text_scale_percent ||
-        a->row.category != a->category || a->dpi != dpi) {
+    if (a->row.width != main_width) {
         FirstRow row;
         if (!calculator_row(a, a->page, main_width, appearance.text_scale_percent, &row)) {
             a->failed = true;

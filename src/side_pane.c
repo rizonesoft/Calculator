@@ -97,18 +97,33 @@ static im_fixed entry_base_h(const Calculator *a, PaneTab tab) {
 
 static void invalidate_height_cache(SidePane *pane) {
     pane->cache_valid = false;
+    pane->cache_actions_index = -1;
     memset(pane->cached_h, 0, sizeof pane->cached_h);
 }
 
 static im_fixed measure_row_parts(Calculator *a, im_allocator alloc, uint32_t index, im_fixed inner_w,
-                                  bool with_actions, im_fixed *out_expr_h, im_fixed *out_val_h) {
+                                  bool with_actions, im_fixed *out_expr_h, im_fixed *out_val_h,
+                                  char *out_expr, size_t expr_cap, char *out_val, size_t val_cap) {
     SidePane *pane = &a->pane;
+    pane->measure_count++;
     im_fixed expr_line_h = scaled_dip(20, a->row.text_scale);
     im_fixed val_line_h = scaled_dip(28, a->row.text_scale);
     im_fixed expr_h = pane->tab == PANE_TAB_HISTORY ? expr_line_h : 0;
     im_fixed val_h = val_line_h;
     im_fixed val_w = (with_actions && inner_w > 88 * IM_ONE) ? (inner_w - 72 * IM_ONE) : inner_w;
-    char buf[22 * (HISTORY_EXPR_MAX + 4)];
+    char local_expr[22 * (HISTORY_EXPR_MAX + 4)];
+    char local_val[22 * (HISTORY_RESULT_MAX + 4)];
+    char *ebuf = out_expr && expr_cap ? out_expr : local_expr;
+    size_t ecap = out_expr && expr_cap ? expr_cap : sizeof local_expr;
+    char *vbuf = out_val && val_cap ? out_val : local_val;
+    size_t vcap = out_val && val_cap ? val_cap : sizeof local_val;
+    ebuf[0] = 0;
+    vbuf[0] = 0;
+
+    uint32_t ts = a->row.text_scale > 0 ? a->row.text_scale : 100;
+    int64_t expr_max = ((int64_t)(inner_w / IM_ONE) * 100) / (int64_t)(12 * ts);
+    int64_t val_max = ((int64_t)(val_w / IM_ONE) * 100) / (int64_t)(16 * ts);
+    static const im_opentype_feature tnum = {IM_OT_TAG('t', 'n', 'u', 'm'), 1};
 
     if (pane->tab == PANE_TAB_HISTORY) {
         const HistoryEntry *entry = history_get(&a->history, index);
@@ -117,25 +132,27 @@ static im_fixed measure_row_parts(Calculator *a, im_allocator alloc, uint32_t in
             if (out_val_h) *out_val_h = val_h;
             return expr_h + val_h + 16 * IM_ONE;
         }
-        format_history_expr(a, entry, buf, sizeof buf);
-        size_t elen = txt_len(buf);
-        if (elen > 22 || inner_w < 180 * IM_ONE) {
+        format_history_expr(a, entry, ebuf, ecap);
+        size_t elen = txt_len(ebuf);
+        if (ts > 100 || (int64_t)elen >= expr_max || inner_w < 180 * IM_ONE) {
             im_text_style style = calculator_style(a, 400, true);
             style.font_size = scaled_dip(14, a->row.text_scale);
             style.line_height = expr_line_h;
             style.max_width = inner_w;
             style.wrap = IM_TEXT_WRAP;
             style.align = IM_TEXT_ALIGN_RIGHT;
+            style.features = &tnum;
+            style.feature_count = 1;
             im_fixed mw = 0, mh = expr_line_h;
-            if (im_text_layout_measure(alloc, buf, elen, &style, &mw, &mh) && mh > expr_line_h)
+            if (im_text_layout_measure(alloc, ebuf, elen, &style, &mw, &mh) && mh > expr_line_h)
                 expr_h = mh;
         }
-        format_history_val(a, entry, buf, sizeof buf);
+        format_history_val(a, entry, vbuf, vcap);
     } else {
-        format_memory_val(a, (int)index, buf, sizeof buf);
+        format_memory_val(a, (int)index, vbuf, vcap);
     }
-    size_t vlen = txt_len(buf);
-    if (vlen > 14 || val_w < 180 * IM_ONE) {
+    size_t vlen = txt_len(vbuf);
+    if (ts > 100 || (int64_t)vlen >= val_max || val_w < 180 * IM_ONE) {
         im_text_style style = calculator_style(a, 600, false);
         style.font_size = scaled_dip(21, a->row.text_scale);
         style.line_height = val_line_h;
@@ -143,7 +160,7 @@ static im_fixed measure_row_parts(Calculator *a, im_allocator alloc, uint32_t in
         style.wrap = IM_TEXT_WRAP;
         style.align = IM_TEXT_ALIGN_RIGHT;
         im_fixed mw = 0, mh = val_line_h;
-        if (im_text_layout_measure(alloc, buf, vlen, &style, &mw, &mh) && mh > val_line_h)
+        if (im_text_layout_measure(alloc, vbuf, vlen, &style, &mw, &mh) && mh > val_line_h)
             val_h = mh;
     }
     if (out_expr_h) *out_expr_h = expr_h;
@@ -163,7 +180,7 @@ static im_fixed measure_row_height(Calculator *a, im_allocator alloc, uint32_t i
     bool with_actions = ((int)index == pane->actions_index);
     if (!with_actions && pane->cache_valid && pane->cached_h[index])
         return (im_fixed)pane->cached_h[index] * (IM_ONE / 16);
-    return measure_row_parts(a, alloc, index, inner_w, with_actions, NULL, NULL);
+    return measure_row_parts(a, alloc, index, inner_w, with_actions, NULL, NULL, NULL, 0, NULL, 0);
 }
 
 static void compute_pane_geometry(Calculator *a) {
@@ -279,11 +296,33 @@ static void pane_scroll_to_logical(SidePane *pane, int64_t logical_y, uint32_t n
     (void)im_scroll_view_scroll_to(&pane->scroll, 0, view_y, IM_SCROLLER_PAST_POINTS, now_ms);
 }
 
+static im_fixed cached_row_h(const Calculator *a, uint32_t i) {
+    const SidePane *pane = &a->pane;
+    if (pane->cache_valid && i < pane->list_count && i < 1000)
+        return (im_fixed)(pane->prefix_y[i + 1] - pane->prefix_y[i]);
+    return entry_base_h(a, pane->tab);
+}
+
+static void update_cached_row_height(Calculator *a, uint32_t i, im_fixed new_h) {
+    SidePane *pane = &a->pane;
+    if (!pane->cache_valid || i >= pane->list_count || i >= 1000) return;
+    int64_t delta = (int64_t)new_h - (pane->prefix_y[i + 1] - pane->prefix_y[i]);
+    if (!delta) return;
+    uint32_t n = pane->list_count > 1000 ? 1000 : pane->list_count;
+    for (uint32_t j = i + 1; j <= n; j++) pane->prefix_y[j] += delta;
+    pane->content_h += delta;
+    int64_t max_l = pane_max_logical(pane);
+    pane->scroll_div = max_l > (int64_t)16000 * IM_ONE ? (int)(max_l / ((int64_t)16000 * IM_ONE)) + 1 : 1;
+}
+
 static int64_t ensure_height_cache(Calculator *a, im_allocator alloc) {
     SidePane *pane = &a->pane;
     int w_dip = width_dip_of(a);
-    if (!pane->cache_valid || pane->cache_gen != a->list_gen || pane->cache_tab != (int)pane->tab ||
-        pane->cache_width_dip != w_dip || pane->cache_dpi != a->dpi || pane->cache_scale != a->row.text_scale) {
+    bool key_match = pane->cache_valid && pane->cache_gen == a->list_gen && pane->cache_tab == (int)pane->tab &&
+                     pane->cache_width_dip == w_dip && pane->cache_dpi == a->dpi &&
+                     pane->cache_scale == a->row.text_scale;
+    if (key_match && pane->cache_actions_index == pane->actions_index) return pane->content_h;
+    if (!key_match) {
         invalidate_height_cache(pane);
         pane->cache_gen = a->list_gen;
         pane->cache_tab = (int)pane->tab;
@@ -292,6 +331,8 @@ static int64_t ensure_height_cache(Calculator *a, im_allocator alloc) {
         pane->cache_scale = a->row.text_scale;
         pane->cache_valid = true;
     }
+    pane->cache_actions_index = pane->actions_index;
+    pane->prefix_rebuilds++;
     uint32_t count = active_list_count(a);
     pane->list_count = count;
     im_fixed inner_w = pane->list_rect.right - pane->list_rect.left - 20 * IM_ONE;
@@ -302,7 +343,7 @@ static int64_t ensure_height_cache(Calculator *a, im_allocator alloc) {
     for (uint32_t i = 0; i < count && i < 1000; i++) {
         int64_t rh;
         if ((int)i == pane->actions_index) {
-            rh = measure_row_parts(a, alloc, i, inner_w, true, NULL, NULL);
+            rh = measure_row_parts(a, alloc, i, inner_w, true, NULL, NULL, NULL, 0, NULL, 0);
         } else if (pane->cached_h[i]) {
             rh = (int64_t)pane->cached_h[i] * (IM_ONE / 16);
         } else {
@@ -437,7 +478,8 @@ void side_pane_init(SidePane *pane, const im_host *host) {
         im_appearance_defaults(&app);
     }
     *pane = (SidePane){.actions_index = -1, .hover_index = -1, .down_index = -1, .focus_index = -1,
-                       .scroll_div = 1, .saved_focus = NO_CONTROL, .cached_tab_active = -1};
+                       .scroll_div = 1, .saved_focus = NO_CONTROL, .cached_tab_active = -1,
+                       .cache_actions_index = -1};
     im_scroll_view_init(&pane->scroll, &app.palette);
     pane->scroll.bar_visibility[IM_SCROLLER_X] = IM_SCROLL_BAR_HIDDEN;
     pane->scroll.bar_visibility[IM_SCROLLER_Y] = IM_SCROLL_BAR_AUTO;
@@ -530,9 +572,18 @@ static bool try_restore_auto_width(im_window *w) {
     }
     im_window_placement next = pl;
     next.width = pane->saved_width_px;
-    if (pane->shifted_left) next.left = pane->saved_left_px;
     if (pane->saved_dpi && pane->saved_dpi != pl.dpi) {
         next.width = (restore_dip * a->dpi + 48) / 96 + (pl.width - (cur_w * a->dpi + 48) / 96);
+    }
+    if (pane->shifted_left) {
+        int dl = pl.left - pane->grown_left_px;
+        int dt = pl.top - pane->grown_top_px;
+        bool same_origin = (dl >= -2 && dl <= 2 && dt >= -2 && dt <= 2);
+        im_monitor mon;
+        bool fits_mon = find_monitor_for_placement(a, &pl, &mon) &&
+                        pane->saved_left_px >= mon.x &&
+                        pane->saved_left_px + next.width <= mon.x + mon.width;
+        if (same_origin && fits_mon) next.left = pane->saved_left_px;
     }
     if (!a->set_placement(w, &next)) {
         calculator_notify(w, "Could not restore window size");
@@ -541,7 +592,50 @@ static bool try_restore_auto_width(im_window *w) {
     a->width = (w->state && w->width > 0) ? (w->width * a->dpi + 48) / 96
                                           : (restore_dip * a->dpi + 48) / 96;
     pane->auto_grown = false;
+    pane->shifted_left = false;
     return true;
+}
+
+static bool try_auto_grow_for_dock(im_window *w, const im_window_placement *pl,
+                                   const im_monitor *mon, int threshold_dip) {
+    Calculator *a = w->user;
+    SidePane *pane = &a->pane;
+    int cur_w = width_dip_of(a);
+    int add_dip = threshold_dip - cur_w;
+    int pl_dpi = pl->dpi > 0 ? pl->dpi : a->dpi;
+    int add_px = (add_dip * pl_dpi + 48) / 96;
+    im_window_placement next = *pl;
+    next.width = pl->width + add_px;
+    if (next.left + next.width > mon->x + mon->width) {
+        next.left = mon->x + mon->width - next.width;
+        if (next.left < mon->x) next.left = mon->x;
+    }
+    if (a->set_placement(w, &next)) {
+        im_window_placement after = {0};
+        if (a->get_placement(w, &after) && after.width >= pl->width + add_px - 2) {
+            a->width = (w->state && w->width > 0) ? (w->width * a->dpi + 48) / 96
+                                                  : (threshold_dip * a->dpi + 48) / 96;
+            pane->auto_grown = true;
+            pane->auto_added_dip = add_dip;
+            pane->expected_width_dip = width_dip_of(a);
+            pane->saved_left_px = pl->left;
+            pane->saved_width_px = pl->width;
+            pane->saved_dpi = pl->dpi;
+            pane->shifted_left = (next.left != pl->left);
+            pane->grown_left_px = after.left;
+            pane->grown_top_px = after.top;
+            pane->docked = true;
+            pane->want_dock_growth = false;
+            pane->force_overlay = false;
+            return true;
+        }
+        if (!a->set_placement(w, pl)) {
+            pane->force_overlay = true;
+            calculator_notify(w, "Could not restore window size");
+        }
+    }
+    pane->docked = false;
+    return false;
 }
 
 static void open_pane(im_window *w) {
@@ -553,6 +647,8 @@ static void open_pane(im_window *w) {
     pane->saved_focus = a->focus;
     pane->open = true;
     pane->requested_open = true;
+    pane->force_overlay = false;
+    pane->want_dock_growth = false;
     if (!keep_auto) {
         pane->auto_grown = false;
         pane->shifted_left = false;
@@ -570,6 +666,7 @@ static void open_pane(im_window *w) {
         if (a->get_monitor && a->get_monitor(0, &mon) &&
             (int)((int64_t)mon.width * 96 / a->dpi) < threshold_dip) {
             pane->docked = false;
+            pane->want_dock_growth = true;
         } else {
             pane->auto_grown = true;
             pane->auto_added_dip = threshold_dip - cur_w;
@@ -586,38 +683,13 @@ static void open_pane(im_window *w) {
             !find_monitor_for_placement(a, &pl, &mon)) {
             pane->docked = false;
         } else {
-            int mon_w_dip = (int)((int64_t)mon.width * 96 / a->dpi);
+            int pl_dpi = pl.dpi > 0 ? pl.dpi : a->dpi;
+            int mon_w_dip = (int)((int64_t)mon.width * 96 / pl_dpi);
             if (mon_w_dip < threshold_dip) {
                 pane->docked = false;
+                pane->want_dock_growth = true;
             } else {
-                int add_dip = threshold_dip - cur_w;
-                int add_px = (add_dip * a->dpi + 48) / 96;
-                im_window_placement next = pl;
-                next.width = pl.width + add_px;
-                if (next.left + next.width > mon.x + mon.width) {
-                    next.left = mon.x + mon.width - next.width;
-                    if (next.left < mon.x) next.left = mon.x;
-                }
-                if (a->set_placement(w, &next)) {
-                    im_window_placement after = {0};
-                    if (a->get_placement(w, &after) && after.width >= pl.width + add_px - 2) {
-                        a->width = (w->state && w->width > 0) ? (w->width * a->dpi + 48) / 96
-                                                              : (threshold_dip * a->dpi + 48) / 96;
-                        pane->auto_grown = true;
-                        pane->auto_added_dip = add_dip;
-                        pane->expected_width_dip = width_dip_of(a);
-                        pane->saved_left_px = pl.left;
-                        pane->saved_width_px = pl.width;
-                        pane->saved_dpi = pl.dpi;
-                        pane->shifted_left = (next.left != pl.left);
-                        pane->docked = true;
-                    } else {
-                        (void)a->set_placement(w, &pl);
-                        pane->docked = false;
-                    }
-                } else {
-                    pane->docked = false;
-                }
+                (void)try_auto_grow_for_dock(w, &pl, &mon, threshold_dip);
             }
         }
     }
@@ -650,6 +722,9 @@ static void close_pane(im_window *w, bool restore_focus) {
     pane->open = false;
     pane->requested_open = false;
     pane->docked = false;
+    pane->want_dock_growth = false;
+    pane->force_overlay = false;
+    pane->saved_auto_valid = false;
     pane->has_focus = false;
     pane->focus_part = PANE_PART_NONE;
     pane->focus_index = -1;
@@ -678,7 +753,8 @@ void side_pane_sync_layout(im_window *window) {
     if (!pane->open) return;
     int cur_w = width_dip_of(a);
     if (pane->auto_grown && cur_w != pane->expected_width_dip) pane->auto_grown = false;
-    bool new_docked = cur_w >= a->row.min_width + PANE_WIDTH_DIP;
+    bool new_docked = !pane->force_overlay && (cur_w >= a->row.min_width + PANE_WIDTH_DIP);
+    if (new_docked) pane->want_dock_growth = false;
     if (new_docked != pane->docked) {
         side_pane_cancel_pending(window);
         pane->docked = new_docked;
@@ -690,8 +766,22 @@ void side_pane_on_env_change(im_window *window, const im_event *e) {
     Calculator *a = window->user;
     SidePane *pane = &a->pane;
     if (!pane->open) return;
-    if (e->kind == IM_POINTER_CANCEL || e->kind == IM_TOUCH_CANCEL ||
-        e->kind == IM_WINDOW_FOCUS_LOST || e->kind == IM_DPI_CHANGED ||
+    if (e->kind == IM_POINTER_CANCEL || e->kind == IM_TOUCH_CANCEL) {
+        if (pane->scroll_touch_active) {
+            im_input_event in;
+            if (im_win_event_to_input(e, &in)) {
+                in.timestamp_ms = im_host_now_ms(&a->host);
+                (void)im_scroll_view_on_event(&pane->scroll, &in,
+                                              (im_fixed)((int64_t)a->dpi * IM_ONE / 96));
+            }
+            pane->scroll_touch_active = false;
+        }
+        side_pane_cancel_pending(window);
+        pane->hover_part = PANE_PART_NONE;
+        pane->hover_index = -1;
+        return;
+    }
+    if (e->kind == IM_WINDOW_FOCUS_LOST || e->kind == IM_DPI_CHANGED ||
         e->kind == IM_THEME_CHANGED || e->kind == IM_NUMBER_FORMAT_CHANGED ||
         (e->kind == IM_WINDOW_ACTIVE_CHANGED && !e->active)) {
         side_pane_cancel_pending(window);
@@ -707,18 +797,38 @@ void side_pane_on_env_change(im_window *window, const im_event *e) {
             im_monitor mon;
             if (!a->get_placement(window, &pl) || !find_monitor_for_placement(a, &pl, &mon)) {
                 side_pane_cancel_pending(window);
+                if (pane->docked || pane->auto_grown) pane->want_dock_growth = true;
                 if (pane->auto_grown) (void)try_restore_auto_width(window);
                 pane->docked = false;
                 compute_pane_geometry(a);
                 return;
             }
-            int mon_w_dip = (int)((int64_t)mon.width * 96 / a->dpi);
+            if (e->kind == IM_WINDOW_MOVED && pane->auto_grown && pane->shifted_left) {
+                int dl = pl.left - pane->grown_left_px;
+                int dt = pl.top - pane->grown_top_px;
+                if (dl < -2 || dl > 2 || dt < -2 || dt > 2) pane->shifted_left = false;
+            }
+            int pl_dpi = pl.dpi > 0 ? pl.dpi : a->dpi;
+            int mon_w_dip = (int)((int64_t)mon.width * 96 / pl_dpi);
             if (mon_w_dip < threshold_dip) {
                 side_pane_cancel_pending(window);
+                if (pane->docked || pane->auto_grown) pane->want_dock_growth = true;
                 if (pane->auto_grown) (void)try_restore_auto_width(window);
                 pane->docked = false;
                 compute_pane_geometry(a);
                 return;
+            }
+            if (!pane->docked && pane->want_dock_growth && !pane->force_overlay &&
+                pane_window_state(a, window) == IM_WINDOW_NORMAL && a->set_placement &&
+                width_dip_of(a) < threshold_dip) {
+                if (try_auto_grow_for_dock(window, &pl, &mon, threshold_dip)) {
+                    compute_pane_geometry(a);
+                    FirstRow row;
+                    if (calculator_row(a, a->page, calculator_main_width_dip(a), a->row.text_scale, &row))
+                        a->row = row;
+                    if (window->state) im_window_invalidate(window, 0, 0, a->width, a->height);
+                    return;
+                }
             }
             if (pane->docked && pl.left + pl.width > mon.x + mon.width) {
                 im_window_placement next = pl;
@@ -727,10 +837,51 @@ void side_pane_on_env_change(im_window *window, const im_event *e) {
                 if (!a->set_placement || !a->set_placement(window, &next)) {
                     side_pane_cancel_pending(window);
                     pane->docked = false;
+                } else {
+                    pane->shifted_left = false;
                 }
             }
         }
         side_pane_sync_layout(window);
+    }
+}
+
+void side_pane_finish_restore(im_window *window) {
+    Calculator *a = window->user;
+    SidePane *pane = &a->pane;
+    if (!has_history_page(a->page) || !pane->requested_open || pane->open) return;
+    open_pane(window);
+    if (pane->saved_auto_valid) {
+        if (pane->docked && !pane->auto_grown && width_dip_of(a) == pane->saved_expected_width_dip) {
+            pane->auto_grown = true;
+            pane->auto_added_dip = pane->saved_auto_added_dip;
+            pane->expected_width_dip = pane->saved_expected_width_dip;
+            pane->saved_left_px = pane->saved_origin_left_px;
+            pane->saved_width_px = pane->saved_origin_width_px;
+            pane->saved_dpi = pane->saved_origin_dpi;
+            pane->shifted_left = pane->saved_shifted_left;
+            pane->grown_left_px = pane->saved_grown_left_px;
+            pane->grown_top_px = pane->saved_grown_top_px;
+        }
+        pane->saved_auto_valid = false;
+    }
+    if (pane->saved_has_focus) {
+        uint32_t count = active_list_count(a);
+        pane->has_focus = true;
+        pane->focus_part = pane->saved_focus_part;
+        if (pane->focus_part >= PANE_PART_ENTRY) {
+            if (count == 0) {
+                pane->focus_part = pane->tab == PANE_TAB_HISTORY ? PANE_PART_TAB_HISTORY : PANE_PART_TAB_MEMORY;
+                pane->focus_index = -1;
+            } else {
+                pane->focus_index = pane->saved_focus_index < (int)count ? pane->saved_focus_index : (int)count - 1;
+                if (pane->focus_index < 0) pane->focus_index = 0;
+                pane->actions_index = pane->focus_index;
+            }
+        } else {
+            pane->focus_index = -1;
+        }
+        pane->saved_has_focus = false;
     }
 }
 
@@ -743,6 +894,17 @@ void side_pane_on_page_switch(im_window *window, Page from, Page to) {
         pane->saved_has_focus = pane->has_focus;
         pane->saved_focus_part = pane->focus_part;
         pane->saved_focus_index = pane->focus_index;
+        pane->saved_auto_valid = pane->auto_grown;
+        if (pane->auto_grown) {
+            pane->saved_auto_added_dip = pane->auto_added_dip;
+            pane->saved_expected_width_dip = pane->expected_width_dip;
+            pane->saved_origin_left_px = pane->saved_left_px;
+            pane->saved_origin_width_px = pane->saved_width_px;
+            pane->saved_origin_dpi = pane->saved_dpi;
+            pane->saved_shifted_left = pane->shifted_left;
+            pane->saved_grown_left_px = pane->grown_left_px;
+            pane->saved_grown_top_px = pane->grown_top_px;
+        }
         pane->open = false;
         pane->docked = false;
         pane->has_focus = false;
@@ -750,26 +912,9 @@ void side_pane_on_page_switch(im_window *window, Page from, Page to) {
         pane->focus_index = -1;
         pane->actions_index = -1;
         pane->auto_grown = false;
+        pane->force_overlay = false;
     } else if (!has_history_page(from) && has_history_page(to) && pane->requested_open && !pane->open) {
-        open_pane(window);
-        if (pane->saved_has_focus) {
-            uint32_t count = active_list_count(a);
-            pane->has_focus = true;
-            pane->focus_part = pane->saved_focus_part;
-            if (pane->focus_part >= PANE_PART_ENTRY) {
-                if (count == 0) {
-                    pane->focus_part = pane->tab == PANE_TAB_HISTORY ? PANE_PART_TAB_HISTORY : PANE_PART_TAB_MEMORY;
-                    pane->focus_index = -1;
-                } else {
-                    pane->focus_index = pane->saved_focus_index < (int)count ? pane->saved_focus_index : (int)count - 1;
-                    if (pane->focus_index < 0) pane->focus_index = 0;
-                    pane->actions_index = pane->focus_index;
-                }
-            } else {
-                pane->focus_index = -1;
-            }
-            pane->saved_has_focus = false;
-        }
+        if (!pane->defer_open) side_pane_finish_restore(window);
     }
 }
 
@@ -855,21 +1000,19 @@ static bool hit_pane(Calculator *a, im_fixed dx, im_fixed dy, PanePart *out_part
     im_fixed inner_w = pane->list_rect.right - pane->list_rect.left - 20 * IM_ONE;
     if (inner_w < 16 * IM_ONE) inner_w = 16 * IM_ONE;
     uint32_t count = active_list_count(a);
-    im_fixed base = entry_base_h(a, pane->tab);
     int64_t scroll_y = pane_scroll_y(pane);
     uint32_t start = pane->cache_valid ? first_visible_row(pane, count, scroll_y) : 0;
     int64_t y = (int64_t)pane->list_rect.top - scroll_y + (pane->cache_valid ? pane->prefix_y[start] : 0);
     im_allocator alloc = im_host_allocator(&a->host);
     for (uint32_t i = start; i < count; i++) {
-        im_fixed h = (pane->cache_valid && i < 1000 && pane->cached_h[i] && (int)i != pane->actions_index)
-                         ? (im_fixed)pane->cached_h[i] * (IM_ONE / 16)
-                         : base;
+        im_fixed h = cached_row_h(a, i);
         if (y + h <= (int64_t)pane->list_rect.top) {
             y += h;
             continue;
         }
         if (y >= (int64_t)pane->list_rect.bottom) break;
         h = measure_row_height(a, alloc, i, inner_w);
+        update_cached_row_height(a, i, h);
         im_fixed y_dip = (im_fixed)y;
         im_rect r = {pane->list_rect.left, y_dip, pane->list_rect.right, y_dip + h};
         if (rect_contains(r, dx, dy)) {
@@ -992,6 +1135,10 @@ static void remove_entry(im_window *window, int index) {
             }
         }
     }
+    if (!next_undo.active) {
+        calculator_notify(window, "Out of memory");
+        return;
+    }
     bool ok = pane->tab == PANE_TAB_HISTORY ? history_remove(&a->history, (uint32_t)index)
                                             : memory_remove(a->calc.memory, index);
     if (!ok) {
@@ -1056,6 +1203,10 @@ static void clear_active_list(im_window *window) {
             }
         }
     }
+    if (!next_undo.active) {
+        calculator_notify(window, "Out of memory");
+        return;
+    }
     clear_pane_undo(&pane->undo);
     pane->undo = next_undo;
     if (pane->tab == PANE_TAB_HISTORY) history_clear(&a->history);
@@ -1070,28 +1221,54 @@ bool side_pane_undo(im_window *window) {
     PaneUndo u = pane->undo;
     memset(&pane->undo, 0, sizeof pane->undo);
     if (u.tab == PANE_TAB_HISTORY) {
-        if (a->history.disabled || !u.hist_items) {
-            clear_pane_undo(&u);
+        if (a->history.disabled || !u.hist_items || history_count(&a->history) + u.count > HISTORY_CAPACITY) {
+            pane->undo = u;
+            calculator_notify(window, "Could not undo");
             return false;
         }
         if (u.is_clear) {
-            for (uint32_t i = 0; i < u.count; i++)
-                (void)history_insert_at(&a->history, i, &u.hist_items[i]);
+            uint32_t inserted = 0;
+            for (uint32_t i = 0; i < u.count; i++) {
+                if (history_insert_at(&a->history, i, &u.hist_items[i]) != CALC_OK) {
+                    for (uint32_t j = inserted; j > 0; j--) history_remove(&a->history, j - 1);
+                    pane->undo = u;
+                    calculator_notify(window, "Could not undo");
+                    return false;
+                }
+                inserted++;
+            }
         } else {
             uint32_t idx = u.index <= history_count(&a->history) ? u.index : history_count(&a->history);
-            (void)history_insert_at(&a->history, idx, &u.hist_items[0]);
+            if (history_insert_at(&a->history, idx, &u.hist_items[0]) != CALC_OK) {
+                pane->undo = u;
+                calculator_notify(window, "Could not undo");
+                return false;
+            }
         }
     } else {
-        if (!u.mem_vals || !u.mem_places) {
-            clear_pane_undo(&u);
+        if (!u.mem_vals || !u.mem_places || (uint32_t)a->calc.memory->count + u.count > MEMORY_LIMIT) {
+            pane->undo = u;
+            calculator_notify(window, "Could not undo");
             return false;
         }
         if (u.is_clear) {
-            for (uint32_t i = 0; i < u.count; i++)
-                (void)memory_insert_at(a->calc.memory, (int)i, &u.mem_vals[i], u.mem_places[i]);
+            uint32_t inserted = 0;
+            for (uint32_t i = 0; i < u.count; i++) {
+                if (memory_insert_at(a->calc.memory, (int)i, &u.mem_vals[i], u.mem_places[i]) != CALC_OK) {
+                    for (uint32_t j = inserted; j > 0; j--) memory_remove(a->calc.memory, (int)(j - 1));
+                    pane->undo = u;
+                    calculator_notify(window, "Could not undo");
+                    return false;
+                }
+                inserted++;
+            }
         } else {
             int idx = (int)u.index <= a->calc.memory->count ? (int)u.index : a->calc.memory->count;
-            (void)memory_insert_at(a->calc.memory, idx, &u.mem_vals[0], u.mem_places[0]);
+            if (memory_insert_at(a->calc.memory, idx, &u.mem_vals[0], u.mem_places[0]) != CALC_OK) {
+                pane->undo = u;
+                calculator_notify(window, "Could not undo");
+                return false;
+            }
         }
     }
     pane->tab = u.tab;
@@ -1302,81 +1479,88 @@ static bool handle_pane_key(im_window *window, const im_event *e) {
     SidePane *pane = &a->pane;
     if (!pane->open || !pane->has_focus) return false;
     bool is_repeat = e->key_repeat || ((unsigned)e->key < 256 && a->held[e->key]);
-    if ((unsigned)e->key < 256) {
+    bool handled = false;
+    if (e->key == 9 && !(e->mods & ~IM_MOD_SHIFT)) {
+        handled = is_repeat ? true : side_pane_traverse(window, e->mods != 0);
+    } else if (!e->mods) {
+        if (is_repeat && e->key != 38 && e->key != 40) {
+            handled = true;
+        } else {
+            uint32_t count = active_list_count(a);
+            switch (e->key) {
+            case 37: /* Left */
+                if (pane->focus_part == PANE_PART_TAB_MEMORY) pane->focus_part = PANE_PART_TAB_HISTORY;
+                else if (pane->focus_part == PANE_PART_CLEAR_ALL) pane->focus_part = PANE_PART_TAB_MEMORY;
+                else if (pane->focus_part == PANE_PART_ENTRY) {
+                    pane->actions_index = pane->focus_index;
+                    pane->focus_part = PANE_PART_ACTION_REMOVE;
+                } else if (pane->focus_part == PANE_PART_ACTION_REMOVE) pane->focus_part = PANE_PART_ACTION_COPY;
+                handled = true;
+                break;
+            case 39: /* Right */
+                if (pane->focus_part == PANE_PART_TAB_HISTORY) pane->focus_part = PANE_PART_TAB_MEMORY;
+                else if (pane->focus_part == PANE_PART_TAB_MEMORY && count > 0) pane->focus_part = PANE_PART_CLEAR_ALL;
+                else if (pane->focus_part == PANE_PART_ACTION_COPY) pane->focus_part = PANE_PART_ACTION_REMOVE;
+                else if (pane->focus_part == PANE_PART_ACTION_REMOVE) pane->focus_part = PANE_PART_ENTRY;
+                handled = true;
+                break;
+            case 38: /* Up */
+                if (pane->focus_part >= PANE_PART_ENTRY && pane->focus_index > 0) {
+                    pane->focus_index--;
+                    pane->focus_part = PANE_PART_ENTRY;
+                    pane->actions_index = pane->focus_index;
+                    scroll_entry_into_view(window, pane->focus_index);
+                }
+                handled = true;
+                break;
+            case 40: /* Down */
+                if (pane->focus_part >= PANE_PART_ENTRY && (uint32_t)(pane->focus_index + 1) < count) {
+                    pane->focus_index++;
+                    pane->focus_part = PANE_PART_ENTRY;
+                    pane->actions_index = pane->focus_index;
+                    scroll_entry_into_view(window, pane->focus_index);
+                }
+                handled = true;
+                break;
+            case 36: /* Home */
+                if (count > 0) {
+                    pane->focus_part = PANE_PART_ENTRY;
+                    pane->focus_index = 0;
+                    pane->actions_index = 0;
+                    scroll_entry_into_view(window, 0);
+                }
+                handled = true;
+                break;
+            case 35: /* End */
+                if (count > 0) {
+                    pane->focus_part = PANE_PART_ENTRY;
+                    pane->focus_index = (int)count - 1;
+                    pane->actions_index = pane->focus_index;
+                    scroll_entry_into_view(window, pane->focus_index);
+                }
+                handled = true;
+                break;
+            case 46: /* Delete */
+                if (pane->focus_part >= PANE_PART_ENTRY && pane->focus_index >= 0) {
+                    remove_entry(window, pane->focus_index);
+                    handled = true;
+                }
+                break;
+            case 13: /* Enter */
+            case 32: /* Space */
+                execute_part(window, pane->focus_part, pane->focus_index);
+                handled = true;
+                break;
+            default:
+                break;
+            }
+        }
+    }
+    if (handled && (unsigned)e->key < 256) {
         a->held[e->key] = true;
         a->skip_text = true;
     }
-    if (e->key == 9 && !(e->mods & ~IM_MOD_SHIFT)) {
-        if (is_repeat) return true;
-        return side_pane_traverse(window, e->mods != 0);
-    }
-    if (e->mods) return false;
-    if (is_repeat && e->key != 38 && e->key != 40) return true;
-    uint32_t count = active_list_count(a);
-    switch (e->key) {
-    case 37: /* Left */
-        if (pane->focus_part == PANE_PART_TAB_MEMORY) pane->focus_part = PANE_PART_TAB_HISTORY;
-        else if (pane->focus_part == PANE_PART_CLEAR_ALL) pane->focus_part = PANE_PART_TAB_MEMORY;
-        else if (pane->focus_part == PANE_PART_ENTRY) {
-            pane->actions_index = pane->focus_index;
-            pane->focus_part = PANE_PART_ACTION_REMOVE;
-        } else if (pane->focus_part == PANE_PART_ACTION_REMOVE) pane->focus_part = PANE_PART_ACTION_COPY;
-        return true;
-    case 39: /* Right */
-        if (pane->focus_part == PANE_PART_TAB_HISTORY) pane->focus_part = PANE_PART_TAB_MEMORY;
-        else if (pane->focus_part == PANE_PART_TAB_MEMORY && count > 0) pane->focus_part = PANE_PART_CLEAR_ALL;
-        else if (pane->focus_part == PANE_PART_ACTION_COPY) pane->focus_part = PANE_PART_ACTION_REMOVE;
-        else if (pane->focus_part == PANE_PART_ACTION_REMOVE) pane->focus_part = PANE_PART_ENTRY;
-        return true;
-    case 38: /* Up */
-        if (pane->focus_part >= PANE_PART_ENTRY && pane->focus_index > 0) {
-            pane->focus_index--;
-            pane->focus_part = PANE_PART_ENTRY;
-            pane->actions_index = pane->focus_index;
-            scroll_entry_into_view(window, pane->focus_index);
-            return true;
-        }
-        return true;
-    case 40: /* Down */
-        if (pane->focus_part >= PANE_PART_ENTRY && (uint32_t)(pane->focus_index + 1) < count) {
-            pane->focus_index++;
-            pane->focus_part = PANE_PART_ENTRY;
-            pane->actions_index = pane->focus_index;
-            scroll_entry_into_view(window, pane->focus_index);
-            return true;
-        }
-        return true;
-    case 36: /* Home */
-        if (count > 0) {
-            pane->focus_part = PANE_PART_ENTRY;
-            pane->focus_index = 0;
-            pane->actions_index = 0;
-            scroll_entry_into_view(window, 0);
-            return true;
-        }
-        return true;
-    case 35: /* End */
-        if (count > 0) {
-            pane->focus_part = PANE_PART_ENTRY;
-            pane->focus_index = (int)count - 1;
-            pane->actions_index = pane->focus_index;
-            scroll_entry_into_view(window, pane->focus_index);
-            return true;
-        }
-        return true;
-    case 46: /* Delete */
-        if (pane->focus_part >= PANE_PART_ENTRY && pane->focus_index >= 0) {
-            remove_entry(window, pane->focus_index);
-            return true;
-        }
-        return false;
-    case 13: /* Enter */
-    case 32: /* Space */
-        execute_part(window, pane->focus_part, pane->focus_index);
-        return true;
-    default:
-        return false;
-    }
+    return handled;
 }
 
 bool side_pane_event(im_window *window, const im_event *e) {
@@ -1384,7 +1568,11 @@ bool side_pane_event(im_window *window, const im_event *e) {
     SidePane *pane = &a->pane;
     if (!pane->open) return false;
     if (e->kind == IM_KEY_DOWN) {
-        if (e->key == 27 && !e->mods && side_pane_escape(window)) return true;
+        if (e->key == 27 && !e->mods && side_pane_escape(window)) {
+            a->held[27] = true;
+            a->skip_text = true;
+            return true;
+        }
         return handle_pane_key(window, e);
     }
     if (e->kind == IM_KEY_UP || e->kind == IM_TEXT_INPUT) return false;
@@ -1460,6 +1648,8 @@ bool side_pane_event(im_window *window, const im_event *e) {
             }
             pane->scroll_touch_active = false;
         }
+        pane->hover_part = PANE_PART_NONE;
+        pane->hover_index = -1;
         side_pane_cancel_pending(window);
         return false;
     }
@@ -1669,6 +1859,7 @@ void side_pane_paint(im_window *window, im_surface *surface, const Colors *c, im
     if (!pane->open) return;
 
     bool contrast = surface->palette.theme == IM_CONTRAST;
+    pane->measure_count = 0;
     compute_pane_geometry(a);
     (void)ensure_height_cache(a, alloc);
     uint32_t now_ms = im_host_now_ms(&a->host);
@@ -1837,7 +2028,6 @@ void side_pane_paint(im_window *window, im_surface *surface, const Colors *c, im
         if (inner_w < 16 * IM_ONE) inner_w = 16 * IM_ONE;
         im_fixed expr_line_h = scaled_dip(20, a->row.text_scale);
         im_fixed val_line_h = scaled_dip(28, a->row.text_scale);
-        im_fixed base = entry_base_h(a, pane->tab);
         int64_t scroll_y = pane_scroll_y(pane);
         uint32_t start = pane->cache_valid ? first_visible_row(pane, count, scroll_y) : 0;
         int64_t y = (int64_t)pane->list_rect.top - scroll_y + (pane->cache_valid ? pane->prefix_y[start] : 0);
@@ -1846,9 +2036,7 @@ void side_pane_paint(im_window *window, im_surface *surface, const Colors *c, im
 
         for (uint32_t i = start; i < count; i++) {
             bool with_actions = ((int)i == pane->actions_index);
-            im_fixed h = (pane->cache_valid && i < 1000 && pane->cached_h[i] && !with_actions)
-                             ? (im_fixed)pane->cached_h[i] * (IM_ONE / 16)
-                             : base;
+            im_fixed h = cached_row_h(a, i);
             if (y + h <= (int64_t)pane->list_rect.top) {
                 y += h;
                 continue;
@@ -1856,7 +2044,11 @@ void side_pane_paint(im_window *window, im_surface *surface, const Colors *c, im
             if (y >= (int64_t)pane->list_rect.bottom) break;
             im_fixed expr_h = pane->tab == PANE_TAB_HISTORY ? expr_line_h : 0;
             im_fixed val_h = val_line_h;
-            h = measure_row_parts(a, alloc, i, inner_w, with_actions, &expr_h, &val_h);
+            expr_str[0] = 0;
+            val_str[0] = 0;
+            h = measure_row_parts(a, alloc, i, inner_w, with_actions, &expr_h, &val_h,
+                                  expr_str, sizeof expr_str, val_str, sizeof val_str);
+            update_cached_row_height(a, i, h);
             im_fixed y_dip = (im_fixed)y;
 
             im_rect row_dip = {pane->list_rect.left, y_dip, pane->list_rect.right, y_dip + h};
@@ -1876,18 +2068,11 @@ void side_pane_paint(im_window *window, im_surface *surface, const Colors *c, im
             }
 
             im_fixed ty = y_dip + 8 * IM_ONE;
-            if (pane->tab == PANE_TAB_HISTORY) {
-                const HistoryEntry *entry = history_get(&a->history, i);
-                if (entry) {
-                    format_history_expr(a, entry, expr_str, sizeof expr_str);
-                    draw_pane_text(a, surface, alloc, (im_rect){inner_x, ty, inner_x + inner_w, ty + expr_h},
-                                   expr_str, 14, 20, 400, c->dim, IM_TEXT_ALIGN_RIGHT, IM_TEXT_WRAP, false,
-                                   dpi, true, NULL);
-                    ty += expr_h;
-                    format_history_val(a, entry, val_str, sizeof val_str);
-                }
-            } else {
-                format_memory_val(a, (int)i, val_str, sizeof val_str);
+            if (pane->tab == PANE_TAB_HISTORY && expr_str[0]) {
+                draw_pane_text(a, surface, alloc, (im_rect){inner_x, ty, inner_x + inner_w, ty + expr_h},
+                               expr_str, 14, 20, 400, c->dim, IM_TEXT_ALIGN_RIGHT, IM_TEXT_WRAP, true,
+                               dpi, true, NULL);
+                ty += expr_h;
             }
             im_fixed val_x = (with_actions && inner_w > 88 * IM_ONE) ? (inner_x + 72 * IM_ONE) : inner_x;
             draw_pane_text(a, surface, alloc, (im_rect){val_x, ty, inner_x + inner_w, ty + val_h},

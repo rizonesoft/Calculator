@@ -477,14 +477,15 @@ static Change ask(im_window *w, const Look *old) {
                    now.kind != old->kind || now.leading != old->leading;
     if (now.page != old->page || now.angle != old->angle || now.menu != old->menu ||
         now.pane_open != old->pane_open || now.pane_docked != old->pane_docked ||
-        (now.pane_open && (now.pane_tab != old->pane_tab || now.pane_focus != old->pane_focus ||
-                           now.pane_disabled != old->pane_disabled || now.pane_hover != old->pane_hover ||
-                           now.pane_down != old->pane_down || now.pane_focus_part != old->pane_focus_part ||
-                           now.pane_hover_idx != old->pane_hover_idx || now.pane_down_idx != old->pane_down_idx ||
-                           now.pane_focus_idx != old->pane_focus_idx || now.pane_actions_idx != old->pane_actions_idx ||
-                           now.pane_scroll_y != old->pane_scroll_y || now.list_gen != old->list_gen)) ||
         memcmp(&now.box, &old->box, sizeof now.box) || (readout && !standard_page(a)))
         return ALL;
+    bool pane_changed = now.pane_open && old->pane_open &&
+                        (now.pane_tab != old->pane_tab || now.pane_focus != old->pane_focus ||
+                         now.pane_disabled != old->pane_disabled || now.pane_hover != old->pane_hover ||
+                         now.pane_down != old->pane_down || now.pane_focus_part != old->pane_focus_part ||
+                         now.pane_hover_idx != old->pane_hover_idx || now.pane_down_idx != old->pane_down_idx ||
+                         now.pane_focus_idx != old->pane_focus_idx || now.pane_actions_idx != old->pane_actions_idx ||
+                         now.pane_scroll_y != old->pane_scroll_y || now.list_gen != old->list_gen);
     Change change = SAME;
     for (int i = 0; i <= HISTORY; i++) {
         if (now.control[i] == old->control[i] && !(i == RESULT && readout)) continue;
@@ -500,6 +501,20 @@ static Change ask(im_window *w, const Look *old) {
         if (part.left >= part.right) continue;
         if (!a->invalidate(w, part.left, part.top, part.right, part.bottom)) return ALL;
         change = PARTS;
+    }
+    if (pane_changed) {
+        int pl = (int)(((int64_t)a->pane.bounds.left * a->dpi) / (96 * IM_ONE));
+        int pt = (int)(((int64_t)a->pane.bounds.top * a->dpi) / (96 * IM_ONE));
+        int pr = (int)(((int64_t)a->pane.bounds.right * a->dpi + 96 * IM_ONE - 1) / (96 * IM_ONE));
+        int pb = (int)(((int64_t)a->pane.bounds.bottom * a->dpi + 96 * IM_ONE - 1) / (96 * IM_ONE));
+        if (pl < 0) pl = 0;
+        if (pt < 0) pt = 0;
+        if (pr > a->width) pr = a->width;
+        if (pb > a->height) pb = a->height;
+        if (pr > pl && pb > pt) {
+            if (!a->invalidate(w, pl, pt, pr, pb)) return ALL;
+            change = PARTS;
+        }
     }
     if (now.entry != old->entry) {
         if (!ask_menu(w, now.box)) return ALL;
@@ -559,17 +574,14 @@ static bool dispatch(im_window *window, const im_event *e) {
     int target = hit(a, e->x, e->y);
     switch (e->kind) {
     case IM_NUMBER_FORMAT_CHANGED:
-        side_pane_on_env_change(window, e);
         calculator_system_numbers(a);
         return true;
     case IM_THEME_CHANGED:
-        side_pane_on_env_change(window, e);
         stop_repeat(a);
         /* Leave this unhandled so the SDK invalidates the entire window. */
         return false;
     case IM_DISPLAYS_CHANGED:
     case IM_WINDOW_MOVED:
-        side_pane_on_env_change(window, e);
         return true;
     case IM_TOUCH_DOWN:
     case IM_POINTER_DOWN:
@@ -743,8 +755,7 @@ bool calculator_event(im_window *window, const im_event *e) {
     bool env_event = e->kind == IM_DPI_CHANGED || e->kind == IM_THEME_CHANGED ||
                      e->kind == IM_NUMBER_FORMAT_CHANGED || e->kind == IM_DISPLAYS_CHANGED ||
                      e->kind == IM_WINDOW_MOVED || e->kind == IM_WINDOW_FOCUS_LOST ||
-                     e->kind == IM_WINDOW_ACTIVE_CHANGED || e->kind == IM_POINTER_CANCEL ||
-                     e->kind == IM_TOUCH_CANCEL;
+                     e->kind == IM_WINDOW_ACTIVE_CHANGED;
     if (env_event) side_pane_on_env_change(window, e);
     bool handled = false;
     if (a->pane.open && e->kind == IM_KEY_DOWN && e->mods == IM_MOD_CTRL && e->key == 'Z') {

@@ -60,19 +60,35 @@ bool calculator_small(im_window *w, bool small) {
     if (!w->state) return calculator_switch(w, to);
     im_window_placement here;
     if (!leave_place(w, &here)) return false;
+    /* Defer restoring the side pane until the full window placement is back. */
+    bool defer_ok = !small && a->placed[0];
+    if (defer_ok) a->pane.defer_open = true;
     /* A limit is lifted before the window grows and set after it has shrunk. */
     bool ok = (small || hold(w, false)) && calculator_switch(w, to) && (!small || hold(w, true));
     if (ok && a->placed[small]) ok = a->set_place(w, &a->place[small]);
     if (ok) {
+        a->pane.defer_open = false;
         a->place[!small] = here;
         a->placed[!small] = true;
         sync_size(w);
+        if (!small) {
+            side_pane_finish_restore(w);
+            sync_size(w);
+        }
         return true;
     }
     /* Back to the window that was there. */
+    a->pane.defer_open = small;
     bool back = (!small || hold(w, false)) && calculator_switch(w, from) && (small || hold(w, true)) &&
                 a->set_place(w, &here);
-    if (back) sync_size(w);
+    a->pane.defer_open = false;
+    if (back) {
+        sync_size(w);
+        if (small) {
+            side_pane_finish_restore(w);
+            sync_size(w);
+        }
+    }
     if (!back) {
         a->failed = true;
         im_window_close(w);
