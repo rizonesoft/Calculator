@@ -4276,44 +4276,76 @@ static void pane_tests(void) {
             TEST(cur_l_end <= max_l_end + div_end);
             im_free(perf_c.pixels);
         }
-        /* Dedicated scroll_div boundary deletion test (scroll_div 2 -> 1). */
-        history_clear(&a.history);
-        for (int i = 1; i <= 265; i++) {
-            char num_s[32];
-            add_u64_str(num_s, sizeof num_s, (uint64_t)i);
-            Num v = num_from_i64(i);
-            TEST(history_add(&a.history, HISTORY_STANDARD, num_s, num_s, &v) == CALC_OK);
-            num_free(&v);
-        }
-        calculator_bump_list(&a);
-        side_pane_on_list_mutation(&w);
-        a.dpi = 96; a.width = 560; a.height = 540;
-        test_pl.width = a.width; test_pl.height = a.height;
-        a.pane.tab = PANE_TAB_HISTORY;
-        pane_paint_now(&w);
-        TEST(a.pane.scroll_div >= 2);
-        int64_t base_h = a.pane.cache_base_h;
-        int64_t near_end_l = (int64_t)15000 * IM_ONE;
-        int64_t max_l_init = a.pane.content_h - (a.pane.list_rect.bottom - a.pane.list_rect.top);
-        if (near_end_l > max_l_init) near_end_l = max_l_init;
-        (void)im_scroll_view_scroll_to(&a.pane.scroll, 0, (im_fixed)(near_end_l / a.pane.scroll_div),
-                                       IM_SCROLLER_PAST_POINTS, im_host_now_ms(&a.host));
-        pane_paint_now(&w);
-        int64_t log_before = (int64_t)a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset * (int64_t)a.pane.scroll_div;
-        a.pane.has_focus = true;
-        a.pane.focus_part = PANE_PART_ENTRY;
-        for (int k = 0; k < 25 && a.pane.scroll_div >= 2; k++) {
+        /* Dedicated single-Delete scroll_div 2 -> 1 transition across 100-300% DPI with exact rounding and anchor check. */
+        static const int sdiv_dpis[5] = {96, 144, 192, 240, 288};
+        for (int sd = 0; sd < 5; sd++) {
+            history_clear(&a.history);
+            for (int i = 1; i <= 258; i++) {
+                char num_s[32];
+                add_u64_str(num_s, sizeof num_s, (uint64_t)i);
+                Num v = num_from_i64(i);
+                TEST(history_add(&a.history, HISTORY_STANDARD, num_s, num_s, &v) == CALC_OK);
+                num_free(&v);
+            }
+            calculator_bump_list(&a);
+            side_pane_on_list_mutation(&w);
+            a.dpi = sdiv_dpis[sd];
+            a.width = 560 * a.dpi / 96;
+            a.height = 540 * a.dpi / 96;
+            test_pl.width = a.width;
+            test_pl.height = a.height;
+            a.pane.tab = PANE_TAB_HISTORY;
+            a.pane.docked = true;
+            a.pane.has_focus = true;
+            a.pane.focus_part = PANE_PART_ENTRY;
             a.pane.focus_index = 0;
-            key(&w, 46, 0); /* Delete row 0 via live pane action */
+            a.pane.actions_index = -1;
             pane_paint_now(&w);
+            TEST(a.pane.scroll_div == 2);
+            int64_t base_h = a.pane.cache_base_h;
+            int64_t target = 235 * base_h + base_h / 2;
+            im_fixed view_target = (im_fixed)((target + 1) / 2);
+            (void)im_scroll_view_scroll_to(&a.pane.scroll, 0, view_target,
+                                           IM_SCROLLER_PAST_POINTS, im_host_now_ms(&a.host));
+            a.pane.tab_scroll[PANE_TAB_HISTORY] = target;
+            a.pane.focus_part = PANE_PART_ENTRY;
+            a.pane.focus_index = 235;
+            a.pane.actions_index = 235;
+            pane_paint_now(&w);
+            int64_t log_before = (int64_t)a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset * (int64_t)a.pane.scroll_div;
+            char del_val[HISTORY_RESULT_MAX], next_val[HISTORY_RESULT_MAX], next2_val[HISTORY_RESULT_MAX];
+            calculator_format_value(&a.format, &history_get(&a.history, 235)->exact,
+                                    history_get(&a.history, 235)->places, del_val, sizeof del_val);
+            calculator_format_value(&a.format, &history_get(&a.history, 236)->exact,
+                                    history_get(&a.history, 236)->places, next_val, sizeof next_val);
+            calculator_format_value(&a.format, &history_get(&a.history, 237)->exact,
+                                    history_get(&a.history, 237)->places, next2_val, sizeof next2_val);
+            im_fixed y_del_b = -1, y_next_b = -1, y_next2_b = -1;
+            for (int li = 0; li < a.pane.layout_count; li++) {
+                if (txt_eq(a.pane.layout_text[li], del_val)) y_del_b = a.pane.layout_items[li].y;
+                if (txt_eq(a.pane.layout_text[li], next_val)) y_next_b = a.pane.layout_items[li].y;
+                if (txt_eq(a.pane.layout_text[li], next2_val)) y_next2_b = a.pane.layout_items[li].y;
+            }
+            TEST(y_del_b >= 0 && y_next_b == y_del_b + base_h && y_next2_b == y_next_b + base_h);
+            key(&w, 46, 0); /* Delete row 235 via live pane action: crosses scroll_div 2 -> 1 */
+            pane_paint_now(&w);
+            TEST(a.pane.scroll_div == 1);
+            int64_t log_after = (int64_t)a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset * (int64_t)a.pane.scroll_div;
+            int64_t drift = log_after - log_before;
+            if (drift < 0) drift = -drift;
+            TEST(drift <= 2);
+            TEST(txt_eq(history_get(&a.history, 235)->result, next_val));
+            im_fixed y_next_a = -1, y_next2_a = -1;
+            for (int li = 0; li < a.pane.layout_count; li++) {
+                if (txt_eq(a.pane.layout_text[li], next_val)) y_next_a = a.pane.layout_items[li].y;
+                if (txt_eq(a.pane.layout_text[li], next2_val)) y_next2_a = a.pane.layout_items[li].y;
+            }
+            int64_t dy1 = (int64_t)y_next_a - (int64_t)y_del_b;
+            int64_t dy2 = (int64_t)y_next2_a - (int64_t)y_next_b;
+            if (dy1 < 0) dy1 = -dy1;
+            if (dy2 < 0) dy2 = -dy2;
+            TEST(y_next_a >= 0 && y_next2_a >= 0 && dy1 <= 2 && dy2 <= 2);
         }
-        TEST(a.pane.scroll_div == 1);
-        int64_t log_after = (int64_t)a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset * (int64_t)a.pane.scroll_div;
-        int64_t max_l_after = a.pane.content_h - (a.pane.list_rect.bottom - a.pane.list_rect.top);
-        int64_t expected_after = log_before <= max_l_after ? log_before : max_l_after;
-        int64_t drift = log_after - expected_after;
-        if (drift < 0) drift = -drift;
-        TEST(drift <= 2 * base_h);
         a.pane.has_focus = false;
         a.dpi = saved_dpi;
         a.width = saved_w;
@@ -4425,17 +4457,29 @@ static void pane_tests(void) {
         key(&w, 13, 0);
         TEST(txt_eq(clipboard, "١٢٣٤٥٦٧٨٩٠١٢٣٤٥٦٧٨٩٠١٢٣٤٥٦٧٨٩٠١٢"));
         memory_clear(a.calc.memory);
+        Num mem_big = num_from_decimal_exact("12345678901234567890123456789012", 32, false, 0);
         Num mem_neg = num_from_decimal_exact("425", 3, true, -1);
+        Num mem_third = num_make(int_from_big(big_from_u64(1), false), big_from_u64(3));
+        TEST(memory_write(a.calc.memory, MEM_STORE, 0, &mem_big) == CALC_OK);
         TEST(memory_write(a.calc.memory, MEM_STORE, 0, &mem_neg) == CALC_OK);
-        num_free(&mem_neg);
+        TEST(memory_write(a.calc.memory, MEM_STORE, 0, &mem_third) == CALC_OK);
+        num_free(&mem_big); num_free(&mem_neg); num_free(&mem_third);
         calculator_bump_list(&a);
         side_pane_on_list_mutation(&w);
         a.pane.tab = PANE_TAB_MEMORY;
         a.pane.focus_part = PANE_PART_ACTION_COPY;
-        a.pane.focus_index = 0;
+        a.pane.focus_index = 0; /* 1/3 */
         txt_set(clipboard, sizeof clipboard, "");
         key(&w, 13, 0);
-        TEST(txt_eq(clipboard, "-٤٢٫٥") && a.calc.entering && txt_eq(a.shown, "987"));
+        TEST(txt_eq(clipboard, "١/٣"));
+        a.pane.focus_index = 1; /* -42.5 */
+        txt_set(clipboard, sizeof clipboard, "");
+        key(&w, 13, 0);
+        TEST(txt_eq(clipboard, "-٤٢٫٥"));
+        a.pane.focus_index = 2; /* 32-digit max */
+        txt_set(clipboard, sizeof clipboard, "");
+        key(&w, 13, 0);
+        TEST(txt_eq(clipboard, "١٢٣٤٥٦٧٨٩٠١٢٣٤٥٦٧٨٩٠١٢٣٤٥٦٧٨٩٠١٢") && a.calc.entering && txt_eq(a.shown, "987"));
         a.pane.tab = PANE_TAB_HISTORY;
         a.format = saved_fmt;
         a.pane.has_focus = false;

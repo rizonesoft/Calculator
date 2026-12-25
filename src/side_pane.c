@@ -292,7 +292,7 @@ static void pane_scroll_to_logical(SidePane *pane, int64_t logical_y, uint32_t n
             view_y = pane_max_view(pane);
         } else {
             int div = pane->scroll_div > 0 ? pane->scroll_div : 1;
-            view_y = (im_fixed)(logical_y / div);
+            view_y = (im_fixed)((logical_y + div / 2) / div);
         }
     }
     (void)im_scroll_view_scroll_to(&pane->scroll, 0, view_y, IM_SCROLLER_PAST_POINTS, now_ms);
