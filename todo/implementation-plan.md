@@ -69,7 +69,7 @@ Sections: 35 | Checklist items: 231
 | [x]    | D01 T03 §3  | User documentation                          | none                              | 6     |
 | [x]    | D01 T03 §4  | Repository facts and links                  | none                              | 5     |
 | [ ]    | D01 T03 §5  | Drift check and automatic repair            | none                              | 4     |
-| [ ]    | D01 T03 §6  | Website                                     | none                              | 5     |
+| [x]    | D01 T03 §6  | Website                                     | none                              | 5     |
 
 ### Phase 3: Endurance and release
 
@@ -88,6 +88,6 @@ Sections: 1 | Checklist items: 3
 | ------ | ----------- | ------------------- | -------- | ----- |
 | [ ]    | D01 T02 §28 | The operator's look | operator | 3     |
 
-Progress: 20/47 verified sections, 8 withdrawn, 7 ready to run now.
+Progress: 21/47 verified sections, 8 withdrawn, 6 ready to run now.
 
-Checklist: 143/293 items completed (includes Commit items).
+Checklist: 144/293 items completed (includes Commit items).

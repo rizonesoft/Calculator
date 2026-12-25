@@ -38,7 +38,7 @@ title: "TODO-03 -- Public Pages"
 | 3 | §3 | User documentation | §1 | [x] |
 | 4 | §4 | Repository facts and links | §1 | [x] |
 | 5 | §5 | Drift check and automatic repair | §2, §3, §4 | [ ] |
-| 6 | §6 | Website | §2, §3, §4 | [ ] |
+| 6 | §6 | Website | §2, §3, §4 | [x] |
 
 ## 1. Family README and banner
 
@@ -209,9 +209,12 @@ A home page and the documentation at `calculator.impossibleos.co`, made by the S
 - [x] Hold what is Calculator's own on the site in `tests/site_check.py`, which the hosted run starts on the built site. Done when: the four guides are there and reached from the home page, the index and each other, and one left out fails by name; the searches "percent", "screen reader" and "copy" find the page that the test names, and nonsense finds nothing; Copy gives the whole build command; and the home page leads to the table in the README that says what works. How search, theme and copy behave when a browser refuses storage, the clipboard or the index is the SDK's, and the findings file names its tests. Cheaper substitute: the kit's audit alone.
 - [x] Publish it from `.github/workflows/site.yml`. Done when: the exact address `https://calculator.impossibleos.co/` is in `app.json` and the test fails without it; the deploy job of the named run is green; HTTPS answers with the built bytes and an unknown address gives the 404 page; and a run that is stopped before its deploy leaves the live pages as they were, with the next one publishing the new bytes. Cheaper substitute: the address on github.io.
 - [x] Link the website from `README.md` and the About box through `page.address`. Done when: both answer. Cheaper substitute: the README alone.
-- [ ] Commit: `site: calculator.impossibleos.co`
+- [x] Commit: `site: calculator.impossibleos.co`
 
 **Test checkpoint:** `python3 ../SDK/tools/program_pages.py check . --live --no-pictures` exits 0, and names the page when one published byte differs.
+
+> **Verified:** 2026-12-25 | §6 | d60a1479214ae3405b56c035a44f3da19a494b5c
+> **Review:** `docs/reviews/d01-t03-s6.json`
 
 ## Verification
 
