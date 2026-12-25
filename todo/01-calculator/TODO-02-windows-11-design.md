@@ -63,7 +63,7 @@ title: "TODO-02 -- Calculator on Windows 11"
 | 27 | §27 | Endurance, notices and the archive | §23, §26 | [ ] |
 | 28 | §28 | The operator's look | §27 | [ ] |
 | 29 | §29 | Speed and resource limits | §10, §11, §31 | [x] |
-| 30 | §30 | Build and test on GitHub | §31 | [ ] |
+| 30 | §30 | Build and test on GitHub | §31 | [x] |
 | 31 | §31 | The SDK's shared limits | §10, §11 | [x] |
 
 ## 1. Keypads of the approved design
@@ -1109,9 +1109,12 @@ The whole build and suite run on this computer only, where a proof waits up to t
 - [x] Hold the workflow's limits in `tests/test_public.py`. Done when: the test fails if `build.yml` may write, names a secret, runs on a machine of ours, takes `pull_request_target`, or checks out another SDK than the full hash of `sdk.json`. Cheaper substitute: reading it.
 - [x] Run the engine's tests with AddressSanitizer and UndefinedBehaviorSanitizer through `tools/sanitize.sh` on `ubuntu-latest` in the same file. Done when: a planted read past the end of a buffer fails the job, and a planted signed overflow alone does too, with UndefinedBehaviorSanitizer's own message. Cheaper substitute: the Windows run alone.
 - [x] Say in `AGENTS.md` and `docs/building.md` that a whole build is proved on a branch `waiting/<name>` and what stays here: `prove.py` before a stamp that asks for it, the comparison of WSL and Windows, frame times on a real screen and targeted tests. Done when: `tests/test_public.py` finds the workflow under the name that `docs/building.md` gives. Cheaper substitute: a chat message.
-- [ ] Commit: `ci: build and test every push`
+- [x] Commit: `ci: build and test every push`
 
 **Test checkpoint:** `gh run list --workflow build.yml --event push --commit <the full hash of this section's last commit on main>` shows a run in which both jobs succeeded, and `python3 -m unittest tests.test_public` exits 0.
+
+> **Verified:** 2026-12-25 | §30 | 926d5bfadf2e43c77d47cd863be215a848b40cd5
+> **Review:** `docs/reviews/d01-t02-s30.json`
 
 ## 31. The SDK's shared limits
 

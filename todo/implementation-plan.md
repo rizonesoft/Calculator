@@ -63,7 +63,7 @@ Sections: 35 | Checklist items: 231
 | [ ]    | D01 T02 §22 | What waits for the next start               | display-session                   | 5     |
 | [ ]    | D01 T02 §24 | Resize and maximise                         | display-session                   | 4     |
 | [ ]    | D01 T02 §25 | Every scale, contrast and size              | display-session                   | 7     |
-| [ ]    | D01 T02 §30 | Build and test on GitHub                    | none                              | 6     |
+| [x]    | D01 T02 §30 | Build and test on GitHub                    | none                              | 6     |
 | [x]    | D01 T03 §1  | Family README and banner                    | none                              | 8     |
 | [x]    | D01 T03 §2  | Screenshots of the real program             | display-session                   | 3     |
 | [x]    | D01 T03 §3  | User documentation                          | none                              | 6     |
@@ -88,6 +88,6 @@ Sections: 1 | Checklist items: 3
 | ------ | ----------- | ------------------- | -------- | ----- |
 | [ ]    | D01 T02 §28 | The operator's look | operator | 3     |
 
-Progress: 22/47 verified sections, 8 withdrawn, 5 ready to run now.
+Progress: 23/47 verified sections, 8 withdrawn, 4 ready to run now.
 
-Checklist: 146/293 items completed (includes Commit items).
+Checklist: 147/293 items completed (includes Commit items).
