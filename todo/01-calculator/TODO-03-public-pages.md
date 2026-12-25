@@ -2,7 +2,7 @@
 schema_version: 1
 id: public-pages
 domain: 01-calculator
-status: active
+status: done
 title: "TODO-03 -- Public Pages"
 ---
 
@@ -37,7 +37,7 @@ title: "TODO-03 -- Public Pages"
 | 2 | §2 | Screenshots of the real program | T02 §31 | [x] |
 | 3 | §3 | User documentation | §1 | [x] |
 | 4 | §4 | Repository facts and links | §1 | [x] |
-| 5 | §5 | Drift check and automatic repair | §2, §3, §4 | [ ] |
+| 5 | §5 | Drift check and automatic repair | §2, §3, §4 | [x] |
 | 6 | §6 | Website | §2, §3, §4 | [x] |
 
 ## 1. Family README and banner
@@ -180,9 +180,12 @@ The operator asked for "drift detection and automatic repair". The SDK owns the 
 - [x] Call the SDK's repair once a day from `.github/workflows/site.yml`, with what the tests need in `tools/ci-requirements.txt` and the banners of `site/family.json` in `identity/`. Done when: a run started by hand on a commit whose README has an old part shows its Windows job `pin` done, the needs of the tests installed before the first proof, and a commit of the repair whose difference is exactly that part; the number of the run, the commit before and after, that difference and the log of the job are in the findings file; a second run, started on the commit that came out, changes nothing; a repair whose proof fails adds no commit of its own and says so in its issue; the log shows the copies and the pin looked at without an error, with an SDK whose `family_sync.py repair` a test runs as a command, whose `site/family.json` sends the banners to `identity/`, and whose test takes a new banner together with its line and commit in `identity/README.md`; and `tests/test_public.py` holds the daily time, the start by hand, that a push starts no repair, that a pull request starts nothing, and which job may write what. Cheaper substitute: running it here.
 - [x] Say in `docs/building.md` what the repair does alone and what it asks a person. Done when: it names the three issues that the SDK keeps (the pages, the copies, the pin), who closes them, that a repair tries again at once when somebody pushed in between, but the parts of the README wait where that push changed `sdk.json`, that the next day's run takes up what was cut off, and that a guide or a state that has become wrong makes the day's run red with the name of the test and opens no issue by itself, while on a day when something is repaired too the proof fails on it and the issue of that repair names it; and it says that a red run is seen on the page of the workflow, and that GitHub tells whom its settings name, which is no promise of ours; and each is tied in the findings file to the SDK's test of it. Cheaper substitute: a link to the workflow.
 - [x] Hold what the shared check cannot know in `tests/test_public.py`: the state of each page against its section in the plan, the key table and the examples of the guide. Done when: a planted fault of each fails by name, nothing in it repeats the SDK's check, and the daily run starts these tests also on a day when nothing needs repair. Cheaper substitute: a list to read.
-- [ ] Commit: `docs: drift is found and repaired`
+- [x] Commit: `docs: drift is found and repaired`
 
 **Test checkpoint:** `gh run view <the run of the findings file> --json conclusion,event,headSha,jobs` shows the job `pin` done with a success, `git show` of the commit it made shows exactly the old part mended, the second run of the findings file stands on that commit and made none, and `python3 ../SDK/tools/program_pages.py check . --no-pictures` exits 0, exits 1 and names exactly the missing file after one link of `README.md` is broken, and exits 0 again after it is mended.
+
+> **Verified:** 2026-12-25 | §5 | bae5cbbfaeb1ba9571e430c72f393aaf8e2e967a
+> **Review:** `docs/reviews/d01-t03-s5.json`
 
 ## 6. Website
 
