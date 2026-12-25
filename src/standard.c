@@ -846,6 +846,7 @@ bool calculator_init(Calculator *a, im_window *window) {
     im_win_host_init(&a->host, window);
     side_pane_init(&a->pane, &a->host);
     a->key_alloc = im_host_allocator(&a->host);
+    a->glyphs_ready = im_glyph_cache_init(&a->glyphs, a->key_alloc, 1024 * 1024);
     history_init(&a->history);
     if (!im_win_host_add_clipboard(&a->host) || !std_init(&a->calc, &a->history)) return false;
     prog_init(&a->prog, &a->history);
@@ -867,6 +868,10 @@ void calculator_free(Calculator *a) {
         a->result_menu = NULL;
     }
     calculator_background_free(&a->background, im_host_allocator(&a->host));
+    if (a->glyphs_ready) {
+        im_glyph_cache_destroy(&a->glyphs);
+        a->glyphs_ready = false;
+    }
     side_pane_free(&a->pane);
     im_title_bar_destroy(&a->caption);
     im_font_fallback_destroy(&a->fallback);

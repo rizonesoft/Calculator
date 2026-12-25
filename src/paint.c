@@ -359,7 +359,7 @@ static void part(im_window *window, Paint *p, const im_appearance *appearance, A
         a->failed = true;
         return;
     }
-    if (area.top < px(p, 34 + a->row.extra) || !a->caption_ready) {
+    if (area.top < px(p, 32 + a->row.extra) || (window->state && !a->caption_ready)) {
         if (!calculator_caption(window, &p->surface, appearance->accent_title_bars)) {
             if (!a->caption_retry && window->state) {
                 a->caption_retry = true;
@@ -481,6 +481,7 @@ void calculator_paint(im_window *window, im_canvas *canvas) {
                            .pixels = canvas->pixels,
                            .stride = a->width,
                            .palette = palette,
+                           .glyphs = a->glyphs_ready ? &a->glyphs : NULL,
                            .scale = (im_fixed)((int64_t)dpi * IM_ONE / 96)}};
     bool retry = !a->key_failed;
     a->key_failed = false;

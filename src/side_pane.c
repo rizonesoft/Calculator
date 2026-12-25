@@ -324,6 +324,23 @@ static im_fixed cached_row_h(const Calculator *a, uint32_t i) {
     return entry_base_h(a, pane->tab);
 }
 
+static void update_scroll_div_preserving_offset(Calculator *a, int64_t max_l) {
+    SidePane *pane = &a->pane;
+    int old_div = pane->scroll_div > 0 ? pane->scroll_div : 1;
+    int new_div = max_l > (int64_t)16000 * IM_ONE ? (int)(max_l / ((int64_t)16000 * IM_ONE)) + 1 : 1;
+    if (new_div == old_div) return;
+    int64_t logical = (int64_t)pane->scroll.scroller.axis[IM_SCROLLER_Y].offset * (int64_t)old_div;
+    if (logical < 0) logical = 0;
+    if (logical > max_l) logical = max_l;
+    pane->scroll_div = new_div;
+    im_fixed vp_h = pane->list_rect.bottom - pane->list_rect.top;
+    if (vp_h < 0) vp_h = 0;
+    uint32_t now_ms = im_host_now_ms(&a->host);
+    im_scroll_view_layout(&pane->scroll, pane->list_rect, pane->list_rect.right - pane->list_rect.left,
+                          vp_h + pane_max_view(pane), now_ms);
+    pane_scroll_to_logical(pane, logical, now_ms);
+}
+
 static void update_cached_row_height(Calculator *a, uint32_t i, im_fixed new_h) {
     SidePane *pane = &a->pane;
     if (!pane->cache_valid || i >= pane->list_count || i >= 1000) return;
@@ -333,8 +350,7 @@ static void update_cached_row_height(Calculator *a, uint32_t i, im_fixed new_h) 
     pane->row_delta[i] = (int32_t)((int64_t)new_h - pane->cache_base_h);
     bit_add(pane, i, delta);
     pane->content_h += delta;
-    int64_t max_l = pane_max_logical(pane);
-    pane->scroll_div = max_l > (int64_t)16000 * IM_ONE ? (int)(max_l / ((int64_t)16000 * IM_ONE)) + 1 : 1;
+    update_scroll_div_preserving_offset(a, pane_max_logical(pane));
 }
 
 static int64_t ensure_height_cache(Calculator *a, im_allocator alloc) {
@@ -384,8 +400,7 @@ static int64_t ensure_height_cache(Calculator *a, im_allocator alloc) {
                                         NULL, NULL, NULL, 0, NULL, 0);
         update_cached_row_height(a, (uint32_t)pane->actions_index, rh);
     }
-    int64_t max_l = pane_max_logical(pane);
-    pane->scroll_div = max_l > (int64_t)16000 * IM_ONE ? (int)(max_l / ((int64_t)16000 * IM_ONE)) + 1 : 1;
+    update_scroll_div_preserving_offset(a, pane_max_logical(pane));
     return pane->content_h;
 }
 
@@ -1871,6 +1886,77 @@ static im_rect px_rect_from_dip(im_rect r, int dpi) {
     return (im_rect){l * IM_ONE, t * IM_ONE, ri * IM_ONE, b * IM_ONE};
 }
 
+static bool make_clipped_direct_surface(im_surface *surface, im_surface *out, int *out_ox, int *out_oy) {
+    if (!surface || !surface->layers || surface->transform || surface->layers->frame_count > 1) return false;
+    im_layer_ctx *lc = surface->layers;
+    for (uint32_t i = 0; i < lc->clips.count; i++) {
+        const im_clip_entry *ce = &lc->clips.entries[i];
+        if (ce->is_rounded ||
+            (ce->eff_left & (IM_ONE - 1)) || (ce->eff_top & (IM_ONE - 1)) ||
+            (ce->eff_right & (IM_ONE - 1)) || (ce->eff_bottom & (IM_ONE - 1))) {
+            return false;
+        }
+    }
+    int bl = 0, bt = 0, br = 0, bb = 0;
+    im_layer_draw_bounds(lc, &bl, &bt, &br, &bb);
+    if (bl >= br || bt >= bb) {
+        *out = *surface;
+        out->width = 0;
+        out->height = 0;
+        out->layers = NULL;
+        *out_ox = bl;
+        *out_oy = bt;
+        return true;
+    }
+    if (lc->frame_count == 0) {
+        *out = *surface;
+        out->pixels = surface->pixels + (size_t)bt * (size_t)surface->stride + (size_t)bl;
+        out->width = br - bl;
+        out->height = bb - bt;
+        out->layers = NULL;
+        *out_ox = bl;
+        *out_oy = bt;
+        return true;
+    }
+    const im_layer_frame *f = &lc->frames[0];
+    if (f->is_fallback || !f->pixels || f->empty_bounds) return false;
+    if (bl < f->x) bl = f->x;
+    if (bt < f->y) bt = f->y;
+    if (br > f->x + f->width) br = f->x + f->width;
+    if (bb > f->y + f->height) bb = f->y + f->height;
+    if (bl >= br || bt >= bb) {
+        *out = *surface;
+        out->width = 0;
+        out->height = 0;
+        out->layers = NULL;
+        *out_ox = bl;
+        *out_oy = bt;
+        return true;
+    }
+    *out = *surface;
+    out->pixels = f->pixels + (size_t)(bt - f->y) * (size_t)f->width + (size_t)(bl - f->x);
+    out->width = br - bl;
+    out->height = bb - bt;
+    out->stride = f->width;
+    out->premul_alpha = true;
+    out->layers = NULL;
+    *out_ox = bl;
+    *out_oy = bt;
+    return true;
+}
+
+static void fill_rect_fast(im_surface *surface, im_rect r, uint32_t argb) {
+    im_surface direct;
+    int ox = 0, oy = 0;
+    if (make_clipped_direct_surface(surface, &direct, &ox, &oy)) {
+        if (!direct.width || !direct.height) return;
+        im_rect shifted = {r.left - ox * IM_ONE, r.top - oy * IM_ONE, r.right - ox * IM_ONE, r.bottom - oy * IM_ONE};
+        im_fill_argb(&direct, shifted, (im_radii){0}, argb);
+        return;
+    }
+    im_fill_argb(surface, r, (im_radii){0}, argb);
+}
+
 static void draw_pane_text(Calculator *a, im_surface *surface, im_allocator alloc, im_rect box_dip,
                            const char *text, int size_dip, int line_height_dip, int weight, uint32_t color,
                            im_text_align align, im_text_wrap wrap, bool tabular, int dpi,
@@ -1910,7 +1996,15 @@ static void draw_pane_text(Calculator *a, im_surface *surface, im_allocator allo
     } else if (wrap != IM_TEXT_NO_WRAP) {
         y = pr.top;
     }
-    if (!im_text_layout_draw(surface, alloc, &layout, &style, x, y)) a->failed = true;
+    im_surface draw_s;
+    int ox = 0, oy = 0;
+    if (make_clipped_direct_surface(surface, &draw_s, &ox, &oy)) {
+        if (draw_s.width && draw_s.height &&
+            !im_text_layout_draw(&draw_s, alloc, &layout, &style, x - ox * IM_ONE, y - oy * IM_ONE))
+            a->failed = true;
+    } else if (!im_text_layout_draw(surface, alloc, &layout, &style, x, y)) {
+        a->failed = true;
+    }
     im_text_layout_destroy(&layout);
     if (emit && a->pane.layout_count < PANE_LAYOUT_MAX) {
         int slot = a->pane.layout_count;
@@ -2002,7 +2096,8 @@ void side_pane_paint(im_window *window, im_surface *surface, const Colors *c, im
         im_radii border_rad = {rad.top_left + bw / 2, rad.top_right + bw / 2, 0, 0};
         im_stroke_argb(surface, border_r, border_rad, bw, border);
     }
-    im_fill_argb(surface, outer, rad, fill);
+    if (pane->docked) fill_rect_fast(surface, outer, fill);
+    else im_fill_argb(surface, outer, rad, fill);
     if (pane->docked) {
         im_stroke_edges_argb(surface, outer, (im_radii){0}, IM_ONE, 0, 0, 0, c->rule);
     } else if (contrast) {
@@ -2079,10 +2174,17 @@ void side_pane_paint(im_window *window, im_surface *surface, const Colors *c, im
         pane->clear_rect.left + (pane->clear_rect.right - pane->clear_rect.left + icon_side) / 2,
         pane->clear_rect.top + (pane->clear_rect.bottom - pane->clear_rect.top + icon_side) / 2
     };
-    im_surface icon_surf = *surface;
+    im_surface icon_surf;
+    int iox = 0, ioy = 0;
+    bool icon_direct = make_clipped_direct_surface(surface, &icon_surf, &iox, &ioy);
+    if (!icon_direct) icon_surf = *surface;
     icon_surf.scale = IM_ONE;
-    if (!im_icon_draw_grid(&icon_surf, alloc, IM_ICON_DELETE, IM_ICON_REGULAR, IM_ICON_GRID_20,
-                           px_rect_from_dip(icon_dip, dpi), clear_ink, c->accent, false))
+    im_rect del_px = px_rect_from_dip(icon_dip, dpi);
+    if (icon_direct) del_px = (im_rect){del_px.left - iox * IM_ONE, del_px.top - ioy * IM_ONE,
+                                        del_px.right - iox * IM_ONE, del_px.bottom - ioy * IM_ONE};
+    if ((!icon_direct || (icon_surf.width && icon_surf.height)) &&
+        !im_icon_draw_grid(&icon_surf, alloc, IM_ICON_DELETE, IM_ICON_REGULAR, IM_ICON_GRID_20,
+                           del_px, clear_ink, c->accent, false))
         a->failed = true;
     record_item(pane, (RowItem){
         .name = "symbol",
@@ -2187,8 +2289,17 @@ void side_pane_paint(im_window *window, im_surface *surface, const Colors *c, im
                         act_rects[k].left + (act_rects[k].right - act_rects[k].left + iside) / 2,
                         act_rects[k].top + (act_rects[k].bottom - act_rects[k].top + iside) / 2
                     };
-                    if (!im_icon_draw_grid(&icon_surf, alloc, act_icons[k], IM_ICON_REGULAR, IM_ICON_GRID_20,
-                                           px_rect_from_dip(idip, dpi), c->ink, c->accent, false))
+                    im_surface act_icon_surf;
+                    int aox = 0, aoy = 0;
+                    bool act_direct = make_clipped_direct_surface(surface, &act_icon_surf, &aox, &aoy);
+                    if (!act_direct) act_icon_surf = *surface;
+                    act_icon_surf.scale = IM_ONE;
+                    im_rect act_px = px_rect_from_dip(idip, dpi);
+                    if (act_direct) act_px = (im_rect){act_px.left - aox * IM_ONE, act_px.top - aoy * IM_ONE,
+                                                       act_px.right - aox * IM_ONE, act_px.bottom - aoy * IM_ONE};
+                    if ((!act_direct || (act_icon_surf.width && act_icon_surf.height)) &&
+                        !im_icon_draw_grid(&act_icon_surf, alloc, act_icons[k], IM_ICON_REGULAR, IM_ICON_GRID_20,
+                                           act_px, c->ink, c->accent, false))
                         a->failed = true;
                 }
             }

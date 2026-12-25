@@ -1,4 +1,5 @@
 #include "surface.h"
+#include <string.h>
 
 static im_rect whole(const im_surface *s) { return (im_rect){0, 0, s->width * IM_ONE, s->height * IM_ONE}; }
 static size_t bytes(int width, int height) { return (size_t)width * height * sizeof(uint32_t); }
@@ -89,7 +90,11 @@ bool calculator_surface(im_surface *s, im_layer_ctx *layer, im_allocator alloc, 
     if (!active || contrast) {
         uint32_t fill = contrast ? s->palette.slot[IM_SLOT_COLOR_WINDOW]
                                  : im_brush_over(&s->palette, IM_BRUSH_SolidBackgroundFillColorBase, 0, 0, IM_ONE);
-        im_fill_argb(s, whole(s), (im_radii){0}, fill);
+        im_surface direct = *s;
+        direct.layers = NULL;
+        im_fill_argb(&direct,
+                     (im_rect){area.left * IM_ONE, area.top * IM_ONE, area.right * IM_ONE, area.bottom * IM_ONE},
+                     (im_radii){0}, fill);
         return true;
     }
     im_gradient_stop stops[3];
@@ -104,8 +109,8 @@ bool calculator_surface(im_surface *s, im_layer_ctx *layer, im_allocator alloc, 
     uint32_t *out = through ? layer->frames[0].pixels : s->pixels + (size_t)area.top * s->stride + area.left;
     size_t stride = through ? (size_t)layer->frames[0].width : (size_t)s->stride;
     for (int y = area.top; y < area.bottom; y++, out += stride)
-        for (int x = area.left; x < area.right; x++)
-            out[x - area.left] = kept->pixels[(size_t)y * kept->width + x];
+        memcpy(out, &kept->pixels[(size_t)y * kept->width + area.left],
+               (size_t)(area.right - area.left) * sizeof(uint32_t));
     return true;
 }
 
@@ -115,10 +120,12 @@ void calculator_present(im_surface *s, Area area, bool backdrop) {
     int width = area.right - area.left;
     for (int y = area.top; y < area.bottom; y++) {
         uint32_t *out = s->pixels + (size_t)y * s->stride + area.left;
-        for (int x = 0; x < width; x++)
-            if (in) out[x] = in[(size_t)(y - area.top) * width + x];
+        if (in) {
+            memcpy(out, in + (size_t)(y - area.top) * width, (size_t)width * sizeof(uint32_t));
+        } else if (backdrop) {
             /* The backdrop compositor needs explicit alpha even for opaque SDK pixels. */
-            else if (backdrop) out[x] |= 255u << 24;
+            for (int x = 0; x < width; x++) out[x] |= 255u << 24;
+        }
     }
     im_layer_destroy(layer);
 }

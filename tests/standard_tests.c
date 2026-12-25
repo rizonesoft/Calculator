@@ -3393,6 +3393,7 @@ static void clipboard_tests(void) {
 }
 
 static int test_mon_x = 0, test_mon_w = 1920, test_mon_h = 1080;
+static unsigned test_mon_hz = 60;
 static bool test_two_monitors = false;
 static int test_get_pl_calls = 0;
 static int test_fail_get_pl_after = -1;
@@ -3404,11 +3405,13 @@ static Calculator *test_pl_app = NULL;
 static bool pane_test_monitor(unsigned index, im_monitor *out) {
     if (!out) return false;
     if (index == 0) {
-        *out = (im_monitor){.x = test_mon_x, .y = 0, .width = test_mon_w, .height = test_mon_h, .primary = true};
+        *out = (im_monitor){.x = test_mon_x, .y = 0, .width = test_mon_w, .height = test_mon_h,
+                            .refresh_hz = test_mon_hz, .primary = true};
         return true;
     }
     if (index == 1 && test_two_monitors) {
-        *out = (im_monitor){.x = test_mon_x + test_mon_w, .y = 0, .width = 1920, .height = 1080, .primary = false};
+        *out = (im_monitor){.x = test_mon_x + test_mon_w, .y = 0, .width = 1920, .height = 1080,
+                            .refresh_hz = test_mon_hz, .primary = false};
         return true;
     }
     return false;
@@ -3962,63 +3965,12 @@ static void pane_tests(void) {
     pane_paint_now(&w);
     TEST(a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset > 0);
 
-    /* Virtualization count + O(log N) BIT heights + moving-viewport scroll timing + hover action updates (Gaps 5 & 6). */
-    im_canvas perf_c = {.width = a.width, .height = a.height, .scale = (float)a.dpi / 96.0f,
-                        .pixels = im_alloc((size_t)a.width * (size_t)a.height * 4)};
-    TEST(perf_c.pixels != NULL);
-    if (perf_c.pixels) {
-        perf_c.full_redraw = true;
-        w.paint(&w, &perf_c);
-        im_dirty_rect pane_dirty = {
-            px_of_dip(a.pane.bounds.left, a.dpi),
-            px_of_dip(a.pane.bounds.top, a.dpi),
-            px_of_dip(a.pane.bounds.right, a.dpi),
-            px_of_dip(a.pane.bounds.bottom, a.dpi)
-        };
-        perf_c.full_redraw = false;
-        perf_c.dirty_rects = &pane_dirty;
-        perf_c.dirty_count = 1;
-        uint32_t rb_before = a.pane.prefix_rebuilds;
-        uint32_t ops_before = a.pane.height_ops;
-        int64_t max_l = a.pane.content_h - (a.pane.list_rect.bottom - a.pane.list_rect.top);
-        if (max_l < 0) max_l = 0;
-        /* Moving viewport across 20 distinct offsets exposing unmeasured rows. */
-        uint32_t t0 = pane_now_ms(&w);
-        TEST(t0 > 0);
-        for (int f = 0; f < 20; f++) {
-            int64_t target = max_l > 0 ? (max_l * f) / 19 : 0;
-            a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset =
-                (im_fixed)(target / (a.pane.scroll_div > 0 ? a.pane.scroll_div : 1));
-            a.pane.tab_scroll[PANE_TAB_HISTORY] = target;
-            w.paint(&w, &perf_c);
-            TEST(a.pane.measure_count > 0 && a.pane.measure_count < 25);
-            TEST(a.pane.layout_count > 0 && a.pane.layout_count < 40);
-        }
-        uint32_t t1 = pane_now_ms(&w);
-        double avg_ms = (double)(t1 - t0) / 20.0;
-        TEST(a.pane.prefix_rebuilds == rb_before);
-        TEST(a.pane.height_ops - ops_before <= 4500); /* O(visible * log N), not O(N^2) */
-        /* Changing actions_index across 20 rows must do ZERO full prefix rebuilds and O(log N) BIT ops. */
-        uint32_t ops_act = a.pane.height_ops;
-        for (int f = 0; f < 20; f++) {
-            a.pane.actions_index = (f * 37) % 1000;
-            w.paint(&w, &perf_c);
-        }
-        TEST(a.pane.prefix_rebuilds == rb_before);
-        TEST(a.pane.height_ops - ops_act <= 600);
-        a.pane.actions_index = -1;
-        w.paint(&w, &perf_c);
-        im_free(perf_c.pixels);
-        im_text msg = {0};
-        im_add(&msg, "pane 1000-entry moving avg paint ms: ");
-        im_add_number(&msg, (unsigned)(avg_ms + 0.5), 1);
-        im_add(&msg, "\n");
-        im_print(msg.data);
-        im_text_free(&msg);
-        TEST(t1 >= t0 && avg_ms < 16.67);
-    }
-    /* Gap 6: moving-viewport check across 96, 144, 192 DPI for 100-entry Memory list as well. */
+    /* Virtualization count + O(log N) BIT heights + real-input moving-viewport timing across 100-300% (Gaps 5 & 6). */
     {
+        im_monitor real_mon = {0};
+        unsigned hz = (im_window_monitor(0, &real_mon) && real_mon.refresh_hz >= 30) ? real_mon.refresh_hz : 60u;
+        test_mon_hz = hz;
+        double budget_ms = 1000.0 / (double)hz;
         int saved_dpi = a.dpi, saved_w = a.width, saved_h = a.height;
         im_window_placement saved_pl = test_pl;
         memory_clear(a.calc.memory);
@@ -4029,28 +3981,176 @@ static void pane_tests(void) {
         }
         calculator_bump_list(&a);
         side_pane_on_list_mutation(&w);
-        static const int dpis[3] = {96, 144, 192};
-        for (int d = 0; d < 3; d++) {
-            a.dpi = dpis[d];
-            a.width = 560 * a.dpi / 96;
-            a.height = 540 * a.dpi / 96;
-            test_pl.width = a.width;
-            test_pl.height = a.height;
-            a.pane.tab = PANE_TAB_MEMORY;
-            a.pane.docked = true;
-            pane_paint_now(&w);
-            int64_t m_max = a.pane.content_h - (a.pane.list_rect.bottom - a.pane.list_rect.top);
-            if (m_max < 0) m_max = 0;
-            uint32_t m_rb = a.pane.prefix_rebuilds;
-            for (int f = 0; f < 5; f++) {
-                int64_t target = (m_max * f) / 4;
-                a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset =
-                    (im_fixed)(target / (a.pane.scroll_div > 0 ? a.pane.scroll_div : 1));
-                a.pane.tab_scroll[PANE_TAB_MEMORY] = target;
-                pane_paint_now(&w);
-                TEST(a.pane.prefix_rebuilds == m_rb);
-                TEST(a.pane.measure_count > 0 && a.pane.measure_count < 25);
+        static const int dpis[5] = {96, 144, 192, 240, 288};
+        for (int list_i = 0; list_i < 2; list_i++) {
+            PaneTab tab = list_i == 0 ? PANE_TAB_HISTORY : PANE_TAB_MEMORY;
+            double worst_avg = 0.0, worst_max = 0.0;
+            for (int d = 0; d < 5; d++) {
+                a.dpi = dpis[d];
+                a.width = 560 * a.dpi / 96;
+                a.height = 540 * a.dpi / 96;
+                test_pl.width = a.width;
+                test_pl.height = a.height;
+                a.pane.tab = tab;
+                a.pane.docked = true;
+                a.pane.has_focus = true;
+                a.pane.focus_part = PANE_PART_ENTRY;
+                a.pane.focus_index = 0;
+                key(&w, 36, 0); /* Home: reset scroll to top via keyboard */
+                a.pane.has_focus = false;
+                a.pane.actions_index = -1;
+                im_canvas perf_c = {.width = a.width, .height = a.height, .scale = (float)a.dpi / 96.0f,
+                                    .pixels = im_alloc((size_t)a.width * (size_t)a.height * 4)};
+                TEST(perf_c.pixels != NULL);
+                if (!perf_c.pixels) continue;
+                perf_c.full_redraw = true;
+                w.paint(&w, &perf_c);
+                im_dirty_rect pane_dirty = {
+                    px_of_dip(a.pane.bounds.left, a.dpi),
+                    px_of_dip(a.pane.bounds.top, a.dpi),
+                    px_of_dip(a.pane.bounds.right, a.dpi),
+                    px_of_dip(a.pane.bounds.bottom, a.dpi)
+                };
+                perf_c.full_redraw = false;
+                perf_c.dirty_rects = &pane_dirty;
+                perf_c.dirty_count = 1;
+                uint32_t rb_before = a.pane.prefix_rebuilds;
+                uint32_t ops_before = a.pane.height_ops;
+                int lx = px_of_dip((a.pane.list_rect.left + a.pane.list_rect.right) / 2, a.dpi);
+                int ly = px_of_dip((a.pane.list_rect.top + a.pane.list_rect.bottom) / 2, a.dpi);
+                double sum_ms = 0.0, max_ms = 0.0;
+                int frames = 0;
+                /* 4 real mouse wheel ticks down */
+                for (int f = 0; f < 4; f++) {
+                    im_fixed off_b = a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset;
+                    w.event(&w, &(im_event){.kind = IM_POINTER_WHEEL, .x = lx, .y = ly, .dy = -240});
+                    clock_ms += 500;
+                    w.tick(&w);
+                    im_fixed off_a = a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset;
+                    TEST(off_a > off_b);
+                    uint32_t ft0 = pane_now_ms(&w);
+                    TEST(ft0 > 0);
+                    w.paint(&w, &perf_c);
+                    uint32_t ft1 = pane_now_ms(&w);
+                    TEST(ft1 >= ft0);
+                    double dt = (double)(ft1 - ft0);
+                    sum_ms += dt;
+                    if (dt > max_ms) max_ms = dt;
+                    frames++;
+                    TEST(a.pane.measure_count > 0 && a.pane.measure_count < 25);
+                    TEST(a.pane.layout_count > 0 && a.pane.layout_count < 40);
+                }
+                /* 2 real scrollbar track clicks (down then up) */
+                im_rect inc_r, dec_r, thumb_r;
+                if (im_scroll_bar_part_rect(&a.pane.vbar, IM_SCROLL_BAR_LARGE_INCREASE, &inc_r) && inc_r.bottom > inc_r.top) {
+                    int bx = px_of_dip((inc_r.left + inc_r.right) / 2, a.dpi);
+                    int by = px_of_dip((inc_r.top + inc_r.bottom) / 2, a.dpi);
+                    im_fixed off_b = a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset;
+                    w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .x = bx, .y = by});
+                    w.event(&w, &(im_event){.kind = IM_POINTER_UP, .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .x = bx, .y = by});
+                    im_fixed off_a = a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset;
+                    TEST(off_a > off_b);
+                    uint32_t ft0 = pane_now_ms(&w);
+                    w.paint(&w, &perf_c);
+                    uint32_t ft1 = pane_now_ms(&w);
+                    TEST(ft1 >= ft0);
+                    double dt = (double)(ft1 - ft0);
+                    sum_ms += dt;
+                    if (dt > max_ms) max_ms = dt;
+                    frames++;
+                    TEST(a.pane.measure_count > 0 && a.pane.measure_count < 25);
+                    TEST(a.pane.layout_count > 0 && a.pane.layout_count < 40);
+                } else {
+                    TEST(false);
+                }
+                if (im_scroll_bar_part_rect(&a.pane.vbar, IM_SCROLL_BAR_LARGE_DECREASE, &dec_r) && dec_r.bottom > dec_r.top) {
+                    int bx = px_of_dip((dec_r.left + dec_r.right) / 2, a.dpi);
+                    int by = px_of_dip((dec_r.top + dec_r.bottom) / 2, a.dpi);
+                    im_fixed off_b = a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset;
+                    w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .x = bx, .y = by});
+                    w.event(&w, &(im_event){.kind = IM_POINTER_UP, .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .x = bx, .y = by});
+                    im_fixed off_a = a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset;
+                    TEST(off_a < off_b);
+                    uint32_t ft0 = pane_now_ms(&w);
+                    w.paint(&w, &perf_c);
+                    uint32_t ft1 = pane_now_ms(&w);
+                    TEST(ft1 >= ft0);
+                    double dt = (double)(ft1 - ft0);
+                    sum_ms += dt;
+                    if (dt > max_ms) max_ms = dt;
+                    frames++;
+                    TEST(a.pane.measure_count > 0 && a.pane.measure_count < 25);
+                    TEST(a.pane.layout_count > 0 && a.pane.layout_count < 40);
+                } else {
+                    TEST(false);
+                }
+                /* 4 real scrollbar thumb drags across the track */
+                TEST(im_scroll_bar_part_rect(&a.pane.vbar, IM_SCROLL_BAR_THUMB, &thumb_r));
+                im_rect vb = a.pane.vbar.bounds;
+                int tx = px_of_dip((thumb_r.left + thumb_r.right) / 2, a.dpi);
+                int ty = px_of_dip((thumb_r.top + thumb_r.bottom) / 2, a.dpi);
+                int span = px_of_dip(vb.bottom - vb.top - (thumb_r.bottom - thumb_r.top) - 32 * IM_ONE, a.dpi);
+                if (span < 40) span = 40;
+                w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .x = tx, .y = ty});
+                for (int f = 1; f <= 4; f++) {
+                    im_fixed off_b = a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset;
+                    int ny = ty + (span * f) / 4;
+                    w.event(&w, &(im_event){.kind = IM_POINTER_MOVE, .x = tx, .y = ny});
+                    im_fixed off_a = a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset;
+                    TEST(off_a > off_b);
+                    uint32_t ft0 = pane_now_ms(&w);
+                    w.paint(&w, &perf_c);
+                    uint32_t ft1 = pane_now_ms(&w);
+                    TEST(ft1 >= ft0);
+                    double dt = (double)(ft1 - ft0);
+                    sum_ms += dt;
+                    if (dt > max_ms) max_ms = dt;
+                    frames++;
+                    TEST(a.pane.measure_count > 0 && a.pane.measure_count < 25);
+                    TEST(a.pane.layout_count > 0 && a.pane.layout_count < 40);
+                }
+                w.event(&w, &(im_event){.kind = IM_POINTER_UP, .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .x = tx, .y = ty + span});
+                TEST(frames == 10);
+                double avg_ms = sum_ms / (double)frames;
+                if (avg_ms > worst_avg) worst_avg = avg_ms;
+                if (max_ms > worst_max) worst_max = max_ms;
+                TEST(a.pane.prefix_rebuilds == rb_before);
+                TEST(a.pane.height_ops - ops_before <= 4500);
+                if (list_i == 0 && d == 0) {
+                    /* Changing actions_index across 20 rows (plus pointer hover moves) must do 0 full rebuilds. */
+                    uint32_t ops_act = a.pane.height_ops;
+                    for (int f = 0; f < 20; f++) {
+                        a.pane.actions_index = (f * 37) % 1000;
+                        w.paint(&w, &perf_c);
+                    }
+                    for (int f = 0; f < 6; f++) {
+                        int hy = px_of_dip(a.pane.list_rect.top + (24 + f * 60) * IM_ONE, a.dpi);
+                        w.event(&w, &(im_event){.kind = IM_POINTER_MOVE, .x = lx, .y = hy});
+                        w.paint(&w, &perf_c);
+                    }
+                    TEST(a.pane.prefix_rebuilds == rb_before);
+                    TEST(a.pane.height_ops - ops_act <= 900);
+                    a.pane.actions_index = -1;
+                    w.paint(&w, &perf_c);
+                }
+                im_text msg = {0};
+                im_add(&msg, list_i == 0 ? "pane hist " : "pane mem ");
+                im_add_number(&msg, (unsigned)(dpis[d] * 100 / 96), 1);
+                im_add(&msg, "% @");
+                im_add_number(&msg, hz, 1);
+                im_add(&msg, "Hz budget_ms=");
+                im_add_number(&msg, (unsigned)(budget_ms + 0.5), 1);
+                im_add(&msg, " avg_ms=");
+                im_add_number(&msg, (unsigned)(avg_ms + 0.5), 1);
+                im_add(&msg, " max_ms=");
+                im_add_number(&msg, (unsigned)(max_ms + 0.5), 1);
+                im_add(&msg, "\n");
+                im_print(msg.data);
+                im_text_free(&msg);
+                TEST(avg_ms < budget_ms && max_ms < budget_ms);
+                im_free(perf_c.pixels);
             }
+            (void)worst_avg; (void)worst_max;
         }
         a.pane.tab = PANE_TAB_HISTORY;
         a.dpi = saved_dpi;
@@ -4059,42 +4159,162 @@ static void pane_tests(void) {
         test_pl = saved_pl;
         pane_paint_now(&w);
     }
-    /* Gap 7: exact post-deletion surviving anchor and displacement across 96, 144, and 192 DPI. */
+    /* Gap 7: exact post-deletion rendered position, partial-row clipping, bottom clamp & scroll_div boundary (100-300%). */
     {
         int saved_dpi = a.dpi, saved_w = a.width, saved_h = a.height;
         im_window_placement saved_pl = test_pl;
-        static const int dpis[3] = {96, 144, 192};
-        for (int d = 0; d < 3; d++) {
+        static const int dpis[5] = {96, 144, 192, 240, 288};
+        for (int d = 0; d < 5; d++) {
             a.dpi = dpis[d];
             a.width = 560 * a.dpi / 96;
             a.height = 540 * a.dpi / 96;
             test_pl.width = a.width;
             test_pl.height = a.height;
             a.pane.tab = PANE_TAB_HISTORY;
-            pane_paint_now(&w);
+            a.pane.docked = true;
+            a.pane.has_focus = true;
+            a.pane.focus_part = PANE_PART_ENTRY;
+            a.pane.focus_index = 0;
+            a.pane.actions_index = -1;
+            im_canvas perf_c = {.width = a.width, .height = a.height, .scale = (float)a.dpi / 96.0f,
+                                .pixels = im_alloc((size_t)a.width * (size_t)a.height * 4)};
+            TEST(perf_c.pixels != NULL);
+            if (!perf_c.pixels) continue;
+            perf_c.full_redraw = true;
+            /* Reference unclipped strip strictly above list_rect.top at scroll=0. */
+            key(&w, 36, 0); /* Home */
+            w.paint(&w, &perf_c);
+            int top_px = px_of_dip(a.pane.list_rect.top, a.dpi);
+            int l_px = px_of_dip(a.pane.list_rect.left, a.dpi);
+            int r_px = px_of_dip(a.pane.list_rect.right, a.dpi);
+            int strip_h = 3;
+            TEST(top_px >= strip_h && r_px > l_px && r_px <= a.width);
+            size_t strip_bytes = (size_t)(r_px - l_px) * (size_t)strip_h * 4;
+            uint8_t *ref_strip = im_alloc(strip_bytes);
+            TEST(ref_strip != NULL);
+            if (ref_strip) {
+                for (int sy = 0; sy < strip_h; sy++)
+                    memcpy(ref_strip + (size_t)sy * (size_t)(r_px - l_px) * 4,
+                           (uint8_t *)perf_c.pixels + ((size_t)(top_px - strip_h + sy) * (size_t)a.width + (size_t)l_px) * 4,
+                           (size_t)(r_px - l_px) * 4);
+            }
+            /* Scroll so row 500 is partially clipped at top of list_rect. */
             int64_t base_h = a.pane.cache_base_h;
             TEST(base_h > 0 && history_count(&a.history) > 505);
-            char next_val[HISTORY_RESULT_MAX];
-            txt_set(next_val, sizeof next_val, history_get(&a.history, 501)->result);
-            int64_t target = 500 * base_h;
-            a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset =
-                (im_fixed)(target / (a.pane.scroll_div > 0 ? a.pane.scroll_div : 1));
+            char del_val[HISTORY_RESULT_MAX], next_val[HISTORY_RESULT_MAX], next2_val[HISTORY_RESULT_MAX];
+            calculator_format_value(&a.format, &history_get(&a.history, 500)->exact,
+                                    history_get(&a.history, 500)->places, del_val, sizeof del_val);
+            calculator_format_value(&a.format, &history_get(&a.history, 501)->exact,
+                                    history_get(&a.history, 501)->places, next_val, sizeof next_val);
+            calculator_format_value(&a.format, &history_get(&a.history, 502)->exact,
+                                    history_get(&a.history, 502)->places, next2_val, sizeof next2_val);
+            int64_t target = 500 * base_h + base_h / 2;
+            im_fixed view_target = (im_fixed)(target / (a.pane.scroll_div > 0 ? a.pane.scroll_div : 1));
+            (void)im_scroll_view_scroll_to(&a.pane.scroll, 0, view_target, IM_SCROLLER_PAST_POINTS, im_host_now_ms(&a.host));
             a.pane.tab_scroll[PANE_TAB_HISTORY] = target;
-            pane_paint_now(&w);
+            a.pane.focus_part = PANE_PART_ENTRY;
+            a.pane.focus_index = 500;
+            a.pane.actions_index = 500;
+            w.paint(&w, &perf_c);
             im_fixed before_off = a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset;
-            TEST(history_remove(&a.history, 500));
-            calculator_bump_list(&a);
-            side_pane_on_list_mutation(&w);
-            pane_paint_now(&w);
+            im_fixed y500_b = -1, y501_b = -1, y502_b = -1;
+            for (int li = 0; li < a.pane.layout_count; li++) {
+                if (txt_eq(a.pane.layout_text[li], del_val)) y500_b = a.pane.layout_items[li].y;
+                if (txt_eq(a.pane.layout_text[li], next_val)) y501_b = a.pane.layout_items[li].y;
+                if (txt_eq(a.pane.layout_text[li], next2_val)) y502_b = a.pane.layout_items[li].y;
+            }
+            /* Value text starts below list_rect.top by expr_h + 8 - base_h/2; verify row 500 top is above list_rect.top. */
+            im_fixed row500_top_b = y500_b - (8 * IM_ONE + (20 * IM_ONE));
+            TEST(y500_b >= 0 && y501_b == y500_b + base_h && y502_b == y501_b + base_h);
+            TEST(row500_top_b < a.pane.list_rect.top);
+            if (ref_strip) {
+                for (int sy = 0; sy < strip_h; sy++)
+                    TEST(memcmp(ref_strip + (size_t)sy * (size_t)(r_px - l_px) * 4,
+                                (uint8_t *)perf_c.pixels + ((size_t)(top_px - strip_h + sy) * (size_t)a.width + (size_t)l_px) * 4,
+                                (size_t)(r_px - l_px) * 4) == 0);
+            }
+            /* Delete row 500 through live pane Delete key. */
+            key(&w, 46, 0);
+            w.paint(&w, &perf_c);
             im_fixed after_off = a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset;
             TEST(!a.failed && after_off == before_off);
             TEST(txt_eq(history_get(&a.history, 500)->result, next_val));
-            bool saw_anchor = false;
+            im_fixed y500_a = -1, y501_a = -1;
             for (int li = 0; li < a.pane.layout_count; li++) {
-                if (txt_eq(a.pane.layout_text[li], next_val)) saw_anchor = true;
+                if (txt_eq(a.pane.layout_text[li], next_val)) y500_a = a.pane.layout_items[li].y;
+                if (txt_eq(a.pane.layout_text[li], next2_val)) y501_a = a.pane.layout_items[li].y;
             }
-            TEST(saw_anchor);
+            TEST(y500_a == y500_b && y501_a == y501_b);
+            if (ref_strip) {
+                for (int sy = 0; sy < strip_h; sy++)
+                    TEST(memcmp(ref_strip + (size_t)sy * (size_t)(r_px - l_px) * 4,
+                                (uint8_t *)perf_c.pixels + ((size_t)(top_px - strip_h + sy) * (size_t)a.width + (size_t)l_px) * 4,
+                                (size_t)(r_px - l_px) * 4) == 0);
+                im_free(ref_strip);
+            }
+            /* Bottom-most deletion at max scroll clamps cleanly and keeps predecessor visible inside list_rect. */
+            uint32_t cnt_b = history_count(&a.history);
+            char prev_last[HISTORY_RESULT_MAX];
+            calculator_format_value(&a.format, &history_get(&a.history, cnt_b - 2)->exact,
+                                    history_get(&a.history, cnt_b - 2)->places, prev_last, sizeof prev_last);
+            key(&w, 35, 0); /* End */
+            w.paint(&w, &perf_c);
+            key(&w, 46, 0); /* Delete last entry */
+            w.paint(&w, &perf_c);
+            im_fixed prev_y = -1, prev_h = 0;
+            for (int li = 0; li < a.pane.layout_count; li++) {
+                if (txt_eq(a.pane.layout_text[li], prev_last)) {
+                    prev_y = a.pane.layout_items[li].y;
+                    prev_h = a.pane.layout_items[li].height;
+                }
+            }
+            TEST(prev_y >= a.pane.list_rect.top && prev_y + prev_h <= a.pane.list_rect.bottom);
+            int64_t max_l_end = a.pane.content_h - (a.pane.list_rect.bottom - a.pane.list_rect.top);
+            if (max_l_end < 0) max_l_end = 0;
+            int64_t div_end = a.pane.scroll_div > 0 ? a.pane.scroll_div : 1;
+            int64_t cur_l_end = (int64_t)a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset * div_end;
+            TEST(cur_l_end <= max_l_end + div_end);
+            im_free(perf_c.pixels);
         }
+        /* Dedicated scroll_div boundary deletion test (scroll_div 2 -> 1). */
+        history_clear(&a.history);
+        for (int i = 1; i <= 265; i++) {
+            char num_s[32];
+            add_u64_str(num_s, sizeof num_s, (uint64_t)i);
+            Num v = num_from_i64(i);
+            TEST(history_add(&a.history, HISTORY_STANDARD, num_s, num_s, &v) == CALC_OK);
+            num_free(&v);
+        }
+        calculator_bump_list(&a);
+        side_pane_on_list_mutation(&w);
+        a.dpi = 96; a.width = 560; a.height = 540;
+        test_pl.width = a.width; test_pl.height = a.height;
+        a.pane.tab = PANE_TAB_HISTORY;
+        pane_paint_now(&w);
+        TEST(a.pane.scroll_div >= 2);
+        int64_t base_h = a.pane.cache_base_h;
+        int64_t near_end_l = (int64_t)15000 * IM_ONE;
+        int64_t max_l_init = a.pane.content_h - (a.pane.list_rect.bottom - a.pane.list_rect.top);
+        if (near_end_l > max_l_init) near_end_l = max_l_init;
+        (void)im_scroll_view_scroll_to(&a.pane.scroll, 0, (im_fixed)(near_end_l / a.pane.scroll_div),
+                                       IM_SCROLLER_PAST_POINTS, im_host_now_ms(&a.host));
+        pane_paint_now(&w);
+        int64_t log_before = (int64_t)a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset * (int64_t)a.pane.scroll_div;
+        a.pane.has_focus = true;
+        a.pane.focus_part = PANE_PART_ENTRY;
+        for (int k = 0; k < 25 && a.pane.scroll_div >= 2; k++) {
+            a.pane.focus_index = 0;
+            key(&w, 46, 0); /* Delete row 0 via live pane action */
+            pane_paint_now(&w);
+        }
+        TEST(a.pane.scroll_div == 1);
+        int64_t log_after = (int64_t)a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset * (int64_t)a.pane.scroll_div;
+        int64_t max_l_after = a.pane.content_h - (a.pane.list_rect.bottom - a.pane.list_rect.top);
+        int64_t expected_after = log_before <= max_l_after ? log_before : max_l_after;
+        int64_t drift = log_after - expected_after;
+        if (drift < 0) drift = -drift;
+        TEST(drift <= 2 * base_h);
+        a.pane.has_focus = false;
         a.dpi = saved_dpi;
         a.width = saved_w;
         a.height = saved_h;
@@ -4186,6 +4406,37 @@ static void pane_tests(void) {
         txt_set(clipboard, sizeof clipboard, "");
         key(&w, 13, 0);
         TEST(txt_eq(clipboard, "12345678901234567890123456789012"));
+        /* Non-ASCII Arabic-Indic regional digits through live pane Copy (History & Memory). */
+        a.format.primary_group = 0;
+        a.format.digit_sub = IM_DIGIT_SUB_NATIONAL;
+        const char *ar_digits[] = {"٠","١","٢","٣","٤","٥","٦","٧","٨","٩"};
+        for (int di = 0; di < 10; di++) txt_set(a.format.digits[di], sizeof a.format.digits[di], ar_digits[di]);
+        txt_set(a.format.decimal_sep, sizeof a.format.decimal_sep, "٫");
+        a.pane.focus_index = 0; /* 1/3 */
+        txt_set(clipboard, sizeof clipboard, "");
+        key(&w, 13, 0);
+        TEST(txt_eq(clipboard, "١/٣"));
+        a.pane.focus_index = 1; /* -42.5 */
+        txt_set(clipboard, sizeof clipboard, "");
+        key(&w, 13, 0);
+        TEST(txt_eq(clipboard, "-٤٢٫٥"));
+        a.pane.focus_index = 2; /* 32-digit max */
+        txt_set(clipboard, sizeof clipboard, "");
+        key(&w, 13, 0);
+        TEST(txt_eq(clipboard, "١٢٣٤٥٦٧٨٩٠١٢٣٤٥٦٧٨٩٠١٢٣٤٥٦٧٨٩٠١٢"));
+        memory_clear(a.calc.memory);
+        Num mem_neg = num_from_decimal_exact("425", 3, true, -1);
+        TEST(memory_write(a.calc.memory, MEM_STORE, 0, &mem_neg) == CALC_OK);
+        num_free(&mem_neg);
+        calculator_bump_list(&a);
+        side_pane_on_list_mutation(&w);
+        a.pane.tab = PANE_TAB_MEMORY;
+        a.pane.focus_part = PANE_PART_ACTION_COPY;
+        a.pane.focus_index = 0;
+        txt_set(clipboard, sizeof clipboard, "");
+        key(&w, 13, 0);
+        TEST(txt_eq(clipboard, "-٤٢٫٥") && a.calc.entering && txt_eq(a.shown, "987"));
+        a.pane.tab = PANE_TAB_HISTORY;
         a.format = saved_fmt;
         a.pane.has_focus = false;
     }
@@ -4228,10 +4479,28 @@ static void pane_tests(void) {
     a.pane.focus_index = 2; /* Programmer UINT64_MAX */
     key(&w, 13, 0);
     TEST(!a.failed && txt_eq(a.shown, "18,446,744,073,709,551,615"));
-    /* Invalid HistoryWord refusal leaves readout and error state unchanged. */
-    Num bad_out = {0};
-    TEST(history_word_to_num(hw_bad, &bad_out) == CALC_INVALID);
-    TEST(a.calc.error == CALC_OK && txt_eq(a.shown, "18,446,744,073,709,551,615"));
+    /* Invalid HistoryWord refusal via both add API and live pane Recall & Copy handlers. */
+    TEST(history_add_word(&a.history, "BAD", "BAD", hw_bad) == CALC_INVALID);
+    TEST(history_add_word(&a.history, "CORRUPT", "CORRUPT", hw) == CALC_OK);
+    a.history.items[(a.history.first + a.history.count - 1) % HISTORY_CAPACITY]->word = hw_bad;
+    calculator_bump_list(&a);
+    side_pane_on_list_mutation(&w);
+    a.notice = NULL;
+    a.pane.has_focus = true;
+    a.pane.focus_part = PANE_PART_ENTRY;
+    a.pane.focus_index = 0;
+    key(&w, 13, 0);
+    TEST(a.notice != NULL && a.calc.error == CALC_OK && txt_eq(a.shown, "18,446,744,073,709,551,615"));
+    a.notice = NULL;
+    txt_set(clipboard, sizeof clipboard, "");
+    a.pane.focus_part = PANE_PART_ACTION_COPY;
+    a.pane.focus_index = 0;
+    key(&w, 13, 0);
+    TEST(a.notice != NULL && txt_eq(clipboard, ""));
+    TEST(history_remove(&a.history, 0));
+    calculator_bump_list(&a);
+    side_pane_on_list_mutation(&w);
+    a.pane.focus_part = PANE_PART_ENTRY;
     a.pane.focus_index = 3; /* Scientific 42 */
     key(&w, 13, 0);
     TEST(!a.failed && txt_eq(a.shown, "42"));

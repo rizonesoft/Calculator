@@ -2,6 +2,7 @@
 #include "colours.h"
 #include "engine.h"
 #include "ui/text.h"
+#include "ui/glyphs.h"
 #include "ui/menu_flyout.h"
 
 #include "controls/title_bar.h"
@@ -43,6 +44,8 @@ typedef struct {
     int body_count, readouts;
     unsigned revision; /* counts each new number or expression */
     Background background;
+    im_glyph_cache glyphs;
+    bool glyphs_ready;
     im_fixed scroll, overflow, expression_overflow;
     bool show_leading;
     im_allocator key_alloc;
