@@ -59,12 +59,12 @@ WINDOW = {  # keys of docs/guide/keys.md, what they do, and the words of src/ th
                                 'activate(window, PAGE_ACTION)'),
     'Alt+H': ('Opens or closes the history and memory pane',
               "if (e->key != 'H' || !calculator_enabled(a, HISTORY)) return false"),
-    'Ctrl+Z': ('Undoes clearing or removing from history or memory while the pane is open',
+    'Ctrl+Z': ('Undoes history or memory removal in the pane, or a Programmer narrowing change when the pane lacks focus',
                "e->key == 'Z'")}
 HEADS = {'docs/guide/standard.md': [('You press', 'It shows')],
          'docs/guide/keys.md': [('Keyboard', 'Button'), ('Keyboard', 'What it does')],
          'docs/guide/files.md': [], 'docs/guide/accessibility.md': []}
-READ = {'docs/guide/standard.md': '4da07a56591b955d', 'docs/guide/keys.md': 'f9e11f906a2fa692',
+READ = {'docs/guide/standard.md': '4da07a56591b955d', 'docs/guide/keys.md': '6662665bf668dbf8',
         'docs/guide/files.md': '41b510a1596b80c3', 'docs/guide/accessibility.md': 'a56da86ac5427690'}
 TAKES = {'dispatch': '5602d56a05602ce3', 'calculator_event': '369803dc00264324',
          'handle_pane_key': '80722090dbcb130a', 'side_pane_event': '6fbba7050732eb39',

@@ -71,6 +71,7 @@ title: "TODO-02 -- Calculator on Windows 11"
 | 35 | §35 | Busy clipboard async retry | §13 | [ ] |
 | 36 | §36 | Scientific diagnostic error hints | §16 | [ ] |
 | 37 | §37 | Programmer carry indicator | §17 | [ ] |
+| 38 | §38 | Programmer persistent shift mode | §17 | [ ] |
 
 ## 1. Keypads of the approved design
 
@@ -1385,6 +1386,30 @@ Scientific currently stores one-step undo snapshots for clear, paste, and recall
 - [ ] Obtain operator approval and update `design/SPEC.md` with exact carry indicator placement, wording, and contrast cue. Done when: operator approval is recorded in `docs/design-proposals.md` and `design/SPEC.md`. Cheaper substitute: adding unapproved chrome to `src/programmer.c`. Source: `docs/reviews/01-calculator/D01-T02-s17-chain1.md` finding 16.
 - [ ] Render the approved `prog.carry` indicator in `src/programmer.c` updating immediately after `ADD`, `SUBTRACT`, shifts, rotates, clear, and recall. Done when: `tests.test_engine.Engine.test_standard` and `check_native.py "Programmer" "Programmer bits"` exit 0. Cheaper substitute: hard-coding `0` or showing colour alone.
 - [ ] Commit: `calculator: programmer carry indicator`
+
+**Test checkpoint:** `python3 -m unittest tests.test_engine.Engine.test_standard` and `python3 tools/check_native.py "Programmer" "Programmer bits" --below-title` exit 0.
+
+## 38. Programmer persistent shift mode
+
+`src/programmer.c` currently opens the shift/rotate context menu on every arithmetic shift (`Asr`) or through-carry rotation (`RCL`, `RCR`). Making the chosen shift mode persistent across subsequent button clicks alters the approved design and needs operator approval first.
+
+**Phase:** 99
+**Needs:** operator, display-session
+**Surface:** yes
+**Fidelity:** `design/SPEC.md` "Pages" and "Acceptance", `design/frames/programmer-light.png`, `design/frames/programmer-dark.png`, `docs/design-proposals.md`.
+**Job:** let the user run repeated arithmetic shifts or through-carry rotations with one activation after selecting a shift mode.
+**Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
+**Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent, Light, Dark, and High Contrast themes, keyboard and pointer mode switching, and Store persistence.
+
+**Build order:**
+
+1. Approve persistent shift-mode selection and button labeling in `design/SPEC.md`. Done when: `design/frames/programmer-{light,dark}.png` and `design/layout.json` reflect the approved mode selector and active state.
+2. Persist the selected shift mode in `src/programmer.c` and apply it on single shift/rotate activation. Done when: `standard-tests` and `check_native.py "Programmer" "Programmer bits"` verify one-click repeated `Asr`/`RCL`/`RCR` and mode persistence.
+
+- [ ] Obtain operator approval and update `design/SPEC.md` with exact shift-mode selector placement, wording, and contrast cue. Done when: operator approval is recorded in `docs/design-proposals.md` and `design/SPEC.md`. Cheaper substitute: changing shift-button behavior unapproved in `src/programmer.c`. Source: `docs/reviews/01-calculator/D01-T02-s17.md` gap 5.
+- [ ] Persist the chosen shift/rotate mode in `src/programmer.c` so subsequent clicks execute it directly while preserving keyboard and context-menu access. Done when: `tests.test_engine.Engine.test_standard` and `check_native.py "Programmer" "Programmer bits"` exit 0. Cheaper substitute: forcing menu reopening on every operation.
+- [ ] Commit: `calculator: programmer persistent shift mode`
 
 **Test checkpoint:** `python3 -m unittest tests.test_engine.Engine.test_standard` and `python3 tools/check_native.py "Programmer" "Programmer bits" --below-title` exit 0.
 

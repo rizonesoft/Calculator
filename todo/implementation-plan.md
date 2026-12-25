@@ -82,7 +82,7 @@ Sections: 2 | Checklist items: 11
 
 ### Phase 99: Manual, operator only
 
-Sections: 7 | Checklist items: 26
+Sections: 8 | Checklist items: 29
 
 | Status | Reference   | Deliverable                         | Needs                     | Items |
 | ------ | ----------- | ----------------------------------- | ------------------------- | ----- |
@@ -93,7 +93,8 @@ Sections: 7 | Checklist items: 26
 | [ ]    | D01 T02 §35 | Busy clipboard async retry          | display-session           | 3     |
 | [ ]    | D01 T02 §36 | Scientific diagnostic error hints   | operator, display-session | 4     |
 | [ ]    | D01 T02 §37 | Programmer carry indicator          | operator, display-session | 3     |
+| [ ]    | D01 T02 §38 | Programmer persistent shift mode    | operator, display-session | 3     |
 
-Progress: 27/53 verified sections, 8 withdrawn, 4 ready to run now.
+Progress: 27/54 verified sections, 8 withdrawn, 4 ready to run now.
 
-Checklist: 192/317 items completed (includes Commit items).
+Checklist: 192/320 items completed (includes Commit items).

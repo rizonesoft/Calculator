@@ -48,6 +48,6 @@ Hold Backspace to repeat it.
 | Menu key, Shift+F10 | Opens the menu of the result once it is chosen; Esc closes it |
 | Esc in the small window | Clears a sum as `C` does, and goes back to the full window once nothing is there |
 | Alt+H | Opens or closes the history and memory pane |
-| Ctrl+Z | Undoes clearing or removing from history or memory while the pane is open |
+| Ctrl+Z | Undoes history or memory removal in the pane, or a Programmer narrowing change when the pane lacks focus |
 
-Standard, Scientific, and Programmer have their buttons so far. In Programmer, `A` to `F` type hex digits, `& | ^ ~ < > % N O L R` trigger bitwise and shift operations, `F5` to `F8` switch bases, and `F2` cycles word size. The other pages open, and are [being built](../../README.md).
+Standard, Scientific, and Programmer have their buttons so far. In Programmer, `A` to `F` type hex digits, `& | ^ ~ < > % N O L R` trigger bitwise and shift operations, `F5` to `F8` switch bases, `F2` cycles word size, and `Ctrl+Z` undoes the last word-size narrowing (while History or Memory pane focus keeps `Ctrl+Z` on pane undo). The other pages open, and are [being built](../../README.md).

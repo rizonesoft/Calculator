@@ -6628,7 +6628,53 @@ static void programmer_tests(void) {
             TEST(b.prog.value == 0x36u);
             calculator_free(&b);
             store_free(rt);
+
+            /* Case C: completed arithmetic, last_op/last_operand, cleared completed expr, and repeated =. */
+            key(&w, 27, 0);
+            key(&w, 117, 0); /* DEC */
+            type(&w, "10+5=");
+            TEST(a.prog.base == 10 && a.prog.value == 15 && a.prog.last_op == PROG_OP_ADD &&
+                 a.prog.last_operand == 5 && a.prog.pending == PROG_OP_NONE);
+            programmer_to_store(&a, st);
+            bytes = NULL; len = 0;
+            TEST(store_encode(st, &bytes, &len) == STORE_OK);
+            rt = NULL;
+            TEST(store_decode(bytes, len, &rt) == STORE_OK);
+            calc_free(bytes);
+            TEST(calculator_init(&b, &wb));
+            TEST(calculator_switch(&wb, PROGRAMMER_PAGE));
+            programmer_from_store(&b, rt);
+            TEST(b.prog.base == 10 && b.prog.value == 15 && b.prog.last_op == PROG_OP_ADD &&
+                 b.prog.last_operand == 5 && b.prog.pending == PROG_OP_NONE && b.prog_ui.expr[0] == 0);
+            key(&wb, 13, 0);
+            TEST(b.prog.value == 20 && txt_eq(b.prog_ui.expr, "15 + 5 ="));
+            calculator_free(&b);
+            store_free(rt);
+
+            /* Case D: restored CALC_DIV_ZERO error and recovery. */
+            key(&w, 27, 0);
+            key(&w, 117, 0); /* DEC */
+            type(&w, "9/0=");
+            TEST(a.prog.error == CALC_DIV_ZERO);
+            programmer_to_store(&a, st);
+            bytes = NULL; len = 0;
+            TEST(store_encode(st, &bytes, &len) == STORE_OK);
+            rt = NULL;
+            TEST(store_decode(bytes, len, &rt) == STORE_OK);
+            calc_free(bytes);
+            TEST(calculator_init(&b, &wb));
+            TEST(calculator_switch(&wb, PROGRAMMER_PAGE));
+            programmer_from_store(&b, rt);
+            TEST(b.prog.error == CALC_DIV_ZERO && txt_eq(b.shown, calc_error_text(CALC_DIV_ZERO)));
+            key(&wb, 27, 0);
+            TEST(b.prog.error == CALC_OK && b.prog.value == 0);
+            type(&wb, "7+8=");
+            TEST(b.prog.value == 15);
+            calculator_free(&b);
+            store_free(rt);
             store_free(st);
+            key(&w, 27, 0);
+            key(&w, 116, 0); /* restore HEX */
         }
     }
 
@@ -6778,6 +6824,37 @@ static void programmer_tests(void) {
         }
         TEST(part_count == 2 && saw_hex && saw_hist);
         a.invalidate = saved_inv;
+    }
+    /* 15. Negative mutation checks: wrong dispatch and stale result detection. */
+    {
+        /* Wrong-dispatch check: verify AND vs OR and ADD vs SUB diverge against exact expected values. */
+        key(&w, 116, 0); /* HEX */
+        key(&w, 27, 0);
+        type(&w, "F0&0F=");
+        uint64_t and_val = a.prog.value;
+        TEST(and_val == 0x00u && txt_eq(a.shown, "0"));
+        key(&w, 27, 0);
+        type(&w, "F0|0F=");
+        uint64_t or_val = a.prog.value;
+        TEST(or_val == 0xFFu && txt_eq(a.shown, "FF") && and_val != or_val);
+        key(&w, 117, 0); /* DEC */
+        key(&w, 27, 0);
+        type(&w, "10+3=");
+        uint64_t add_val = a.prog.value;
+        TEST(add_val == 13u && txt_eq(a.shown, "13"));
+        key(&w, 27, 0);
+        type(&w, "10-3=");
+        uint64_t sub_val = a.prog.value;
+        TEST(sub_val == 7u && txt_eq(a.shown, "7") && add_val != sub_val);
+        /* Stale-result check: mutating a.prog.value without programmer_present leaves stale display text. */
+        key(&w, 116, 0); /* HEX */
+        key(&w, 27, 0);
+        type(&w, "FF+1=");
+        TEST(a.prog.value == 0x100u && txt_eq(a.shown, "100"));
+        a.prog.value = 0x200u;
+        TEST(!txt_eq(a.shown, "200"));
+        programmer_present(&a);
+        TEST(txt_eq(a.shown, "200"));
     }
     a.host.number_format = NULL;
     clock_ms = 0;
