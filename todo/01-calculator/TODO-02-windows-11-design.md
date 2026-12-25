@@ -49,7 +49,7 @@ title: "TODO-02 -- Calculator on Windows 11"
 | 13 | §13 | Copy and paste | §11, T01 §2 | [x] |
 | 14 | §14 | Navigation pane | §11, §5 | [ ] |
 | 15 | §15 | History and memory pane | §11, §3, §2 | [x] |
-| 16 | §16 | Scientific | §13, §15 | [ ] |
+| 16 | §16 | Scientific | §13, §15 | [x] |
 | 17 | §17 | Programmer | §13, §15 | [ ] |
 | 18 | §18 | Converter | §14, §5 | [ ] |
 | 19 | §19 | Date calculation | §14, §4 | [ ] |
@@ -66,6 +66,10 @@ title: "TODO-02 -- Calculator on Windows 11"
 | 30 | §30 | Build and test on GitHub | §31 | [x] |
 | 31 | §31 | The SDK's shared limits | §10, §11 | [x] |
 | 32 | §32 | Per-entry memory arithmetic | §15 | [ ] |
+| 33 | §33 | Scientific live preview | §16 | [ ] |
+| 34 | §34 | Scientific multilevel undo and redo | §16 | [ ] |
+| 35 | §35 | Busy clipboard async retry | §13 | [ ] |
+| 36 | §36 | Scientific diagnostic error hints | §16 | [ ] |
 
 ## 1. Keypads of the approved design
 
@@ -744,9 +748,12 @@ A whole expression, as one writes it.
 - [x] Switch degrees and radians. Done when: the same expression gives both results and the choice is kept. Cheaper substitute: degrees.
 - [x] Take an expression from history and from the clipboard and edit it. Done when: a recalled expression is changed in its middle and worked out anew, and pasted text that is no expression is refused. Cheaper substitute: the result only.
 - [x] Close open brackets at equals and show where an error is. Done when: a table of 40 unfinished expressions passes and the text stays. Cheaper substitute: clearing it.
-- [ ] Commit: `calculator: scientific`
+- [x] Commit: `calculator: scientific`
 
 **Test checkpoint:** `python3 tools/check_native.py "Scientific" --below-title` exits 0 on frames and layouts of the built program in both themes (failing when one element is moved by a pixel), and `engine-tests`, `store-tests`, and `standard-tests` pass all 40 unfinished expressions with exact `error_pos`/`caret`, mid-expression caret editing and `sci_recall_at`, `sci_paste_expression` validation and refusal, every keypad and keyboard function (`%` vs `mod`, `Ctrl+K` = `π`, `root(x,n)`), post-equals transitions and `CALC_MEMORY` rollback, all 5 Memory controls and shortcuts, `DEG`/`RAD` inverse trig and indicator consistency, Scientific persistence round trips, active-page keyboard traversal, scale, and contrast changes.
+
+> **Verified:** 2026-12-25 | §16 | 856a708dfdf15a1c3b6f50c346408a2530521f77
+> **Review:** `docs/reviews/d01-t02-s16.json`
 
 ## 17. Programmer
 
@@ -1222,6 +1229,99 @@ Windows Calculator offers direct `M+` and `M−` actions on each saved memory en
 - [ ] Commit: `calculator: per-entry memory arithmetic`
 
 **Test checkpoint:** `python3 tools/check_native.py "Memory pane" --below-title` exits 0 on frames and layouts of the built program in both themes, and `python3 -m unittest tests.test_engine.Engine.test_engine tests.test_engine.Engine.test_standard` exits 0.
+
+## 33. Scientific live preview
+
+Qalculate! evaluates expressions while typing, whereas `design/SPEC.md` only shows a final result after Equals. Adding an optional live preview row changes the approved Scientific surface and needs operator design approval first.
+
+**Phase:** 99
+**Needs:** operator, display-session
+**Surface:** yes
+**Fidelity:** `design/SPEC.md` "Pages" and "Acceptance", `design/frames/scientific-light.png`, `design/frames/scientific-dark.png`, `design/layout.json`.
+**Job:** preview the result of a valid unfinished Scientific expression before pressing Equals.
+**Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
+**Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; slow or deeply nested expressions, allocation failure, angle changes, and regional number formats while typing.
+
+**Build order:**
+
+1. Approve the optional preview layout in `design/`. Done when: `design/SPEC.md`, `design/calculator.html`, frames, and `design/layout.json` specify preview placement, typography, states, and Settings toggle.
+2. Add bounded non-mutating preview evaluation in `engine/expr.h` and `engine/expr.c`. Done when: `engine-tests` proves preview evaluation never mutates `s->ans`, `s->history`, or `s->error` and aborts cleanly under budget.
+3. Render the preview in `src/scientific.c` gated by the approved setting. Done when: ordinary expressions update within 100 ms and `check_native.py "Scientific"` passes in both themes.
+
+- [ ] Obtain operator approval and update `design/SPEC.md`, `design/calculator.html`, `design/frames/`, and `design/layout.json` for an optional live preview row. Done when: `design/check_design.py` passes and approval is recorded. Cheaper substitute: adding an unapproved line in `src/scientific.c`. Source: `docs/reviews/01-calculator/D01-T02-s16.md` gap 4.
+- [ ] Add a read-only preview evaluator in `engine/expr.h` and `engine/expr.c` that respects `angle`, `ans`, and `SCI_MAX_DEPTH` without mutating state or history. Done when: `engine-tests` verifies valid previews, error suppression on incomplete input, and zero mutation on `CALC_MEMORY`. Cheaper substitute: calling `sci_equals` on every keystroke.
+- [ ] Wire the preview readout in `src/scientific.c` with a 100 ms latency budget, regional formatting, and toggle support. Done when: `standard-tests` proves preview updates within 100 ms, hides on errors or when disabled, and matches `Equals` results. Cheaper substitute: unformatted ASCII preview.
+- [ ] Verify frames across Light, Dark, and High Contrast themes. Done when: `python3 tools/check_native.py "Scientific" --below-title` exits 0 and `tests.test_engine.Engine.test_standard` exits 0. Cheaper substitute: checking Light 100 percent only.
+- [ ] Commit: `calculator: scientific live preview`
+
+**Test checkpoint:** `python3 tools/check_native.py "Scientific" --below-title` exits 0 and `python3 -m unittest tests.test_engine.Engine.test_engine tests.test_engine.Engine.test_standard` exits 0.
+
+## 34. Scientific multilevel undo and redo
+
+Scientific currently stores one-step undo snapshots for clear, paste, and recall. Ordinary typing, deletion, and multi-step `Ctrl+Z`/`Ctrl+Y` editing recovery need a bounded undo stack.
+
+**Phase:** 99
+**Needs:** display-session
+**Surface:** no
+**Threat model:** Windows 11 on x64 through the pinned SDK; long expressions, repeated edits, `CALC_MEMORY` allocation failure while recording snapshots, and pane `Ctrl+Z` focus handoff.
+
+**Build order:**
+
+1. Add a bounded undo/redo stack in `src/scientific.c` holding at least 20 expression and caret snapshots. Done when: typing, deletion, clear, paste, and recall push reversible snapshots and free cleanly on teardown.
+2. Wire `Ctrl+Z` and `Ctrl+Y` in `src/scientific.c` while yielding to focused History/Memory pane undo. Done when: `standard-tests` proves 20-step undo/redo with exact `text`, `caret`, `ans`, `prev_ans`, and `angle` restoration.
+
+- [ ] Replace the single `SciUndo` slot in `src/standard.h` and `src/scientific.c` with a bounded ring holding at least 20 snapshots, aborting cleanly on `CALC_MEMORY` without discarding existing history. Done when: `standard-tests` proves 20 reversible edits, redo invalidation on new input, and zero live bytes at exit. Cheaper substitute: keeping one-step undo only. Source: `docs/reviews/01-calculator/D01-T02-s16.md` gap 5.
+- [ ] Wire `Ctrl+Z` and `Ctrl+Y` in `scientific_key` in `src/scientific.c` so History/Memory pane focus keeps ownership of pane `Ctrl+Z`. Done when: `standard-tests` verifies pane undo wins when the pane has focus and Scientific undo/redo wins otherwise. Cheaper substitute: omitting `Ctrl+Y` redo.
+- [ ] Commit: `calculator: scientific multilevel undo`
+
+**Test checkpoint:** `python3 -m unittest tests.test_engine.Engine.test_standard` exits 0.
+
+## 35. Busy clipboard async retry
+
+`src/clipboard.c:189` retries busy Windows clipboard calls synchronously up to three times at 500 ms each, which can block the input thread for up to 1.5 seconds when another application holds the clipboard.
+
+**Phase:** 99
+**Needs:** display-session
+**Surface:** no
+**Threat model:** Windows 11 on x64 through the pinned SDK; another program holds the clipboard continuously, user cancels or switches page mid-retry, or clipboard contents change before retry completes.
+
+**Build order:**
+
+1. Move busy clipboard retries onto a non-blocking timer or cancellable worker in `src/clipboard.c`. Done when: input-thread blocking stays under 50 ms per clipboard action and cancellation drops stale retries.
+2. Add isolated busy-clipboard timing and cancellation tests in `tests/standard_tests.c`. Done when: continuous busy failure surfaces the existing notice with unchanged calculation state and zero leaks.
+
+- [ ] Replace the synchronous 3x500 ms loop in `src/clipboard.c` with non-blocking cancellable retry scheduling keeping input-thread blocking under 50 ms and cancelling on focus/page switch or newer clipboard request. Done when: `standard-tests` proves `< 50 ms` dispatch latency under a busy double, cancellation safety, and clean error notices. Cheaper substitute: dropping retries without waiting. Source: `docs/reviews/01-calculator/D01-T02-s16.md` gap 6.
+- [ ] Verify unchanged calculation state, copy-result notices, and zero live bytes after busy failure and eventual retry success. Done when: `tests.test_window.Window.test_clipboard_isolated` and `Engine.test_standard` exit 0. Cheaper substitute: skipping isolated transport tests.
+- [ ] Commit: `calculator: async busy clipboard retry`
+
+**Test checkpoint:** `python3 -m unittest tests.test_window.Window.test_clipboard_isolated tests.test_engine.Engine.test_standard` exits 0.
+
+## 36. Scientific diagnostic error hints
+
+`design/SPEC.md` line 113 limits Scientific error copy to the five generic engine messages (`Invalid input`, `Unfinished expression`, and so on). Adding specific actionable hints (missing operand, unknown function, wrong argument count, invalid domain) changes the approved design copy and needs operator approval first.
+
+**Phase:** 99
+**Needs:** operator, display-session
+**Surface:** yes
+**Fidelity:** `design/SPEC.md` "Pages" and "Acceptance", `design/frames/scientific-light.png`, `design/frames/scientific-dark.png`, `docs/design-proposals.md`.
+**Job:** tell the user what is wrong and how to fix it at the marked error position.
+**Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
+**Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent, long localized hints, Light, Dark, and High Contrast themes, and error-state persistence.
+
+**Build order:**
+
+1. Approve specific diagnostic message copy in `design/SPEC.md`. Done when: all four categories (missing operand, unknown function, wrong argument count, invalid domain) have approved wording and fallback to `Invalid input`.
+2. Add optional diagnostic code output in `engine/expr.h` and `engine/expr.c`. Done when: `engine-tests` classifies all four categories accurately without changing existing `calc_error_text` values or error positions.
+3. Render the approved hints in `src/scientific.c` with truncation-free fit and verify both themes. Done when: `standard-tests` and `check_native.py` pass across Light, Dark, and High Contrast themes.
+
+- [ ] Obtain operator approval and update `design/SPEC.md` with exact copy for missing operands, unknown functions, incorrect argument counts, and invalid domains while retaining `Invalid input` fallback. Done when: operator approval is recorded in `docs/design-proposals.md` and `design/SPEC.md`. Cheaper substitute: replacing approved messages unapproved in `src/scientific.c`. Source: `docs/reviews/01-calculator/D01-T02-s16.md` gap 7.
+- [ ] Add typed diagnostic classification in `engine/expr.h` and `engine/expr.c` preserving existing `error` codes, `error_pos`, and `CALC_MEMORY` rollback. Done when: `engine-tests` verifies all four categories and unchanged persistence compatibility. Cheaper substitute: parsing English strings in `src/scientific.c`.
+- [ ] Display the approved hints in `src/scientific.c` and verify sizing, clipping, Light, Dark, and High Contrast rendering. Done when: `tests.test_engine.Engine.test_standard` exits 0 and `check_native.py "Scientific"` passes. Cheaper substitute: unmeasured fixed font size.
+- [ ] Commit: `calculator: scientific diagnostic hints`
+
+**Test checkpoint:** `python3 -m unittest tests.test_engine.Engine.test_engine tests.test_engine.Engine.test_standard` exits 0.
 
 ## Verification
 

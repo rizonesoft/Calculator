@@ -51,7 +51,7 @@ Sections: 35 | Checklist items: 231
 | [x]    | D01 T02 §13 | Copy and paste                              | display-session, menus, clipboard | 7     |
 | [ ]    | D01 T02 §14 | Navigation pane                             | display-session, nav              | 6     |
 | [x]    | D01 T02 §15 | History and memory pane                     | display-session, scroll           | 14    |
-| [ ]    | D01 T02 §16 | Scientific                                  | display-session, text             | 7     |
+| [x]    | D01 T02 §16 | Scientific                                  | display-session, text             | 7     |
 | [ ]    | D01 T02 §17 | Programmer                                  | display-session, menus            | 8     |
 | [ ]    | D01 T02 §18 | Converter                                   | display-session, menus            | 6     |
 | [ ]    | D01 T02 §19 | Date calculation                            | display-session, dates, menus     | 6     |
@@ -82,13 +82,17 @@ Sections: 2 | Checklist items: 11
 
 ### Phase 99: Manual, operator only
 
-Sections: 2 | Checklist items: 8
+Sections: 6 | Checklist items: 23
 
-| Status | Reference   | Deliverable                 | Needs                     | Items |
-| ------ | ----------- | --------------------------- | ------------------------- | ----- |
-| [ ]    | D01 T02 §28 | The operator's look         | operator                  | 3     |
-| [ ]    | D01 T02 §32 | Per-entry memory arithmetic | operator, display-session | 5     |
+| Status | Reference   | Deliverable                         | Needs                     | Items |
+| ------ | ----------- | ----------------------------------- | ------------------------- | ----- |
+| [ ]    | D01 T02 §28 | The operator's look                 | operator                  | 3     |
+| [ ]    | D01 T02 §32 | Per-entry memory arithmetic         | operator, display-session | 5     |
+| [ ]    | D01 T02 §33 | Scientific live preview             | operator, display-session | 5     |
+| [ ]    | D01 T02 §34 | Scientific multilevel undo and redo | display-session           | 3     |
+| [ ]    | D01 T02 §35 | Busy clipboard async retry          | display-session           | 3     |
+| [ ]    | D01 T02 §36 | Scientific diagnostic error hints   | operator, display-session | 4     |
 
-Progress: 26/48 verified sections, 8 withdrawn, 3 ready to run now.
+Progress: 27/52 verified sections, 8 withdrawn, 4 ready to run now.
 
-Checklist: 183/298 items completed (includes Commit items).
+Checklist: 184/313 items completed (includes Commit items).

@@ -1,0 +1,110 @@
+{
+  "ref": "D01 T02 \u00a716",
+  "title": "Scientific",
+  "implementation_sha": "856a708dfdf15a1c3b6f50c346408a2530521f77",
+  "date": "2026-12-25",
+  "reviews": [
+    {
+      "round": 1,
+      "report": "docs/reviews/01-calculator/D01-T02-s16.md",
+      "verdict": "fixed",
+      "writer_model": "gemini-pro-orchestrator-neon"
+    }
+  ],
+  "checks": [
+    "tools/check_native.py \"Scientific\" --below-title -> 2 frames and 1 layouts match, and every planted difference is caught",
+    "Engine.test_engine (1448089 checks, 0 failed) + test_store + test_standard + test_public + GH build.yml https://github.com/rizonesoft/Calculator/actions/runs/51840018829 -> success"
+  ],
+  "completion": {
+    "report": "docs/reviews/01-calculator/D01-T02-s16.md",
+    "verdict": "filed",
+    "candidate": "856a708dfdf15a1c3b6f50c346408a2530521f77",
+    "reviewer": "astra",
+    "model": "gpt-6.3-astra",
+    "filed": [
+      "D01 T02 \u00a723",
+      "D01 T02 \u00a733",
+      "D01 T02 \u00a734",
+      "D01 T02 \u00a735",
+      "D01 T02 \u00a736"
+    ],
+    "writer_model": "gemini-pro-orchestrator-neon"
+  },
+  "rounds_spent": 1,
+  "round_cap": 33,
+  "plan": {
+    "report": "docs/reviews/01-calculator/D01-T02-s16.md",
+    "candidate": "b4b45c61fbe62815706a158c54c993d02e9aadb4",
+    "reviewer": "astra",
+    "model": "gpt-6.3-astra",
+    "effort": "medium",
+    "lenses": [
+      "plan"
+    ],
+    "writer_model": "gemini-pro-orchestrator-neon"
+  },
+  "schedule_sha": "b4b45c61fbe62815706a158c54c993d02e9aadb4",
+  "schedule": {
+    "policy": "three-pass",
+    "pass_cap": 33,
+    "blocking": [
+      "P1",
+      "P2"
+    ],
+    "finding_classes": true,
+    "recurrence_cap": 3,
+    "replan_cap": 2,
+    "threat_model": true,
+    "plan": {
+      "effort": "medium",
+      "lenses": [
+        "plan"
+      ]
+    },
+    "rounds": [
+      {
+        "effort": "medium",
+        "lenses": [
+          "adversarial",
+          "integration",
+          "source-defect",
+          "consistency",
+          "quality",
+          "optimization",
+          "design"
+        ]
+      }
+    ],
+    "completion": {
+      "effort": "low",
+      "lenses": [
+        "plan-delivery",
+        "record",
+        "excellence"
+      ]
+    },
+    "reconciliation": {
+      "effort": "low",
+      "lenses": [
+        "adversarial",
+        "integration",
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "lenses": {
+      "thread-safety": "Which state is reached from two threads (UI, worker, callback, timer) without one lock or atomic owning it, and which lock order, wait, cancellation or teardown can deadlock or run after its owner is gone?",
+      "memory-safety": "Which pointer, reference, view, handle or iterator can outlive what it refers to, and which size, index or cast is trusted unchecked?"
+    }
+  },
+  "passes_spent": 4,
+  "pass_cap": 33,
+  "writer_model": "gemini-pro-orchestrator-neon",
+  "reconciliations": [
+    {
+      "run": "2026-12-25T20:01:02Z",
+      "candidate": "856a708dfdf15a1c3b6f50c346408a2530521f77",
+      "writer_model": "gemini-pro-orchestrator-neon"
+    }
+  ]
+}

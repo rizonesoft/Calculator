@@ -282,9 +282,9 @@ class Public(unittest.TestCase):
             return [name for name in works if name.lower().replace(' ', '-') not in named]
         text, page = read('README.md'), json.loads(read('app.json'))['page']
         self.assertEqual(missing(text, page), [])
-        self.assertEqual(missing(text.replace('| Scientific | 🚧 |', '| Scientific | ✅ |'), page), ['Scientific'])
+        self.assertEqual(missing(text.replace('| Programmer | 🚧 |', '| Programmer | ✅ |'), page), ['Programmer'])
         shots = page['screenshots']
-        self.assertEqual(missing(text, {'screenshots': []}), [name for name in ('Standard', 'History', 'Keep on top')
+        self.assertEqual(missing(text, {'screenshots': []}), [name for name in ('Standard', 'Scientific', 'History', 'Keep on top')
                                                               if f'| {name} | ✅ |' in text])
         works = text.replace('| Keep on top | 🚧 |', '| Keep on top | ✅ |')
         self.assertEqual(missing(works, page), [])
@@ -430,13 +430,13 @@ class Public(unittest.TestCase):
         self.assertEqual(wrong_pages(text.replace('| History |', '| Past |'), plan), ['History', 'Past'])
         twice = text.replace('| Scientific |', '| Scientific | 📋 | Not in the window yet. |\n| Scientific |')
         self.assertEqual(wrong_pages(twice, plan), ['Scientific'])
-        later = re.sub(r'(\| 16 \| §16 \|.*\|) \[ \] \|', r'\1 [x] |', plan)
-        self.assertEqual(wrong_pages(text, later), ['Scientific'])  # The page falls behind when a section is done.
-        boast = text.replace('Opens and takes typed sums. Its keys are not there yet.', 'Fully working.')
-        self.assertEqual(wrong_pages(boast, plan), ['Scientific'])
-        for right, wrong in (('| Scientific | 🚧', '| Scientific | 📋'), ('| Scientific | 🚧', '| Scientific | ❓'),
-                             ('Opens and takes typed sums. Its', 'Not in the window yet. Its')):
-            self.assertEqual(wrong_pages(text.replace(right, wrong), plan), ['Scientific'])
+        later = re.sub(r'(\| 17 \| §17 \|.*\|) \[ \] \|', r'\1 [x] |', plan)
+        self.assertEqual(wrong_pages(text, later), ['Programmer'])  # The page falls behind when a section is done.
+        boast = text.replace('Opens and takes typed decimal digits. Its keys, bases and bits are not there yet.', 'Fully working.')
+        self.assertEqual(wrong_pages(boast, plan), ['Programmer'])
+        for right, wrong in (('| Programmer | 🚧', '| Programmer | 📋'), ('| Programmer | 🚧', '| Programmer | ❓'),
+                             ('Opens and takes typed decimal digits. Its', 'Not in the window yet. Its')):
+            self.assertEqual(wrong_pages(text.replace(right, wrong), plan), ['Programmer'])
         self.assertEqual(wrong_pages(text.replace('| Settings | 📋', '| Settings | 🚧'), plan), ['Settings'])
         for page in opened() - {'Standard'}:  # A page that opens is never said to be missing.
             gone = re.sub(rf'(\| {page} \|) [🚧✅] \| .+ \|', r'\1 📋 | Not in the window yet. |', text)
