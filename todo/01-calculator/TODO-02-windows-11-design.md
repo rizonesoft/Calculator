@@ -739,11 +739,11 @@ A whole expression, as one writes it.
 2. Add `src/scientific.c` and integrate `src/standard.h`, `src/standard.c`, `src/paint.c`, `src/clipboard.c`, `src/side_pane.c`, `src/capture.c`, and `CMakeLists.txt`. Done when: `check_native.py "Scientific"` and `standard-tests` pass.
 
 - [x] Build with an SDK that has digits of one width and tracking, by moving `sdk.json` to a green commit in a commit of its own when the pinned one lacks it. Done when: `python3 tools/sdk_ready.py --pinned text` exits 0 and the build passes. Cheaper substitute: an unpinned copy.
-- [ ] Show and edit the whole expression in `src/scientific.c`. Done when: the state Scientific passes and the caret goes to any place in it. Cheaper substitute: the last number.
-- [ ] Insert each function, constant and bracket by key and by keyboard. Done when: the engine's whole function list is reached, cube root, n-th root and Ans by typing. Cheaper substitute: the keys only.
-- [ ] Switch degrees and radians. Done when: the same expression gives both results and the choice is kept. Cheaper substitute: degrees.
-- [ ] Take an expression from history and from the clipboard and edit it. Done when: a recalled expression is changed in its middle and worked out anew, and pasted text that is no expression is refused. Cheaper substitute: the result only.
-- [ ] Close open brackets at equals and show where an error is. Done when: a table of 40 unfinished expressions passes and the text stays. Cheaper substitute: clearing it.
+- [x] Show and edit the whole expression in `src/scientific.c`. Done when: the state Scientific passes and the caret goes to any place in it. Cheaper substitute: the last number.
+- [x] Insert each function, constant and bracket by key and by keyboard. Done when: the engine's whole function list is reached, cube root, n-th root and Ans by typing. Cheaper substitute: the keys only.
+- [x] Switch degrees and radians. Done when: the same expression gives both results and the choice is kept. Cheaper substitute: degrees.
+- [x] Take an expression from history and from the clipboard and edit it. Done when: a recalled expression is changed in its middle and worked out anew, and pasted text that is no expression is refused. Cheaper substitute: the result only.
+- [x] Close open brackets at equals and show where an error is. Done when: a table of 40 unfinished expressions passes and the text stays. Cheaper substitute: clearing it.
 - [ ] Commit: `calculator: scientific`
 
 **Test checkpoint:** `python3 tools/check_native.py "Scientific" --below-title` exits 0 on frames and layouts of the built program in both themes (failing when one element is moved by a pixel), and `engine-tests`, `store-tests`, and `standard-tests` pass all 40 unfinished expressions with exact `error_pos`/`caret`, mid-expression caret editing and `sci_recall_at`, `sci_paste_expression` validation and refusal, every keypad and keyboard function (`%` vs `mod`, `Ctrl+K` = `π`, `root(x,n)`), post-equals transitions and `CALC_MEMORY` rollback, all 5 Memory controls and shortcuts, `DEG`/`RAD` inverse trig and indicator consistency, Scientific persistence round trips, active-page keyboard traversal, scale, and contrast changes.

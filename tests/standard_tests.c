@@ -5479,6 +5479,20 @@ static void scientific_tests(void) {
     key(&w, 'V', IM_MOD_CTRL);
     TEST(txt_eq(a.sci.text, "2+") && a.notice && txt_eq(a.notice, "Syntax error"));
 
+    /* Completion gap 1: Scientific clipboard paste rejects control chars (including tab, LF, DEL). */
+    key(&w, 27, 0);
+    type(&w, "9+9");
+    key(&w, 27, 0); /* seed valid sci_undo = "9+9" */
+    TEST(a.sci_undo.valid && txt_eq(a.sci_undo.text, "9+9"));
+    type(&w, "2+");
+    static const char *const bad_ctrl[] = {"1\t+\t2", "1\n+2", "1\x7f+2"};
+    for (int bi = 0; bi < 3; bi++) {
+        txt_set(clipboard, sizeof clipboard, bad_ctrl[bi]);
+        key(&w, 'V', IM_MOD_CTRL);
+        TEST(txt_eq(a.sci.text, "2+") && a.sci.caret == 2 && a.notice && txt_eq(a.notice, "Syntax error") &&
+             a.sci_undo.valid && txt_eq(a.sci_undo.text, "9+9"));
+    }
+
     /* Round 1 #2: pasting +3+4 after finished 5 replaces instead of continuing ans. */
     key(&w, 27, 0);
     type(&w, "5");

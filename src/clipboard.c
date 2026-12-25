@@ -100,9 +100,11 @@ static int copy_text(Calculator *a, char **text) {
     return format_raw_regional(&a->format, raw, text);
 }
 
-static bool has_nul(const char *s, size_t n) {
-    for (size_t i = 0; i < n; i++)
-        if (!s[i]) return true;
+static bool has_control(const char *s, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        unsigned char c = (unsigned char)s[i];
+        if (c < 32 || c == 127) return true;
+    }
     return false;
 }
 
@@ -198,8 +200,9 @@ void calculator_clipboard(im_window *window, bool paste) {
         return;
     }
     Num value = {0};
+    bool sci_ctrl = sci && (!len || has_control(text, len));
     if (len >= TEXT_CAP) err = CALC_OVERFLOW;
-    else if (sci && (!len || has_nul(text, len))) err = CALC_SYNTAX;
+    else if (sci_ctrl) err = CALC_SYNTAX;
     else {
         err = regional(&a->format, text, len, &value);
         if (err == CALC_SYNTAX) err = display_read_exchange(text, len, &value);
@@ -216,7 +219,7 @@ void calculator_clipboard(im_window *window, bool paste) {
             return;
         }
         if (!err) err = sci_recall_at(&a->sci, &value);
-        else if (err == CALC_SYNTAX || err == CALC_DIV_ZERO) {
+        else if (!sci_ctrl && (err == CALC_SYNTAX || err == CALC_DIV_ZERO)) {
             char norm[SCI_MAX_EXPRESSION + 16];
             size_t norm_len = 0;
             err = normalize_sci_expr(&a->format, text, len, norm, sizeof norm, &norm_len);
