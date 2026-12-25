@@ -12,8 +12,9 @@ static int failures, reads, writes;
 static char clipboard[230000];
 static bool busy;
 static int busy_attempts;
+static im_clipboard_error test_clip_err = IM_CLIPBOARD_ERR_BUSY;
 static im_clipboard_error test_clipboard_error(void) {
-    return IM_CLIPBOARD_ERR_BUSY;
+    return test_clip_err;
 }
 #define TEST(x)                                                                                              \
     do {                                                                                                     \
@@ -3316,6 +3317,7 @@ static void clipboard_tests(void) {
         TEST(a.result_menu && !a.result_menu->menu.depth && writes == saved && txt_eq(a.shown, "7"));
     }
     a.clipboard_error = test_clipboard_error;
+    test_clip_err = IM_CLIPBOARD_ERR_BUSY;
     for (int paste = 0; paste < 2; paste++) {
         int *attempts = paste ? &reads : &writes;
         int start = *attempts;
@@ -3327,6 +3329,31 @@ static void clipboard_tests(void) {
         key(&w, paste ? 'V' : 'C', IM_MOD_CTRL);
         TEST(*attempts == start + 6 && (paste ? txt_eq(a.shown, "42") : txt_eq(clipboard, "7")));
     }
+    /* Post-clear publication loss is reported distinctly and never retried. */
+    busy = true;
+    test_clip_err = IM_CLIPBOARD_ERR_LOST;
+    writes = 0;
+    key(&w, 'C', IM_MOD_CTRL);
+    TEST(writes == 1 && a.notice_kind == COPY_FAILED && a.notice &&
+         txt_eq(a.notice, "Clipboard cleared; copy failed. Try again."));
+    {
+        Num lost_val = num_from_i64(42);
+        writes = 0;
+        a.notice = NULL;
+        calculator_copy_value(&w, &lost_val);
+        num_free(&lost_val);
+        TEST(writes == 1 && a.notice_kind == COPY_FAILED && a.notice &&
+             txt_eq(a.notice, "Clipboard cleared; copy failed. Try again."));
+    }
+    /* Preparation failure (OOM) keeps the ordinary failure message and never retries. */
+    test_clip_err = IM_CLIPBOARD_ERR_OUT_OF_MEMORY;
+    writes = 0;
+    a.notice = NULL;
+    key(&w, 'C', IM_MOD_CTRL);
+    TEST(writes == 1 && a.notice_kind == COPY_FAILED && a.notice &&
+         txt_eq(a.notice, "Copy failed. Try again."));
+    test_clip_err = IM_CLIPBOARD_ERR_BUSY;
+    busy = false;
     calculator_free(&a);
     reads = writes = 0;
     clock_ms = 0;

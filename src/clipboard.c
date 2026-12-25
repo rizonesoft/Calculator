@@ -88,6 +88,11 @@ static int copy_text(Calculator *a, char **text) {
     return format_raw_regional(&a->format, raw, text);
 }
 
+static const char *copy_error_message(im_clipboard_error err) {
+    return err == IM_CLIPBOARD_ERR_LOST ? "Clipboard cleared; copy failed. Try again."
+                                        : "Copy failed. Try again.";
+}
+
 void calculator_copy_value(im_window *window, const Num *value) {
     if (!window || !window->user || !value) return;
     Calculator *a = window->user;
@@ -109,7 +114,7 @@ void calculator_copy_value(im_window *window, const Num *value) {
     }
     calc_free(text);
     if (result == IM_HOST_OK) calculator_message(window, COPIED, "Copied");
-    else calculator_message(window, COPY_FAILED, "Copy failed. Try again.");
+    else calculator_message(window, COPY_FAILED, copy_error_message(a->clipboard_error()));
 }
 
 void calculator_clipboard(im_window *window, bool paste) {
@@ -134,7 +139,7 @@ void calculator_clipboard(im_window *window, bool paste) {
         calc_free(text);
         if (paste) calculator_notify(window, "Paste unavailable");
         else if (result == IM_HOST_OK) calculator_message(window, COPIED, "Copied");
-        else calculator_message(window, COPY_FAILED, "Copy failed. Try again.");
+        else calculator_message(window, COPY_FAILED, copy_error_message(a->clipboard_error()));
         return;
     }
     Num value = {0};
@@ -198,7 +203,7 @@ static bool prepare(im_window *w) {
     m->menu.work = (im_rect){0, 0, logical(a->width, dpi), logical(a->height, dpi)};
     m->menu.options = (im_menu_options){.font=&a->regular, .alloc=a->key_alloc, .palette=appearance.palette,
         .max_width=m->menu.work.right, .max_height=m->menu.work.bottom, .text_scale=a->row.text_scale,
-        .reduced_motion=true};
+        .fallback_light=0xfff9fbfd, .fallback_dark=0xff2b323c, .reduced_motion=true};
     im_fixed left = logical(box.x, dpi), right = logical(box.x + box.w, dpi);
     im_menu_layout layout;
     im_menu_row row;

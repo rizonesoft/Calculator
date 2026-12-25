@@ -65,8 +65,8 @@ HEADS = {'docs/guide/standard.md': [('You press', 'It shows')],
          'docs/guide/files.md': [], 'docs/guide/accessibility.md': []}
 READ = {'docs/guide/standard.md': '4da07a56591b955d', 'docs/guide/keys.md': '0ed481654c8e2ad7',
         'docs/guide/files.md': '41b510a1596b80c3', 'docs/guide/accessibility.md': 'a56da86ac5427690'}
-TAKES = {'dispatch': '75a169d104daaa38', 'calculator_event': 'caaf8f17ba7fda33',
-         'handle_pane_key': '627bd6f2886b82e4', 'side_pane_event': '8efc7d7bd1855852',
+TAKES = {'dispatch': '521d92397447fb3c', 'calculator_event': '5c6281f3e003a4c5',
+         'handle_pane_key': '80722090dbcb130a', 'side_pane_event': '6fbba7050732eb39',
          'page_input': 'e553bc3b281e361d', 'result_menu_input': 'ade976a727d8fad7'}
 # All that build.yml asks GitHub for.
 ASKED = {'${{ steps.sdk.outputs.commit }}', "${{ hashFiles('SDK/toolchain.json') }}",
