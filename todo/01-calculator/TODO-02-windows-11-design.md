@@ -1090,6 +1090,8 @@ On 2026-12-22 20:44 the operator decided: "Speed tests and low resource usage te
 
 ## 30. Build and test on GitHub
 
+> **Started:** 2026-12-23T09:16Z
+
 The whole build and suite run on this computer only, where a proof waits up to two hours for its turn. The repository is public, so GitHub's Windows machines do the same work for nothing, for every push and beside each other. Found by the search on 2026-12-23: only `native-input.yml` and `pre-commit-commits.yml` exist, and no open section owned a build there. A first try stands in `build.yml` since the day it was filed, so that the plan names what a machine there really does.
 
 **Phase:** 2
