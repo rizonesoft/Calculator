@@ -98,6 +98,32 @@ static bool resume(void) {
     CHECK(u && u->scientific.finished);
     CHECK(!std_key(&u->standard, STD_KEY_EQUALS) && txt_eq(u->standard.display, "9"));
     CHECK(!prog_key(&u->programmer, PROG_KEY_EQUALS) && u->programmer.value == 18);
+    /* Verify entering and after_op round-trip cleanly. */
+    {
+        Store *ps = store_new();
+        CHECK(ps != NULL);
+        prog_set_bits(&ps->programmer, 16);
+        prog_set_base(&ps->programmer, 10);
+        prog_key(&ps->programmer, PROG_KEY_1);
+        prog_key(&ps->programmer, PROG_KEY_2);
+        CHECK(ps->programmer.entering && !ps->programmer.after_op);
+        Store *ps2 = cycle(ps);
+        CHECK(ps2 && ps2->programmer.entering && !ps2->programmer.after_op);
+        prog_key(&ps2->programmer, PROG_KEY_3);
+        CHECK(ps2->programmer.value == 123);
+        prog_key(&ps2->programmer, PROG_KEY_ADD);
+        CHECK(ps2->programmer.after_op && !ps2->programmer.entering);
+        Store *ps3 = cycle(ps2);
+        CHECK(ps3 && ps3->programmer.after_op && !ps3->programmer.entering && ps3->programmer.pending == PROG_OP_ADD);
+        prog_key(&ps3->programmer, PROG_KEY_MULTIPLY);
+        CHECK(ps3->programmer.pending == PROG_OP_MULTIPLY && ps3->programmer.acc == 123);
+        prog_key(&ps3->programmer, PROG_KEY_2);
+        prog_key(&ps3->programmer, PROG_KEY_EQUALS);
+        CHECK(ps3->programmer.value == 246);
+        store_free(ps);
+        store_free(ps2);
+        store_free(ps3);
+    }
     sci_insert(&u->scientific, "4");
     CHECK(txt_eq(u->scientific.text, "4"));
     store_free(u);

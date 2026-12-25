@@ -142,7 +142,7 @@ static void refresh(Prog *p) {
 static void clear_all(Prog *p) {
     p->value = p->acc = p->last_operand = 0;
     p->pending = p->last_op = PROG_OP_NONE;
-    p->entering = p->after_op = false;
+    p->entering = p->after_op = p->carry = false;
     p->error = CALC_OK;
 }
 
@@ -175,6 +175,7 @@ void prog_set_signed(Prog *p, bool is_signed) {
 void prog_set_base(Prog *p, int base) {
     if (base != 2 && base != 8 && base != 10 && base != 16) return;
     p->base = base;
+    p->entering = false;
     refresh(p);
 }
 
@@ -186,13 +187,33 @@ void prog_toggle_bit(Prog *p, int index) {
     refresh(p);
 }
 
-static void key_digit(Prog *p, int digit) {
+void prog_paste(Prog *p, uint64_t value) {
+    if (!p) return;
+    if (p->error) clear_all(p);
+    p->value = value & prog_mask(p->bits);
+    p->entering = false;
+    p->after_op = false;
+    refresh(p);
+}
+
+static int key_digit(Prog *p, int digit) {
+    if (p->is_signed && p->base == 10 && p->entering && sign_extend(p->bits, p->value) < 0) {
+        uint64_t mag = (0 - p->value) & prog_mask(p->bits);
+        uint64_t neg_limit = (uint64_t)1 << (p->bits - 1);
+        if (mag > (neg_limit - (uint64_t)digit) / 10) return CALC_OVERFLOW;
+        mag = mag * 10 + (uint64_t)digit;
+        p->value = (0 - mag) & prog_mask(p->bits);
+        p->entering = true;
+        p->after_op = false;
+        return CALC_OK;
+    }
     uint64_t limit = p->is_signed && p->base == 10 ? prog_mask(p->bits) >> 1 : prog_mask(p->bits);
     uint64_t current = p->entering ? p->value : 0;
-    if (current > (limit - (uint64_t)digit) / (uint64_t)p->base) return;   /* would not fit the word */
+    if (current > (limit - (uint64_t)digit) / (uint64_t)p->base) return CALC_OVERFLOW;
     p->value = current * (uint64_t)p->base + (uint64_t)digit;
     p->entering = true;
     p->after_op = false;
+    return CALC_OK;
 }
 
 static int describe(Prog *p, uint64_t a, uint64_t b, uint64_t result, const char *name) {
@@ -289,7 +310,9 @@ int prog_key(Prog *p, ProgKey key) {
         }
     }
     if (key <= PROG_KEY_F) {
-        key_digit(p, (int)key);
+        int d_err = key_digit(p, (int)key);
+        refresh(p);
+        return d_err;
     } else if (key >= PROG_KEY_ADD) {
         key_operator(p, (ProgOp)(key - PROG_KEY_ADD + PROG_OP_ADD));
     } else {
@@ -298,10 +321,13 @@ int prog_key(Prog *p, ProgKey key) {
             p->value = ~p->value & prog_mask(p->bits);
             p->entering = p->after_op = false;
             break;
-        case PROG_KEY_NEGATE:
+        case PROG_KEY_NEGATE: {
+            bool keep_entering = p->is_signed && p->base == 10 && p->entering && p->value != 0;
             p->value = (0 - p->value) & prog_mask(p->bits);
-            p->entering = p->after_op = false;
+            p->entering = keep_entering;
+            p->after_op = false;
             break;
+        }
         case PROG_KEY_EQUALS: {
             int err = key_equals(p);
             if (err) {
@@ -316,7 +342,15 @@ int prog_key(Prog *p, ProgKey key) {
             break;
         case PROG_KEY_CLEAR: clear_all(p); break;
         default:    /* backspace drops the last digit of a number being typed */
-            if (p->entering) p->value /= (uint64_t)p->base;
+            if (p->entering) {
+                if (p->is_signed && p->base == 10 && sign_extend(p->bits, p->value) < 0) {
+                    uint64_t mag = ((0 - p->value) & prog_mask(p->bits)) / 10;
+                    p->value = (0 - mag) & prog_mask(p->bits);
+                    if (!p->value) p->entering = false;
+                } else {
+                    p->value /= (uint64_t)p->base;
+                }
+            }
             break;
         }
     }

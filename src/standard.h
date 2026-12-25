@@ -1,6 +1,7 @@
 #pragma once
 #include "colours.h"
 #include "engine.h"
+#include "store.h"
 #include "ui/text.h"
 #include "ui/glyphs.h"
 #include "ui/menu_flyout.h"
@@ -37,7 +38,76 @@ typedef struct {
     char display[NUM_TEXT_MAX];
 } SciUndo;
 
-enum { EXPR_ROW = -2, NO_CONTROL = -1, RESULT = 47, MODE, PAGE_ACTION, HISTORY };
+typedef enum {
+    PROG_EXPR_NONE,
+    PROG_EXPR_PENDING,
+    PROG_EXPR_BINARY,
+    PROG_EXPR_NOT
+} ProgExprKind;
+
+typedef struct {
+    bool valid;
+    Prog prog;
+    ProgExprKind expr_kind;
+    ProgOp expr_op;
+    uint64_t expr_left, expr_right;
+    bool expr_has_right;
+} ProgUndo;
+
+typedef enum {
+    PROG_MENU_NONE,
+    PROG_MENU_WORD,
+    PROG_MENU_SHIFT_RIGHT,
+    PROG_MENU_ROL,
+    PROG_MENU_ROR,
+    PROG_MENU_BASE_COPY
+} ProgMenuKind;
+
+typedef struct {
+    im_popup_manager manager;
+    im_menu_flyout menu;
+    im_menu_context context;
+    im_menu_item items[4];
+    size_t item_count;
+    ProgMenuKind kind;
+    int anchor_control;
+    int copy_base;
+    bool ready;
+} ProgMenu;
+
+typedef struct {
+    bool bits_view;
+    int extra_prog;
+    int row_h;
+    int strip_h;
+    int bits_top;
+    ProgExprKind expr_kind;
+    ProgOp expr_op;
+    uint64_t expr_left, expr_right;
+    bool expr_has_right;
+    char expr[256];
+    ProgUndo undo;
+    ProgMenu *menu;
+} ProgUi;
+
+enum {
+    EXPR_ROW = -2,
+    NO_CONTROL = -1,
+    RESULT = 47,
+    MODE,
+    PAGE_ACTION,
+    HISTORY,
+    PROG_BASE_HEX,
+    PROG_BASE_DEC,
+    PROG_BASE_OCT,
+    PROG_BASE_BIN,
+    PROG_VIEW_KEYS,
+    PROG_VIEW_BITS,
+    PROG_SIGNED,
+    PROG_WORD_SIZE,
+    PROG_BIT_BASE,
+    PROG_CONTROL_END = PROG_BIT_BASE + 64
+};
 typedef struct {
     Standard calc;
     ResultMenu *result_menu;
@@ -46,6 +116,8 @@ typedef struct {
     Scientific sci;
     SciUndo sci_undo;
     Prog prog;
+    ProgUi prog_ui;
+    bool grouping;
     Page page;
     FirstRow row;
     im_title_bar caption;
@@ -54,7 +126,7 @@ typedef struct {
     bool caption_ready, caption_retry;
     int caption_height;
     bool (*set_caption)(im_window *, int, im_caption_test);
-    RowItem body[RESULT + 3]; /* expression, result, keys and Backspace symbol */
+    RowItem body[128]; /* expression, result, keys, base rows, strip, or 64-bit grid */
     int body_count, readouts;
     unsigned revision; /* counts each new number or expression */
     Background background;
@@ -104,12 +176,56 @@ static inline bool standard_page(const Calculator *a) { return a->page == STANDA
 static inline bool expr_page(const Calculator *a) { return standard_page(a) || a->page == SCIENTIFIC_PAGE; }
 static inline PadMode standard_pad(const Calculator *a) { return a->page == SMALL_PAGE ? PAD_SMALL : PAD_STD; }
 static inline PadMode active_pad(const Calculator *a) {
-    return a->page == SMALL_PAGE ? PAD_SMALL : a->page == SCIENTIFIC_PAGE ? PAD_SCI : PAD_STD;
+    return a->page == SMALL_PAGE ? PAD_SMALL
+         : a->page == SCIENTIFIC_PAGE ? PAD_SCI
+         : a->page == PROGRAMMER_PAGE ? PAD_PROG
+         : PAD_STD;
 }
 static inline int calculator_last_key(const Calculator *a) { return pad_count(active_pad(a)) - 1; }
 /* Where the line of the expression begins. */
 static inline int standard_top(const Calculator *a) { return a->page == SMALL_PAGE ? 32 : 72 + a->row.extra; }
-static inline bool grid_key(const Calculator *a, int control) { return a->page == SMALL_PAGE || control >= 5; }
+static inline bool grid_key(const Calculator *a, int control) {
+    if (a->page == PROGRAMMER_PAGE) return control >= 0 && control < 36;
+    return a->page == SMALL_PAGE || control >= 5;
+}
+
+void programmer_init(Calculator *a);
+void programmer_free(Calculator *a);
+void programmer_present(Calculator *a);
+void programmer_set_grouping(Calculator *a, bool grouping);
+size_t programmer_format_value(const Calculator *a, const Prog *p, int base, bool grouped, char *out, size_t cap);
+size_t programmer_format_copy(const Prog *p, int base, char *out, size_t cap);
+void programmer_format_history_expr(const Calculator *a, const HistoryEntry *entry, char *out, size_t cap);
+int programmer_parse_paste(const im_number_format *f, int base, int bits, bool is_signed, const char *text, size_t len,
+                           uint64_t *out);
+int programmer_num_to_word(const Num *v, int bits, bool is_signed, uint64_t *out);
+bool programmer_bounds(const Calculator *a, int control, PadRect *r);
+bool programmer_enabled(const Calculator *a, int control);
+bool programmer_repeats(const Calculator *a, int control);
+int programmer_hit(const Calculator *a, int x, int y);
+void programmer_press(im_window *window, int control);
+void programmer_activate(im_window *window, int control);
+bool programmer_key(im_window *window, const im_event *e);
+bool programmer_text(im_window *window, uint32_t cp, uint32_t mods);
+bool programmer_nav_key(im_window *window, const im_event *e);
+bool programmer_move_key(Calculator *a, int arrow);
+bool programmer_traverse(Calculator *a, bool back);
+bool programmer_menu_input(im_window *w, const im_event *e, int target);
+bool programmer_menu_tick(im_window *w, uint32_t now_ms);
+void programmer_menu_cancel(Calculator *a);
+bool programmer_menu_open(im_window *w, ProgMenuKind kind, int anchor_control, int copy_base, bool keyboard);
+bool programmer_menu_box(const Calculator *a, im_rect *out);
+uint8_t programmer_menu_state(const Calculator *a);
+bool programmer_menu_next_deadline_ms(const Calculator *a, uint32_t now_ms, uint32_t *out_delay_ms);
+bool programmer_undo(im_window *window);
+void programmer_on_recall(Calculator *a);
+void programmer_to_store(const Calculator *a, Store *s);
+void programmer_from_store(Calculator *a, const Store *s);
+void programmer_paint(im_window *window, im_surface *surface, const Colors *c, im_allocator alloc, int dpi);
+int programmer_extra_height(const Calculator *a);
+void programmer_memory_key(im_window *window, MemoryKey key);
+void programmer_rebuild_expr(Calculator *a);
+bool programmer_copy_base_row(im_window *window, int base);
 
 void scientific_key_info(const PadKey *k, bool *is_number, bool *is_op, bool *is_equals, bool *is_backspace,
                          const char **name_out);
@@ -165,6 +281,7 @@ im_caption_hit calculator_caption_hit(const im_window *window, int x, int y, uns
 void calculator_notify(im_window *window, const char *text);
 void calculator_message(im_window *window, NoticeKind kind, const char *text);
 void calculator_clipboard(im_window *window, bool paste);
+void calculator_copy_text(im_window *window, const char *text);
 void calculator_copy_value(im_window *window, const Num *value);
 bool result_menu_input(im_window *w, const im_event *e, bool over_result);
 void result_menu_cancel(Calculator *a);

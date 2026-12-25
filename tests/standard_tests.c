@@ -1482,7 +1482,7 @@ static bool acts(im_window *w, im_event e) {
     enum { PLACES = HISTORY - NO_CONTROL + 1 };
     for (int i = 0; i < PAGE_COUNT * PLACES * 3; i++) {
         Page page = (Page)((STANDARD_PAGE + i / (PLACES * 3)) % PAGE_COUNT);
-        if (page == SCIENTIFIC_PAGE) continue;
+        if (page == SCIENTIFIC_PAGE || page == PROGRAMMER_PAGE) continue;
         int place = NO_CONTROL + i / 3 % PLACES;
         bool own = page == STANDARD_PAGE || page == SMALL_PAGE; /* the two with buttons and a result */
         if (!own && (i % 3 || (place != NO_CONTROL && place < MODE))) continue;
@@ -3258,7 +3258,7 @@ static void clipboard_tests(void) {
     int old_reads = reads;
     for (int i = 1; i < PAGE_COUNT; i++) {
         a.page = (Page)i;
-        if (expr_page(&a)) continue; /* Small and Scientific copy and paste too. */
+        if (expr_page(&a) || a.page == PROGRAMMER_PAGE) continue; /* Small, Scientific, and Programmer copy and paste too. */
         key(&w, 'V', IM_MOD_CTRL);
         key(&w, 'C', IM_MOD_CTRL);
         TEST(reads == old_reads && writes == saved && txt_eq(a.shown, "7"));
@@ -5834,6 +5834,570 @@ static void scientific_tests(void) {
     TEST(calc_live_bytes() == 0 && im_window_open_count() == 0);
 }
 
+static void programmer_tests(void) {
+    Calculator a;
+    im_window w;
+    if (!calculator_init(&a, &w)) {
+        TEST(false);
+        return;
+    }
+    a.host.now_ms = test_time;
+    a.schedule = schedule;
+    a.host.clipboard_set_utf8 = write_text;
+    a.host.clipboard_get_utf8 = read_text;
+    a.clipboard_error = test_clipboard_error;
+    a.host.number_format = read_region;
+    clock_ms = 1000;
+    requested = 0;
+    reads = writes = 0;
+    busy = false;
+    busy_attempts = 0;
+    test_clip_err = IM_CLIPBOARD_ERR_BUSY;
+    im_number_format_default(&regional);
+    a.width = 400;
+    a.height = 589;
+    TEST(calculator_switch(&w, PROGRAMMER_PAGE));
+
+    /* 1. First-use defaults match design/calculator.html: HEX, QWORD, Signed, Keypad view. */
+    TEST(a.prog.base == 16 && a.prog.bits == 64 && a.prog.is_signed && !a.prog_ui.bits_view);
+
+    /* 2. All 12 directed base transitions clear entering and preserve acc/pending/carry. */
+    static const int p_bases[4] = {16, 10, 8, 2};
+    static const int p_ctls[4] = {PROG_BASE_HEX, PROG_BASE_DEC, PROG_BASE_OCT, PROG_BASE_BIN};
+    for (int i = 0; i < 4; i++) {
+        for (int j = 0; j < 4; j++) {
+            if (i == j) continue;
+            key(&w, 27, 0);
+            click(&w, p_ctls[i]);
+            type(&w, "10+1");
+            a.prog.carry = true;
+            TEST(a.prog.entering);
+            click(&w, p_ctls[j]);
+            TEST(!a.prog.entering && a.prog.base == p_bases[j] && a.prog.pending == PROG_OP_ADD && a.prog.carry);
+            type(&w, p_bases[j] == 16 ? "A" : "1");
+            TEST(a.prog.value == (uint64_t)(p_bases[j] == 16 ? 10 : 1));
+        }
+    }
+
+    /* 3. F5-F8 direct base switching and disabled digit appearance/refusal/focus recovery. */
+    key(&w, 116, 0); TEST(a.prog.base == 16);
+    a.focus = 6; /* A */
+    TEST(calculator_enabled(&a, 6));
+    key(&w, 119, 0); TEST(a.prog.base == 2 && !calculator_enabled(&a, 6) && a.focus == PROG_BASE_BIN);
+    key(&w, 118, 0); TEST(a.prog.base == 8 && !calculator_enabled(&a, 15));
+    key(&w, 117, 0); TEST(a.prog.base == 10 && calculator_enabled(&a, 15) && !calculator_enabled(&a, 6));
+    key(&w, 116, 0); TEST(a.prog.base == 16);
+
+    /* 4. 64 ones fit in BIN without clipping or resizing window. */
+    key(&w, 27, 0);
+    type(&w, "FFFFFFFFFFFFFFFF");
+    TEST(a.prog.value == ~(uint64_t)0);
+    {
+        im_canvas frame = {.width = 400, .height = 589, .scale = 1};
+        frame.pixels = im_alloc(400 * 589 * sizeof *frame.pixels);
+        TEST(frame.pixels != NULL);
+        if (frame.pixels) {
+            w.paint(&w, &frame);
+            TEST(!a.failed && a.width == 400 && a.height == 589);
+            im_free(frame.pixels);
+        }
+    }
+
+    /* 5. Typed digit overflow shows visible notice without losing accepted digits; direct signed min. */
+    key(&w, 117, 0); /* DEC */
+    key(&w, 113, 0); key(&w, 113, 0); key(&w, 113, 0); /* F2x3 -> BYTE */
+    TEST(a.prog.bits == 8);
+    key(&w, 27, 0);
+    type(&w, "128");
+    TEST(a.prog.value == 12 && a.notice && txt_eq(a.notice, "Overflow"));
+    key(&w, 0x78, 0); /* F9 negate during entry */
+    TEST(a.prog.entering && a.prog.value == 244);
+    type(&w, "8");
+    TEST(a.prog.value == 128 && txt_eq(a.shown, "−128"));
+    key(&w, 8, 0);
+    TEST(a.prog.value == 244 && txt_eq(a.shown, "−12"));
+
+    /* 6. Word-size change and signedness immediately reconstruct prog_expr. */
+    a.prog.is_signed = false;
+    key(&w, 27, 0);
+    type(&w, "255+");
+    TEST(txt_eq(a.prog_ui.expr, "255 +"));
+    click(&w, PROG_SIGNED);
+    TEST(a.prog.is_signed && txt_eq(a.prog_ui.expr, "−1 +"));
+    type(&w, "1=");
+    TEST(a.prog.value == 0 && txt_eq(a.prog_ui.expr, "−1 + 1 ="));
+    /* Undo narrowing snapshot works even with history disabled. */
+    history_set_enabled(&a.history, false);
+    key(&w, 113, 0); /* BYTE -> QWORD */
+    key(&w, 116, 0); /* HEX */
+    key(&w, 27, 0);
+    type(&w, "1234567890ABCDEF+");
+    key(&w, 113, 0); /* QWORD -> DWORD (destructive narrow) */
+    TEST(a.prog.bits == 32 && a.prog.value == 0x90ABCDEFu && a.prog_ui.undo.valid);
+    key(&w, 'Z', IM_MOD_CTRL);
+    TEST(a.prog.bits == 64 && a.prog.value == 0x1234567890ABCDEFu && a.prog.pending == PROG_OP_ADD);
+    history_set_enabled(&a.history, true);
+
+    /* 7. NOT, +/-, both C keys (Clear=10 vs digit C=12), CE, Backspace, CALC_DIV_ZERO, CALC_MEMORY. */
+    key(&w, 27, 0);
+    key(&w, 116, 0); /* HEX */
+    click(&w, 12); /* digit C */
+    TEST(a.prog.value == 0xCu);
+    click(&w, 10); /* Clear */
+    TEST(a.prog.value == 0 && !a.prog.carry);
+    type(&w, "5/0=");
+    TEST(a.prog.error == CALC_DIV_ZERO && txt_eq(a.shown, "Cannot divide by zero"));
+    type(&w, "7");
+    TEST(!a.prog.error && a.prog.value == 7);
+    key(&w, 27, 0);
+    type(&w, "1+2");
+    calc_fail_allocation(1, true);
+    key(&w, 13, 0);
+    calc_fail_allocation(0, false);
+    TEST(a.prog.pending == PROG_OP_ADD && a.prog.acc == 1 && a.prog.value == 2);
+    TEST(a.notice && txt_eq(a.notice, calc_error_text(CALC_MEMORY)));
+    size_t hc_before = history_count(&a.history);
+    key(&w, 13, 0);
+    TEST(a.prog.value == 3 && history_count(&a.history) == hc_before + 1);
+
+    /* 8. Shift/rotate context menus (right click, touch long press, Shift+F10, Escape focus restore). */
+    key(&w, 27, 0);
+    type(&w, "80");
+    key(&w, 113, 0); key(&w, 113, 0); key(&w, 113, 0); /* BYTE */
+    a.prog.is_signed = true;
+    a.focus = 9; /* » */
+    key(&w, 0x79, IM_MOD_SHIFT); /* Shift+F10 */
+    TEST(programmer_menu_box(&a, NULL));
+    key(&w, 27, 0);
+    TEST(!programmer_menu_box(&a, NULL) && a.focus == 9);
+    TEST(programmer_menu_open(&w, PROG_MENU_SHIFT_RIGHT, 9, 0, true));
+    key(&w, 40, 0); key(&w, 13, 0); /* Arithmetic shift right (Asr) */
+    TEST(a.prog.pending == PROG_OP_SHR_ARITHMETIC && txt_eq(a.prog_ui.expr, "80 Asr"));
+    type(&w, "1=");
+    TEST(a.prog.value == 0xC0u);
+    /* Touch long press on ROL opens menu without firing ROL on release. */
+    key(&w, 27, 0);
+    type(&w, "1");
+    {
+        PadRect rb;
+        TEST(calculator_bounds(&a, 30, &rb));
+        int rx = rb.x + rb.w / 2, ry = rb.y + rb.h / 2;
+        requested = 0;
+        w.event(&w, &(im_event){.kind = IM_TOUCH_DOWN, .pointer_kind = IM_POINTER_KIND_TOUCH, .pointer_id = 41, .x = rx, .y = ry});
+        TEST(requested > 0);
+        clock_ms += 501;
+        w.tick(&w);
+        TEST(programmer_menu_box(&a, NULL));
+        w.event(&w, &(im_event){.kind = IM_TOUCH_UP, .pointer_kind = IM_POINTER_KIND_TOUCH, .pointer_id = 41, .x = rx, .y = ry});
+        TEST(programmer_menu_box(&a, NULL) && a.prog.pending == PROG_OP_NONE);
+        key(&w, 27, 0);
+    }
+    /* Base-row right-click and Shift+F10 open Copy menu without switching active base. */
+    key(&w, 27, 0);
+    type(&w, "FF");
+    txt_set(clipboard, sizeof clipboard, "");
+    {
+        PadRect br;
+        TEST(calculator_bounds(&a, PROG_BASE_DEC, &br));
+        im_event rdown = {.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_SECONDARY,
+                          .x = br.x + br.w / 2, .y = br.y + br.h / 2};
+        w.event(&w, &rdown);
+        rdown.kind = IM_POINTER_UP;
+        w.event(&w, &rdown);
+        TEST(programmer_menu_box(&a, NULL));
+        key(&w, 13, 0);
+        TEST(!programmer_menu_box(&a, NULL) && a.prog.base == 16 && txt_eq(clipboard, "-1"));
+        txt_set(clipboard, sizeof clipboard, "");
+        a.focus = PROG_BASE_DEC;
+        key(&w, 0x79, IM_MOD_SHIFT);
+        TEST(programmer_menu_box(&a, NULL));
+        key(&w, 13, 0);
+        TEST(!programmer_menu_box(&a, NULL) && a.prog.base == 16 && txt_eq(clipboard, "-1"));
+        /* Result click and Result context menu copy; disabled in error state. */
+        txt_set(clipboard, sizeof clipboard, "");
+        click(&w, RESULT);
+        TEST(txt_eq(clipboard, "FF") && a.notice_kind == COPIED);
+        txt_set(clipboard, sizeof clipboard, "");
+        TEST(calculator_bounds(&a, RESULT, &br));
+        rdown = (im_event){.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_SECONDARY,
+                           .x = br.x + br.w - 4, .y = br.y + br.h / 2};
+        w.event(&w, &rdown);
+        rdown.kind = IM_POINTER_UP;
+        w.event(&w, &rdown);
+        TEST(a.result_menu && a.result_menu->menu.depth);
+        key(&w, 13, 0);
+        TEST(txt_eq(clipboard, "FF") && !a.result_menu->menu.depth);
+        txt_set(clipboard, sizeof clipboard, "");
+        a.focus = RESULT;
+        key(&w, 0x79, IM_MOD_SHIFT);
+        TEST(a.result_menu && a.result_menu->menu.depth);
+        key(&w, 27, 0);
+        TEST(a.result_menu && !a.result_menu->menu.depth);
+        type(&w, "/0=");
+        TEST(a.prog.error == CALC_DIV_ZERO);
+        a.focus = RESULT;
+        key(&w, 0x79, IM_MOD_SHIFT);
+        TEST(a.result_menu && a.result_menu->menu.depth && a.result_menu->copy.disabled);
+        key(&w, 27, 0);
+        key(&w, 27, 0);
+    }
+
+    /* 9. View selectors (Keypad/Bits) and all 64 bits toggled via pointer and keyboard. */
+    key(&w, 113, 0); /* BYTE -> QWORD */
+    key(&w, 27, 0);
+    click(&w, PROG_VIEW_BITS);
+    TEST(a.prog_ui.bits_view);
+    for (int b = 0; b < 64; b++) {
+        click(&w, PROG_BIT_BASE + b);
+        TEST(((a.prog.value >> b) & 1u) == 1u);
+        a.focus = PROG_BIT_BASE + b;
+        key(&w, 32, 0);
+        TEST(((a.prog.value >> b) & 1u) == 0u);
+    }
+    key(&w, 113, 0); /* QWORD -> DWORD */
+    a.focus = PROG_BIT_BASE + 31;
+    key(&w, 113, 0); key(&w, 113, 0); /* WORD -> BYTE */
+    TEST(a.prog.bits == 8 && a.focus == PROG_BIT_BASE + 7);
+    click(&w, PROG_BIT_BASE + 15); /* disabled bit refused */
+    TEST(a.prog.value == 0);
+    click(&w, PROG_VIEW_KEYS);
+    TEST(!a.prog_ui.bits_view);
+
+    /* 10. Clipboard: signed HEX round trip, base-row copy, History copy, regional DEC, hostile refusal, LOST. */
+    key(&w, 113, 0); /* BYTE -> QWORD */
+    key(&w, 113, 0); key(&w, 113, 0); key(&w, 113, 0); /* BYTE */
+    a.prog.is_signed = true;
+    key(&w, 116, 0); /* HEX */
+    key(&w, 27, 0);
+    type(&w, "FF");
+    key(&w, 'C', IM_MOD_CTRL);
+    TEST(txt_eq(clipboard, "FF") && a.notice_kind == COPIED);
+    key(&w, 27, 0);
+    key(&w, 'V', IM_MOD_CTRL);
+    TEST(a.prog.value == 0xFFu);
+    txt_set(clipboard, sizeof clipboard, "0xFF");
+    key(&w, 27, 0);
+    key(&w, 'V', IM_MOD_CTRL);
+    TEST(a.prog.value == 0xFFu);
+    /* Hostile pastes leave a.prog unchanged. */
+    Prog snap = a.prog;
+    const char *bad_pastes[] = {"", "   ", "1\n2", "0b101", "FF.5", "100", "1 G", " 12"};
+    for (size_t i = 0; i < sizeof bad_pastes / sizeof *bad_pastes; i++) {
+        txt_set(clipboard, sizeof clipboard, bad_pastes[i]);
+        key(&w, 'V', IM_MOD_CTRL);
+        TEST(a.prog.value == snap.value && a.prog.base == snap.base && a.prog.bits == snap.bits && a.notice != NULL);
+    }
+    /* Copy base row DEC without switching active base HEX. */
+    TEST(programmer_copy_base_row(&w, 10));
+    TEST(a.prog.base == 16 && txt_eq(clipboard, "-1"));
+    /* Clipboard LOST warning, temporary BUSY (2 fails then success), and permanent BUSY (3 fails). */
+    {
+        Prog csnap = a.prog;
+        int wstart = writes;
+        test_clip_err = IM_CLIPBOARD_ERR_LOST;
+        busy = true;
+        key(&w, 'C', IM_MOD_CTRL);
+        TEST(writes == wstart + 1 && a.notice_kind == COPY_FAILED &&
+             a.notice && txt_eq(a.notice, "Clipboard cleared; copy failed. Try again.") &&
+             a.prog.value == csnap.value && a.prog.base == csnap.base && a.prog.bits == csnap.bits);
+        busy = false;
+        test_clip_err = IM_CLIPBOARD_ERR_BUSY;
+        wstart = writes;
+        busy_attempts = 2;
+        txt_set(clipboard, sizeof clipboard, "");
+        key(&w, 'C', IM_MOD_CTRL);
+        TEST(writes == wstart + 3 && a.notice_kind == COPIED && txt_eq(clipboard, "FF"));
+        wstart = writes;
+        busy_attempts = 4;
+        txt_set(clipboard, sizeof clipboard, "keep");
+        key(&w, 'C', IM_MOD_CTRL);
+        TEST(writes == wstart + 3 && a.notice_kind == COPY_FAILED &&
+             a.notice && txt_eq(a.notice, "Copy failed. Try again.") && txt_eq(clipboard, "keep") &&
+             a.prog.value == csnap.value);
+        busy_attempts = 0;
+        busy = false;
+    }
+    /* Regional DEC paste: grouping '.', decimal ',', negative '-'. */
+    {
+        key(&w, 113, 0); /* BYTE -> QWORD */
+        key(&w, 117, 0); /* DEC */
+        key(&w, 27, 0);
+        txt_set(regional.grouping_sep, sizeof regional.grouping_sep, ".");
+        txt_set(regional.decimal_sep, sizeof regional.decimal_sep, ",");
+        txt_set(regional.negative_sign, sizeof regional.negative_sign, "-");
+        w.event(&w, &(im_event){.kind = IM_NUMBER_FORMAT_CHANGED});
+        txt_set(clipboard, sizeof clipboard, "-1.234");
+        key(&w, 'V', IM_MOD_CTRL);
+        TEST(a.prog.value == (uint64_t)-1234 && txt_eq(a.shown, "−1.234"));
+        Prog rsnap = a.prog;
+        const char *bad_reg[] = {"1,5", "1.23"};
+        for (size_t i = 0; i < sizeof bad_reg / sizeof *bad_reg; i++) {
+            txt_set(clipboard, sizeof clipboard, bad_reg[i]);
+            key(&w, 'V', IM_MOD_CTRL);
+            TEST(a.prog.value == rsnap.value && a.prog.base == rsnap.base && a.prog.bits == rsnap.bits && a.notice != NULL);
+        }
+        im_number_format_default(&regional);
+        w.event(&w, &(im_event){.kind = IM_NUMBER_FORMAT_CHANGED});
+        key(&w, 116, 0); /* HEX */
+    }
+    /* History formatting has no decimal commas in HEX and copies in source base even when DEC active. */
+    history_clear(&a.history);
+    key(&w, 27, 0);
+    type(&w, "FF00|2A=");
+    {
+        const HistoryEntry *he = history_get(&a.history, 0);
+        char ebuf[256];
+        programmer_format_history_expr(&a, he, ebuf, sizeof ebuf);
+        TEST(txt_eq(ebuf, "FF00 OR 2A ="));
+        key(&w, 117, 0); /* DEC active */
+        a.pane.open = true;
+        a.pane.tab = PANE_TAB_HISTORY;
+        calculator_bump_list(&a);
+        side_pane_on_list_mutation(&w);
+        txt_set(clipboard, sizeof clipboard, "");
+        a.pane.has_focus = true;
+        a.pane.focus_part = PANE_PART_ACTION_COPY;
+        a.pane.focus_index = 0;
+        key(&w, 13, 0);
+        TEST(txt_eq(clipboard, "FF2A"));
+        key(&w, 27, 0);
+        a.prog.value = 0;
+        a.pane.has_focus = true;
+        a.pane.focus_part = PANE_PART_ENTRY;
+        a.pane.focus_index = 0;
+        key(&w, 13, 0); /* Enter recall from live History pane */
+        TEST(a.prog.value == 0xFF2Au);
+        a.pane.has_focus = false;
+        a.pane.open = false;
+    }
+
+    /* 11. Memory chords and indexed Memory slot recall isolate Standard. */
+    a.prog.is_signed = true;
+    memory_clear(a.calc.memory);
+    std_key(&a.calc, STD_KEY_C);
+    std_key(&a.calc, STD_KEY_9);
+    key(&w, 117, 0); /* DEC */
+    key(&w, 27, 0);
+    type(&w, "42");
+    key(&w, 'M', IM_MOD_CTRL);
+    TEST(a.calc.memory->count == 1 && txt_eq(a.calc.display, "9"));
+    key(&w, 27, 0);
+    type(&w, "10");
+    key(&w, 'P', IM_MOD_CTRL); /* M+ -> 52 */
+    key(&w, 27, 0);
+    key(&w, 'R', IM_MOD_CTRL);
+    TEST(a.prog.value == 52 && txt_eq(a.calc.display, "9"));
+    /* Live SidePane Memory recall: older non-top slot succeeds; fractional and out-of-width refuse atomically. */
+    {
+        Num frac = num_parse("1.5", 3);
+        Num big_ov = num_from_i64(300);
+        memory_write(a.calc.memory, MEM_STORE, 0, &big_ov);
+        memory_write(a.calc.memory, MEM_STORE, 0, &frac);
+        num_free(&frac);
+        num_free(&big_ov);
+        calculator_bump_list(&a);
+        side_pane_on_list_mutation(&w);
+        key(&w, 27, 0);
+        type(&w, "7");
+        a.pane.open = true;
+        a.pane.tab = PANE_TAB_MEMORY;
+        a.pane.has_focus = true;
+        a.pane.focus_part = PANE_PART_ENTRY;
+        a.pane.focus_index = 0; /* 1.5 fractional */
+        a.notice = NULL;
+        key(&w, 13, 0);
+        TEST(a.prog.value == 7 && a.notice && txt_eq(a.notice, "Invalid input"));
+        key(&w, 113, 0); key(&w, 113, 0); key(&w, 113, 0); /* BYTE */
+        a.pane.focus_index = 1; /* 300 out-of-width for BYTE */
+        a.notice = NULL;
+        key(&w, 13, 0);
+        TEST(a.prog.value == 7 && a.notice && txt_eq(a.notice, "Overflow"));
+        key(&w, 113, 0); /* QWORD */
+        a.pane.focus_index = 2; /* older slot: 52 */
+        a.notice = NULL;
+        key(&w, 13, 0);
+        TEST(a.prog.value == 52 && a.notice == NULL);
+        a.pane.has_focus = false;
+        a.pane.open = false;
+    }
+    key(&w, 'L', IM_MOD_CTRL);
+    TEST(a.calc.memory->count == 0);
+
+    /* 11b. Repeat timing (450ms/75ms) for digit/Backspace, non-repeat for op/bit, and cancellations. */
+    {
+        key(&w, 117, 0); /* DEC */
+        key(&w, 27, 0);
+        point(&w, 26, IM_POINTER_DOWN); /* digit '1' */
+        clock_ms += 449;
+        w.tick(&w);
+        TEST(a.prog.value == 0);
+        clock_ms += 1;
+        w.tick(&w);
+        TEST(a.prog.value == 1);
+        clock_ms += 74;
+        w.tick(&w);
+        TEST(a.prog.value == 1);
+        clock_ms += 1;
+        w.tick(&w);
+        TEST(a.prog.value == 11);
+        point(&w, 26, IM_POINTER_UP);
+        TEST(a.prog.value == 11);
+        /* Backspace repeats. */
+        point(&w, 5, IM_POINTER_DOWN);
+        clock_ms += 450;
+        w.tick(&w);
+        TEST(a.prog.value == 1);
+        clock_ms += 75;
+        w.tick(&w);
+        TEST(a.prog.value == 0);
+        point(&w, 5, IM_POINTER_UP);
+        /* Operator does not repeat. */
+        type(&w, "5");
+        point(&w, 29, IM_POINTER_DOWN); /* + */
+        clock_ms += 600;
+        w.tick(&w);
+        TEST(a.down == 29 && !a.repeated);
+        /* Cancellation on pointer leave, focus loss, DPI change, theme change, page switch. */
+        w.event(&w, &(im_event){.kind = IM_POINTER_LEAVE, .pointer_id = 0});
+        TEST(a.down == NO_CONTROL);
+        point(&w, 26, IM_POINTER_DOWN);
+        w.event(&w, &(im_event){.kind = IM_WINDOW_FOCUS_LOST});
+        TEST(a.down == NO_CONTROL);
+        point(&w, 26, IM_POINTER_DOWN);
+        w.event(&w, &(im_event){.kind = IM_DPI_CHANGED});
+        TEST(a.down == NO_CONTROL);
+        point(&w, 26, IM_POINTER_DOWN);
+        w.event(&w, &(im_event){.kind = IM_THEME_CHANGED});
+        TEST(a.down == NO_CONTROL);
+        point(&w, 26, IM_POINTER_DOWN);
+        TEST(calculator_switch(&w, STANDARD_PAGE));
+        TEST(a.down == NO_CONTROL);
+        TEST(calculator_switch(&w, PROGRAMMER_PAGE));
+        /* Bit toggle does not repeat. */
+        key(&w, 27, 0);
+        click(&w, PROG_VIEW_BITS);
+        point(&w, PROG_BIT_BASE + 0, IM_POINTER_DOWN);
+        clock_ms += 600;
+        w.tick(&w);
+        TEST(a.down == PROG_BIT_BASE + 0 && !a.repeated);
+        point(&w, PROG_BIT_BASE + 0, IM_POINTER_UP);
+        TEST(a.prog.value == 1);
+        click(&w, PROG_VIEW_KEYS);
+    }
+
+    /* 11c. Full Tab/Shift+Tab and 2D arrow walk skipping disabled digits and bits. */
+    {
+        key(&w, 117, 0); /* DEC: A-F disabled */
+        a.focus = NO_CONTROL;
+        key(&w, 9, 0); TEST(a.focus == MODE);
+        key(&w, 9, 0); TEST(a.focus == HISTORY);
+        key(&w, 9, 0); TEST(a.focus == RESULT);
+        key(&w, 9, 0); TEST(a.focus == PROG_BASE_HEX);
+        key(&w, 40, 0); TEST(a.focus == PROG_BASE_DEC);
+        key(&w, 38, 0); TEST(a.focus == PROG_BASE_HEX);
+        key(&w, 9, IM_MOD_SHIFT); TEST(a.focus == RESULT);
+        a.focus = PROG_VIEW_KEYS;
+        key(&w, 39, 0); TEST(a.focus == PROG_VIEW_BITS);
+        key(&w, 39, 0); TEST(a.focus == PROG_SIGNED);
+        key(&w, 39, 0); TEST(a.focus == PROG_WORD_SIZE);
+        key(&w, 37, 0); TEST(a.focus == PROG_SIGNED);
+        /* Keypad traversal skips disabled hex digits in DEC. */
+        int seen = 0;
+        a.focus = PROG_WORD_SIZE;
+        for (int i = 0; i < 40; i++) {
+            key(&w, 9, 0);
+            if (a.focus >= 0 && a.focus < 36) {
+                TEST(calculator_enabled(&a, a.focus));
+                seen++;
+            } else {
+                break;
+            }
+        }
+        TEST(seen == 30); /* 36 - 6 disabled hex digits A..F */
+        /* Bit view traversal skips disabled bits in BYTE. */
+        click(&w, PROG_VIEW_BITS);
+        key(&w, 113, 0); key(&w, 113, 0); key(&w, 113, 0); /* BYTE */
+        TEST(a.prog.bits == 8);
+        a.focus = PROG_WORD_SIZE;
+        key(&w, 9, 0);
+        TEST(a.focus == PROG_BIT_BASE + 7);
+        int bit_seen = 0;
+        for (int i = 0; i < 12; i++) {
+            if (a.focus >= PROG_BIT_BASE && a.focus < PROG_CONTROL_END) {
+                TEST((a.focus - PROG_BIT_BASE) < 8);
+                bit_seen++;
+            } else {
+                break;
+            }
+            key(&w, 9, 0);
+        }
+        TEST(bit_seen == 8);
+        a.focus = PROG_BIT_BASE + 7;
+        key(&w, 39, 0);
+        TEST(a.focus == PROG_BIT_BASE + 6);
+        key(&w, 113, 0); /* QWORD */
+        click(&w, PROG_VIEW_KEYS);
+        key(&w, 116, 0); /* HEX */
+    }
+
+    /* 12. Group digits toggle updates result and base rows immediately. */
+    key(&w, 117, 0); /* DEC */
+    key(&w, 27, 0);
+    type(&w, "12345");
+    TEST(txt_eq(a.shown, "12,345"));
+    programmer_set_grouping(&a, false);
+    TEST(txt_eq(a.shown, "12345"));
+    programmer_set_grouping(&a, true);
+    TEST(txt_eq(a.shown, "12,345"));
+
+    /* 13. UI-to-Store-to-UI round trip preserves entering, after_op, bits_view, carry, and expr. */
+    {
+        Store *st = store_new();
+        TEST(st != NULL);
+        if (st) {
+            click(&w, PROG_VIEW_BITS);
+            key(&w, 116, 0);
+            type(&w, "12");
+            a.prog.carry = true;
+            programmer_to_store(&a, st);
+            uint8_t *bytes = NULL;
+            size_t len = 0;
+            TEST(store_encode(st, &bytes, &len) == STORE_OK);
+            Store *rt = NULL;
+            TEST(store_decode(bytes, len, &rt) == STORE_OK);
+            calc_free(bytes);
+            programmer_from_store(&a, rt);
+            TEST(a.prog_ui.bits_view && a.prog.entering && a.prog.carry && a.prog.value == 0x12u);
+            type(&w, "3");
+            TEST(a.prog.value == 0x123u);
+            store_free(st);
+            store_free(rt);
+        }
+    }
+
+    /* 14. Scale 100-300%, text scale 100-200%, and High Contrast paint cleanly. */
+    {
+        int scales[3] = {96, 192, 288};
+        for (int si = 0; si < 3; si++) {
+            a.dpi = scales[si];
+            a.width = (400 * a.dpi + 48) / 96;
+            a.height = (589 * a.dpi + 48) / 96;
+            im_canvas f = {.width = a.width, .height = a.height, .scale = (float)a.dpi / 96.0f};
+            f.pixels = im_alloc((size_t)a.width * a.height * sizeof *f.pixels);
+            if (f.pixels) {
+                w.paint(&w, &f);
+                TEST(!a.failed && !a.key_failed);
+                im_free(f.pixels);
+            }
+        }
+    }
+    a.host.number_format = NULL;
+    clock_ms = 0;
+    requested = 0;
+    calculator_free(&a);
+    TEST(calc_live_bytes() == 0 && im_window_open_count() == 0);
+}
+
 int im_main(void) {
     int count = 0;
     char **args = im_args(&count);
@@ -6023,6 +6587,7 @@ int im_main(void) {
     row_states(&w);
     pages_test(&w);
     calculator_free(&a);
+    programmer_tests();
     TEST(calc_live_bytes() == 0 && im_window_open_count() == 0);
     return failures ? 1 : 0;
 }

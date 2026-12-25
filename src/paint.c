@@ -402,8 +402,7 @@ static void part(im_window *window, Paint *p, const im_appearance *appearance, A
         for (int i = 0; i <= last; i++)
             control(p, i);
     } else if (a->page == PROGRAMMER_PAGE) {
-        label(p, (PadRect){px(p, 9), px(p, 96 + a->row.extra), calculator_main_width_px(a) - 2 * px(p, 9), px(p, 58)},
-              a->prog.display, 600, 43, c->ink, READOUT, true);
+        programmer_paint(window, &p->surface, c, p->alloc, p->dpi);
     }
     if (a->pane.open) {
         im_fixed top_dip = a->pane.bounds.top - (a->pane.docked ? 0 : 24 * IM_ONE);
@@ -418,6 +417,9 @@ static void part(im_window *window, Paint *p, const im_appearance *appearance, A
     }
     if (a->result_menu && a->result_menu->menu.depth)
         im_popup_manager_paint(&a->result_menu->manager, &p->surface, a->result_menu->menu.work,
+                               im_host_now_ms(&a->host));
+    if (a->prog_ui.menu && a->prog_ui.menu->menu.depth)
+        im_popup_manager_paint(&a->prog_ui.menu->manager, &p->surface, a->prog_ui.menu->menu.work,
                                im_host_now_ms(&a->host));
     calculator_present(&p->surface, area, window->backdrop_active);
 }
@@ -441,7 +443,10 @@ void calculator_paint(im_window *window, im_canvas *canvas) {
         a->failed = true;
         return;
     }
-    if (a->width != canvas->width || a->height != canvas->height || dpi != a->dpi) result_menu_cancel(a);
+    if (a->width != canvas->width || a->height != canvas->height || dpi != a->dpi) {
+        result_menu_cancel(a);
+        programmer_menu_cancel(a);
+    }
     im_appearance appearance;
     if (im_host_appearance(&a->host, &appearance) != IM_HOST_OK) im_appearance_defaults(&appearance);
     int prev_dpi = a->dpi;
@@ -467,7 +472,7 @@ void calculator_paint(im_window *window, im_canvas *canvas) {
         a->row = row;
     }
     const PageSpec *spec = &pages[a->page];
-    int min_height = spec->height + a->row.extra;
+    int min_height = spec->height + a->row.extra + (a->page == PROGRAMMER_PAGE ? programmer_extra_height(a) : 0);
     if (window->state && (window->min_width != a->row.min_width || window->min_height != min_height) &&
         !a->set_minimum(window, a->row.min_width, min_height)) {
         a->failed = true;

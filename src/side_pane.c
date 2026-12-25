@@ -68,16 +68,22 @@ static void record_item(SidePane *pane, RowItem item) {
 }
 
 static void format_history_expr(const Calculator *a, const HistoryEntry *entry, char *out, size_t cap) {
-    if (entry->mode == HISTORY_SCIENTIFIC)
+    if (entry->mode == HISTORY_SCIENTIFIC) {
         scientific_format_expr(&a->format, entry->expression, txt_len(entry->expression), out, cap, NULL);
-    else
+        txt_cat(out, cap, " =");
+    } else if (entry->mode == HISTORY_PROGRAMMER) {
+        programmer_format_history_expr(a, entry, out, cap);
+    } else {
         calculator_format_text(&a->format, entry->expression, out, cap);
-    txt_cat(out, cap, " =");
+        txt_cat(out, cap, " =");
+    }
 }
 
 static void format_history_val(const Calculator *a, const HistoryEntry *entry, char *out, size_t cap) {
     if (entry->mode == HISTORY_PROGRAMMER) {
-        calculator_format_text(&a->format, entry->result, out, cap);
+        Prog tmp = {.value = entry->word.value, .base = entry->word.base,
+                    .bits = entry->word.bits, .is_signed = entry->word.is_signed};
+        programmer_format_value(a, &tmp, entry->word.base, a->grouping, out, cap);
     } else {
         calculator_format_value(&a->format, &entry->exact, entry->places, out, cap);
     }
@@ -1091,6 +1097,40 @@ static void recall_entry(im_window *window, int index) {
     Calculator *a = window->user;
     SidePane *pane = &a->pane;
     if (index < 0 || (uint32_t)index >= active_list_count(a)) return;
+    if (a->page == PROGRAMMER_PAGE) {
+        if (pane->tab == PANE_TAB_HISTORY) {
+            const HistoryEntry *entry = history_get(&a->history, (uint32_t)index);
+            if (!entry) return;
+            if (entry->mode == HISTORY_PROGRAMMER) {
+                if (!prog_recall(&a->prog, entry)) {
+                    calculator_notify(window, calc_error_text(CALC_INVALID));
+                    return;
+                }
+                programmer_on_recall(a);
+            } else {
+                uint64_t word = 0;
+                int err = programmer_num_to_word(&entry->exact, a->prog.bits, a->prog.is_signed, &word);
+                if (err) {
+                    calculator_notify(window, calc_error_text(err));
+                    return;
+                }
+                prog_paste(&a->prog, word);
+                programmer_on_recall(a);
+            }
+        } else {
+            const Num *val = memory_get(a->calc.memory, index);
+            if (!val) return;
+            uint64_t word = 0;
+            int err = programmer_num_to_word(val, a->prog.bits, a->prog.is_signed, &word);
+            if (err) {
+                calculator_notify(window, calc_error_text(err));
+                return;
+            }
+            prog_paste(&a->prog, word);
+            programmer_on_recall(a);
+        }
+        return;
+    }
     if (a->page == SCIENTIFIC_PAGE) {
         SciUndo saved_undo = a->sci_undo;
         bool had_undo = saved_undo.valid;
@@ -1191,14 +1231,15 @@ static void copy_entry(im_window *window, int index) {
         const HistoryEntry *entry = history_get(&a->history, (uint32_t)index);
         if (!entry) return;
         if (entry->mode == HISTORY_PROGRAMMER) {
-            Num wval = {0};
-            int err = history_word_to_num(entry->word, &wval);
-            if (err) {
-                calculator_notify(window, calc_error_text(err));
+            if (!history_word_valid(entry->word)) {
+                calculator_notify(window, calc_error_text(CALC_INVALID));
                 return;
             }
-            calculator_copy_value(window, &wval);
-            num_free(&wval);
+            Prog tmp = {.value = entry->word.value, .base = entry->word.base,
+                        .bits = entry->word.bits, .is_signed = entry->word.is_signed};
+            char buf[96];
+            programmer_format_copy(&tmp, entry->word.base, buf, sizeof buf);
+            calculator_copy_text(window, buf);
         } else {
             calculator_copy_value(window, &entry->exact);
         }

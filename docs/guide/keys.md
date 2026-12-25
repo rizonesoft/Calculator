@@ -50,4 +50,4 @@ Hold Backspace to repeat it.
 | Alt+H | Opens or closes the history and memory pane |
 | Ctrl+Z | Undoes clearing or removing from history or memory while the pane is open |
 
-Only Standard has its buttons so far. The other pages open, and are [being built](../../README.md).
+Standard, Scientific, and Programmer have their buttons so far. In Programmer, `A` to `F` type hex digits, `& | ^ ~ < > % N O L R` trigger bitwise and shift operations, `F5` to `F8` switch bases, and `F2` cycles word size. The other pages open, and are [being built](../../README.md).

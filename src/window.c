@@ -225,6 +225,7 @@ bool calculator_switch(im_window *w, Page page) {
     side_pane_on_page_switch(w, prev_page, page);
     if (page == STANDARD_PAGE && !same) calculator_present_value(a);
     else if (page == SCIENTIFIC_PAGE) scientific_present(a);
+    else if (page == PROGRAMMER_PAGE) programmer_present(a);
     if (w->state) im_window_invalidate(w, 0, 0, a->width, a->height);
     return true;
 }
@@ -246,15 +247,7 @@ bool page_input(Calculator *a, const im_event *e) {
         return true;
     }
     if (a->page == PROGRAMMER_PAGE) {
-        if (key >= '0' && key <= '9')
-            prog_key(&a->prog, (ProgKey)(key - '0'));
-        else if (key == 8)
-            prog_key(&a->prog, PROG_KEY_BACKSPACE);
-        else if (key == 27)
-            prog_key(&a->prog, PROG_KEY_CLEAR);
-        else
-            return false;
-        return true;
+        return false;
     }
     return false;
 }

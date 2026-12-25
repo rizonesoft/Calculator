@@ -37,6 +37,9 @@ static void ink(im_text *out, uint32_t color) {
 
 static const char *state_name(const Calculator *a) {
     if (a->result_menu && a->result_menu->menu.depth) return "result-menu";
+    if (a->prog_ui.menu && a->prog_ui.menu->menu.depth) {
+        return a->prog_ui.menu->kind == PROG_MENU_WORD ? "programmer-word-menu" : "programmer-shift-menu";
+    }
     if (a->pane.open && !a->pane.docked) return "narrow-history";
     if (a->pane.open && a->pane.tab == PANE_TAB_MEMORY) return "memory-pane";
     if (a->pane.open) return "history-pane";
@@ -44,6 +47,7 @@ static const char *state_name(const Calculator *a) {
     if (a->notice && a->notice_kind == COPY_FAILED) return "copy-failed";
     if (a->page == SCIENTIFIC_PAGE && !a->sci.finished && a->sci.error) return "scientific-error";
     if (a->page == SCIENTIFIC_PAGE && !a->sci.finished) return "scientific-edit";
+    if (a->page == PROGRAMMER_PAGE && a->prog_ui.bits_view) return "programmer-bits";
     return a->caption.options.inactive ? "inactive-window" : pages[a->page].state;
 }
 
@@ -67,7 +71,7 @@ static void layout(im_text *out, const Calculator *a) {
                                                                  : IM_BRUSH_TitleBarForegroundBrush, 0, 0, IM_ONE)};
     if (o->inactive) win.fill = im_brush_over(&o->palette, IM_BRUSH_SolidBackgroundFillColorBase, 0, 0, IM_ONE);
     int pane_count = a->pane.open ? a->pane.layout_count : 0;
-    int body_count = expr_page(a) ? a->body_count : 0;
+    int body_count = (expr_page(a) || a->page == PROGRAMMER_PAGE) ? a->body_count : 0;
     int body_end = a->row.count + body_count;
     int count = body_end + pane_count;
     int start = o->title ? -2 : -1;
@@ -320,6 +324,21 @@ static bool scientific_error_example(im_window *w) {
     return !a->sci.finished && a->sci.error && a->sci.has_error_pos;
 }
 
+static bool programmer_example(im_window *w) {
+    Calculator *a = w->user;
+    if (!capture_type(w, "FF00|2A=")) return false;
+    return a->prog.value == 0xFF2Au && a->prog.base == 16 && a->prog.bits == 64 && a->prog.is_signed;
+}
+
+static bool programmer_bits_example(im_window *w) {
+    Calculator *a = w->user;
+    if (!programmer_example(w)) return false;
+    w->event(w, &(im_event){.kind = IM_KEY_DOWN, .key = 113}); /* F2 -> DWORD */
+    w->event(w, &(im_event){.kind = IM_KEY_UP, .key = 113});
+    capture_click_key(w, PROG_VIEW_BITS);
+    return a->prog_ui.bits_view && a->prog.bits == 32 && a->prog.value == 0xFF2Au;
+}
+
 /* --design-state <state> --theme light|dark [--scale <percent>] --out <folder> */
 static bool capture(int count, char **args) {
     bool alone = count == 9 && im_equal(args[5], "--scale");
@@ -338,8 +357,13 @@ static bool capture(int count, char **args) {
     bool narrow_hist = im_equal(args[2], "narrow-history");
     bool sci_edit = im_equal(args[2], "scientific-edit");
     bool sci_error = im_equal(args[2], "scientific-error");
+    bool prog_bits = im_equal(args[2], "programmer-bits");
+    bool prog_word_menu = im_equal(args[2], "programmer-word-menu");
+    bool prog_shift_menu = im_equal(args[2], "programmer-shift-menu");
     if (sci_edit || sci_error)
         page = SCIENTIFIC_PAGE;
+    else if (prog_bits || prog_word_menu || prog_shift_menu)
+        page = PROGRAMMER_PAGE;
     else
         while (!inactive && !menu && !copied && !failed && !hist_pane && !mem_pane && !narrow_hist &&
                page < PAGE_COUNT && !im_equal(args[2], pages[page].state))
@@ -365,8 +389,15 @@ static bool capture(int count, char **args) {
         (sci_edit                  ? scientific_edit_example(&w)
          : sci_error               ? scientific_error_example(&w)
          : page == SCIENTIFIC_PAGE ? scientific_example(&w)
+         : prog_bits               ? programmer_bits_example(&w)
+         : page == PROGRAMMER_PAGE ? programmer_example(&w)
          : !standard_page(&a)      ? true
          : (mem_pane ? example_with_memory(&w) : example(&w)))) {
+        if (prog_word_menu) {
+            programmer_menu_open(&w, PROG_MENU_WORD, PROG_WORD_SIZE, 0, true);
+        } else if (prog_shift_menu) {
+            programmer_menu_open(&w, PROG_MENU_SHIFT_RIGHT, 9, 0, true);
+        }
         if (narrow_hist) a.get_monitor = narrow_monitor;
         else if (hist_pane || mem_pane) a.get_monitor = wide_monitor;
         if (hist_pane || mem_pane || narrow_hist) {

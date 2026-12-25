@@ -1601,7 +1601,11 @@ static void test_programmer(void) {
     CHECK_TEXT(p.display, "-5");
     CHECK_TEXT(prog_text(&p, 2), "1111 1011");
     prog_press(&p, "c128n");
-    CHECK_TEXT(p.display, "-12");                         /* the rejected 8 was ignored, then 12 was negated */
+    CHECK_TEXT(p.display, "-12");                         /* 8 overflowed (CALC_OVERFLOW), then 12 was negated */
+    prog_press(&p, "c12n8");
+    CHECK_TEXT(p.display, "-128");                        /* direct signed-minimum entry via negate during entry */
+    prog_press(&p, "b");
+    CHECK_TEXT(p.display, "-12");
     prog_press(&p, "c0n");
     CHECK_TEXT(p.display, "0");
     /* widening a negative signed value keeps its sign; an unsigned one keeps its bits */
@@ -1691,6 +1695,115 @@ static void test_programmer(void) {
     prog_set_signed(&p, true);
     prog_press(&p, "c127~/1n=");                           /* -128 / -1 stays -128 */
     CHECK_TEXT(p.display, "-128");
+
+    /* D01 T02 s17: base switch clears entering, overflow returns CALC_OVERFLOW, clear resets carry, prog_paste */
+    {
+        static const int bases[4] = {2, 8, 10, 16};
+        for (int i = 0; i < 4; i++) {
+            for (int j = 0; j < 4; j++) {
+                if (i == j) continue;
+                prog_init(&p, &h);
+                prog_set_base(&p, bases[i]);
+                prog_key(&p, PROG_KEY_1);
+                prog_key(&p, PROG_KEY_0);
+                prog_key(&p, PROG_KEY_ADD);
+                bool saved_carry = true;
+                p.carry = saved_carry;
+                prog_key(&p, PROG_KEY_1);
+                CHECK(p.entering);
+                prog_set_base(&p, bases[j]);
+                CHECK(!p.entering && p.base == bases[j] && p.pending == PROG_OP_ADD && p.carry == saved_carry);
+                prog_key(&p, bases[j] == 16 ? PROG_KEY_A : PROG_KEY_1);
+                CHECK(p.value == (uint64_t)(bases[j] == 16 ? 10 : 1));
+            }
+        }
+        prog_init(&p, &h);
+        prog_set_bits(&p, 8);
+        prog_set_signed(&p, false);
+        CHECK(prog_key(&p, PROG_KEY_2) == CALC_OK && prog_key(&p, PROG_KEY_5) == CALC_OK);
+        CHECK(prog_key(&p, PROG_KEY_6) == CALC_OVERFLOW && p.value == 25 && !p.error);
+        prog_set_signed(&p, true);
+        prog_key(&p, PROG_KEY_CLEAR);
+        CHECK(prog_key(&p, PROG_KEY_1) == CALC_OK && prog_key(&p, PROG_KEY_2) == CALC_OK);
+        CHECK(prog_key(&p, PROG_KEY_8) == CALC_OVERFLOW && p.value == 12);
+        CHECK(prog_key(&p, PROG_KEY_NEGATE) == CALC_OK && p.entering && p.value == 244);
+        CHECK(prog_key(&p, PROG_KEY_8) == CALC_OK && p.value == 128);
+        CHECK(prog_key(&p, PROG_KEY_9) == CALC_OVERFLOW && p.value == 128);
+        CHECK(prog_key(&p, PROG_KEY_BACKSPACE) == CALC_OK && p.value == 244);
+
+        /* Clear resets carry; CE preserves carry. */
+        prog_init(&p, &h);
+        prog_set_bits(&p, 8);
+        prog_press(&p, "255+1=");
+        CHECK(p.carry && p.value == 0);
+        prog_key(&p, PROG_KEY_CE);
+        CHECK(p.carry);
+        prog_key(&p, PROG_KEY_RCL);
+        prog_key(&p, PROG_KEY_1);
+        prog_key(&p, PROG_KEY_EQUALS);
+        CHECK(p.value == 1);
+        prog_press(&p, "c255+1=");
+        CHECK(p.carry);
+        prog_key(&p, PROG_KEY_CLEAR);
+        CHECK(!p.carry);
+        prog_key(&p, PROG_KEY_RCL);
+        prog_key(&p, PROG_KEY_1);
+        prog_key(&p, PROG_KEY_EQUALS);
+        CHECK(p.value == 0);
+
+        /* prog_paste clears error, masks to width, and continues pending op / repeat equals. */
+        prog_press(&p, "c5/0=");
+        CHECK(p.error == CALC_DIV_ZERO);
+        prog_paste(&p, 0x1234u);
+        CHECK(!p.error && p.value == 0x34u && !p.entering && !p.after_op);
+        prog_key(&p, PROG_KEY_ADD);
+        prog_paste(&p, 0x0Cu);
+        prog_key(&p, PROG_KEY_EQUALS);
+        CHECK(p.value == 0x40u);
+        prog_key(&p, PROG_KEY_EQUALS);
+        CHECK(p.value == 0x4Cu);
+
+        /* Word-size conversion updates value, acc, and last_operand. */
+        prog_init(&p, &h);
+        prog_set_bits(&p, 8);
+        prog_set_signed(&p, true);
+        prog_press(&p, "127~+127~"); /* acc = -128 (0x80), value = -128 */
+        prog_set_bits(&p, 16);
+        CHECK(p.acc == 0xFF80u && p.value == 0xFF80u);
+        prog_key(&p, PROG_KEY_EQUALS);
+        CHECK(p.value == 0xFF00u && p.last_operand == 0xFF80u);
+        prog_set_bits(&p, 8);
+        CHECK(p.value == 0x00u && p.last_operand == 0x80u);
+        prog_set_signed(&p, false);
+        prog_set_bits(&p, 16);
+        CHECK(p.last_operand == 0x80u);
+
+        /* Zero and oversized shift/rotate counts + INT_MIN / -1 across widths. */
+        int widths[4] = {8, 16, 32, 64};
+        for (int wi = 0; wi < 4; wi++) {
+            int w = widths[wi];
+            bool c = true;
+            int e = 0;
+            uint64_t msb = (uint64_t)1 << (w - 1);
+            CHECK(prog_calc(w, true, PROG_OP_DIVIDE, msb, prog_mask(w), &c, &e) == msb && !e);
+            CHECK(prog_calc(w, true, PROG_OP_MOD, msb, prog_mask(w), &c, &e) == 0 && !e);
+            c = false;
+            CHECK(prog_calc(w, false, PROG_OP_SHL, 5, 0, &c, &e) == 5 && !c);
+            CHECK(prog_calc(w, false, PROG_OP_SHL, 5, (uint64_t)w, &c, &e) == 0);
+            CHECK(prog_calc(w, false, PROG_OP_SHL, 5, (uint64_t)w + 5, &c, &e) == 0);
+            CHECK(prog_calc(w, false, PROG_OP_SHR_LOGICAL, msb, (uint64_t)w, &c, &e) == 0);
+            CHECK(prog_calc(w, true, PROG_OP_SHR_ARITHMETIC, msb, (uint64_t)w, &c, &e) == prog_mask(w));
+            CHECK(prog_calc(w, false, PROG_OP_ROL, 0x15u, (uint64_t)w, &c, &e) == 0x15u);
+            CHECK(prog_calc(w, false, PROG_OP_ROR, 0x15u, (uint64_t)w + 1, &c, &e) ==
+                  prog_calc(w, false, PROG_OP_ROR, 0x15u, 1, &c, &e));
+            c = true;
+            uint64_t r = prog_calc(w, false, PROG_OP_RCL, 0, 1, &c, &e);
+            CHECK(r == 1 && !c);
+            c = false;
+            r = prog_calc(w, false, PROG_OP_RCR, 1, 1, &c, &e);
+            CHECK(r == 0 && c);
+        }
+    }
     history_clear(&h);
 }
 

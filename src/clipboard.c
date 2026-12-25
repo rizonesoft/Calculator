@@ -79,6 +79,13 @@ static int format_raw_regional(const im_number_format *f, const char *raw, char 
 
 static int copy_text(Calculator *a, char **text) {
     char raw[RAW_CAP];
+    if (a->page == PROGRAMMER_PAGE) {
+        if (a->prog.error) return a->prog.error;
+        *text = calc_alloc(96);
+        if (!*text) return CALC_MEMORY;
+        programmer_format_copy(&a->prog, a->prog.base, *text, 96);
+        return CALC_OK;
+    }
     if (a->page == SCIENTIFIC_PAGE) {
         if (!a->sci.finished) {
             size_t cap = a->sci.length * 22 + 1;
@@ -111,6 +118,19 @@ static bool has_control(const char *s, size_t n) {
 static const char *copy_error_message(im_clipboard_error err) {
     return err == IM_CLIPBOARD_ERR_LOST ? "Clipboard cleared; copy failed. Try again."
                                         : "Copy failed. Try again.";
+}
+
+void calculator_copy_text(im_window *window, const char *text) {
+    if (!window || !window->user || !text) return;
+    Calculator *a = window->user;
+    size_t len = txt_len(text);
+    im_host_result result;
+    for (int i = 0; i < 3; i++) {
+        result = im_host_clipboard_set_utf8(&a->host, text, len);
+        if (result != IM_HOST_FAILED || a->clipboard_error() != IM_CLIPBOARD_ERR_BUSY) break;
+    }
+    if (result == IM_HOST_OK) calculator_message(window, COPIED, "Copied");
+    else calculator_message(window, COPY_FAILED, copy_error_message(a->clipboard_error()));
 }
 
 void calculator_copy_value(im_window *window, const Num *value) {
@@ -175,8 +195,11 @@ static int normalize_sci_expr(const im_number_format *f, const char *src, size_t
 void calculator_clipboard(im_window *window, bool paste) {
     Calculator *a = window->user;
     bool sci = a->page == SCIENTIFIC_PAGE;
-    bool can_copy = sci ? (a->sci.finished ? !a->sci.error : a->sci.length > 0) : calculator_enabled(a, RESULT);
-    if (!expr_page(a) || (!paste && !can_copy)) return;
+    bool prog = a->page == PROGRAMMER_PAGE;
+    bool can_copy = sci ? (a->sci.finished ? !a->sci.error : a->sci.length > 0)
+                  : prog ? !a->prog.error
+                  : calculator_enabled(a, RESULT);
+    if ((!expr_page(a) && !prog) || (!paste && !can_copy)) return;
     char *text = paste ? calc_alloc(TEXT_CAP) : NULL;
     int err = paste ? (text ? CALC_OK : CALC_MEMORY) : copy_text(a, &text);
     if (err) {
@@ -197,6 +220,24 @@ void calculator_clipboard(im_window *window, bool paste) {
         if (paste) calculator_notify(window, "Paste unavailable");
         else if (result == IM_HOST_OK) calculator_message(window, COPIED, "Copied");
         else calculator_message(window, COPY_FAILED, copy_error_message(a->clipboard_error()));
+        return;
+    }
+    if (prog) {
+        uint64_t word = 0;
+        if (len >= TEXT_CAP) err = CALC_OVERFLOW;
+        else err = programmer_parse_paste(&a->format, a->prog.base, a->prog.bits, a->prog.is_signed, text, len, &word);
+        calc_free(text);
+        if (err) {
+            calculator_notify(window, calc_error_text(err));
+            return;
+        }
+        prog_paste(&a->prog, word);
+        if (a->prog_ui.expr_kind == PROG_EXPR_BINARY || a->prog_ui.expr_kind == PROG_EXPR_NOT) {
+            a->prog_ui.expr_kind = PROG_EXPR_NONE;
+            a->prog_ui.expr_has_right = false;
+        }
+        a->notice = NULL;
+        programmer_present(a);
         return;
     }
     Num value = {0};
@@ -300,6 +341,7 @@ static bool prepare(im_window *w) {
     m->menu.ctx = w;
     m->copy.disabled = a->page == SCIENTIFIC_PAGE
                            ? (a->sci.finished ? a->sci.error != CALC_OK : !a->sci.length)
+                           : a->page == PROGRAMMER_PAGE ? a->prog.error != CALC_OK
                            : !calculator_enabled(a, RESULT);
     m->menu.work = (im_rect){0, 0, logical(a->width, dpi), logical(a->height, dpi)};
     m->menu.options = (im_menu_options){.font=&a->regular, .alloc=a->key_alloc, .palette=appearance.palette,
@@ -317,7 +359,7 @@ static bool prepare(im_window *w) {
 
 bool result_menu_input(im_window *w, const im_event *e, bool over_result) {
     Calculator *a = w->user;
-    if (!expr_page(a)) return false;
+    if (!expr_page(a) && a->page != PROGRAMMER_PAGE) return false;
     if (e->kind == IM_WINDOW_FOCUS_LOST || e->kind == IM_DPI_CHANGED || e->kind == IM_THEME_CHANGED ||
         e->kind == IM_NUMBER_FORMAT_CHANGED || (e->kind == IM_WINDOW_ACTIVE_CHANGED && !e->active)) {
         result_menu_cancel(a);

@@ -58,5 +58,6 @@ void prog_set_bits(Prog *p, int bits);      /* other sizes are ignored; narrowin
 void prog_set_signed(Prog *p, bool is_signed);
 void prog_set_base(Prog *p, int base);
 void prog_toggle_bit(Prog *p, int index);   /* index 0 is the lowest bit */
+void prog_paste(Prog *p, uint64_t value);   /* clears error, masks to word width, keeps pending op */
 /* Writes the value in a base (2, 8, 10, 16): hex in capitals, binary in groups of four. Returns the length. */
 size_t prog_format(const Prog *p, int base, char *out, size_t cap);
