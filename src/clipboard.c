@@ -114,7 +114,7 @@ void calculator_copy_value(im_window *window, const Num *value) {
 
 void calculator_clipboard(im_window *window, bool paste) {
     Calculator *a = window->user;
-    if (a->page != STANDARD_PAGE || (!paste && !calculator_enabled(a, RESULT))) return;
+    if (!standard_page(a) || (!paste && !calculator_enabled(a, RESULT))) return;
     char *text = paste ? calc_alloc(TEXT_CAP) : NULL;
     int err = paste ? (text ? CALC_OK : CALC_MEMORY) : copy_text(a, &text);
     if (err) {
@@ -211,7 +211,7 @@ static bool prepare(im_window *w) {
 
 bool result_menu_input(im_window *w, const im_event *e, bool over_result) {
     Calculator *a = w->user;
-    if (a->page != STANDARD_PAGE) return false;
+    if (!standard_page(a)) return false;
     if (e->kind == IM_WINDOW_FOCUS_LOST || e->kind == IM_DPI_CHANGED || e->kind == IM_THEME_CHANGED ||
         e->kind == IM_NUMBER_FORMAT_CHANGED || (e->kind == IM_WINDOW_ACTIVE_CHANGED && !e->active)) {
         result_menu_cancel(a);

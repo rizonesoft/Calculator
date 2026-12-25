@@ -25,8 +25,10 @@ import guide_fixture as FIXTURE
 ROOT = Path(__file__).resolve().parents[1]
 GUIDE = [f'docs/guide/{name}.md' for name in ('standard', 'keys', 'files', 'accessibility')]
 PAGES = ['README.md', 'docs/building.md', 'docs/performance.md', *GUIDE]
-PAGE_KEY = "if (e->mods == IM_MOD_ALT) {\n            if (e->key >= '1' && e->key <= '4') " \
-    "return calculator_switch(window, (Page)(e->key - '1'))"
+PAGE_KEY = "if (e->mods == IM_MOD_ALT) {\n            if (e->key >= '1' && e->key <= '4') {\n" \
+    "                Page page = (Page)(e->key - '1');\n                if (a->page == SMALL_PAGE) {\n" \
+    "                    calculator_leave_small(window, page);\n                    return true;\n" \
+    "                }\n                return calculator_switch(window, page);"
 CLIPBOARD = "if (e->mods == IM_MOD_CTRL && (e->key == 'C' || e->key == 'V')) {\n            " \
     "calculator_clipboard(window, e->key == 'V')"
 WINDOW = {  # keys of docs/guide/keys.md, what they do, and the words of src/ that make them do it
@@ -51,6 +53,9 @@ WINDOW = {  # keys of docs/guide/keys.md, what they do, and the words of src/ th
             'if (e->key == 27 && a->down != NO_CONTROL) {\n            a->blocked[27] = true;\n            cancel(a);'),
     'Menu key, Shift+F10': ('Opens the menu of the result once it is chosen; Esc closes it',
                             'im_menu_context_key(&input);\n    if (key && a->focus != RESULT) return false'),
+    'Esc in the small window': ('Clears a sum as `C` does, and goes back to the full window once nothing is there',
+                                'if (e->key == 27 && !e->mods && a->page == SMALL_PAGE && blank(&a->calc)) {\n            '
+                                'activate(window, PAGE_ACTION)'),
     'Alt+H': ('Opens or closes the history and memory pane',
               "if (e->key != 'H' || !calculator_enabled(a, HISTORY)) return false"),
     'Ctrl+Z': ('Undoes clearing or removing from history or memory while the pane is open',
@@ -58,11 +63,11 @@ WINDOW = {  # keys of docs/guide/keys.md, what they do, and the words of src/ th
 HEADS = {'docs/guide/standard.md': [('You press', 'It shows')],
          'docs/guide/keys.md': [('Keyboard', 'Button'), ('Keyboard', 'What it does')],
          'docs/guide/files.md': [], 'docs/guide/accessibility.md': []}
-READ = {'docs/guide/standard.md': '7249ff70115421fc', 'docs/guide/keys.md': '035cc01b39338180',
+READ = {'docs/guide/standard.md': '4da07a56591b955d', 'docs/guide/keys.md': '0ed481654c8e2ad7',
         'docs/guide/files.md': '41b510a1596b80c3', 'docs/guide/accessibility.md': 'a56da86ac5427690'}
-TAKES = {'dispatch': '4440cd344153ca85', 'calculator_event': '4370738c43ed65d4',
+TAKES = {'dispatch': '75a169d104daaa38', 'calculator_event': 'caaf8f17ba7fda33',
          'handle_pane_key': '627bd6f2886b82e4', 'side_pane_event': '8efc7d7bd1855852',
-         'page_input': 'e553bc3b281e361d', 'result_menu_input': 'a03ecbdac68ab4fb'}
+         'page_input': 'e553bc3b281e361d', 'result_menu_input': 'ade976a727d8fad7'}
 # All that build.yml asks GitHub for.
 ASKED = {'${{ steps.sdk.outputs.commit }}', "${{ hashFiles('SDK/toolchain.json') }}",
          "${{ github.event_name == 'pull_request' && github.ref || github.run_id }}"}
@@ -129,13 +134,15 @@ def broken(text, folder, files):
 
 
 def opened(everything=False):
-    """The pages that a person can open today, by the keys of src/standard.c, or all that the window has a size for."""
+    """The pages that a person can open today, by the keys and the button of src/standard.c, or all that the window has a size for."""
     pages = re.findall(r'\[(\w+_PAGE)\] = \{"([^"]+)", (?:"([^"]+)"|NULL)', read('src/window.c'))
     assert len(pages) == read('src/window.c').count('_PAGE] = {')
-    keys = re.findall(r"if \(e->key >= '1' && e->key <= '(\d)'\) return calculator_switch\(window, \(Page\)\(e->key - '1'\)\);",
-                      read('src/standard.c'))
-    assert len(keys) == 1, 'the pages open in another way now: say here how'
-    first = re.findall(r'\b\w+_PAGE\b', read('src/window.h'))[:len(pages) if everything else int(keys[0])]
+    source = read('src/standard.c')
+    keys = re.findall(r"if \(e->key >= '1' && e->key <= '(\d)'\) \{\n +Page page = \(Page\)\(e->key - '1'\);\n(?:[^{}]*\{[^{}]*\})?"
+                      r"\n +return calculator_switch\(window, page\);", source)
+    small = source.count('calculator_small(window, app->page == STANDARD_PAGE)')
+    assert (len(keys), small) == (1, 1), 'the pages open in another way now: say here how'
+    first = re.findall(r'\b\w+_PAGE\b', read('src/window.h'))[:len(pages) if everything else int(keys[0])] + ['SMALL_PAGE']
     return {title or name.replace('-', ' ').capitalize() for page, name, title in pages if page in first}
 
 
@@ -274,7 +281,13 @@ class Public(unittest.TestCase):
         text, page = read('README.md'), json.loads(read('app.json'))['page']
         self.assertEqual(missing(text, page), [])
         self.assertEqual(missing(text.replace('| Scientific | 🚧 |', '| Scientific | ✅ |'), page), ['Scientific'])
-        self.assertEqual(missing(text, {'screenshots': []}), ['Standard'])
+        shots = page['screenshots']
+        self.assertEqual(missing(text, {'screenshots': []}), [name for name in ('Standard', 'Keep on top')
+                                                              if f'| {name} | ✅ |' in text])
+        works = text.replace('| Keep on top | 🚧 |', '| Keep on top | ✅ |')
+        self.assertEqual(missing(works, page), [])
+        without = [shot for shot in shots if shot['name'] != 'keep-on-top']
+        self.assertEqual(missing(works, {'screenshots': without}), ['Keep on top'])
 
     def test_every_workflow_was_read_as_it_is(self):
         """A look for single words is got round by a second space, a line further down or a step that is switched off. So
@@ -427,7 +440,7 @@ class Public(unittest.TestCase):
             gone = re.sub(rf'(\| {page} \|) 🚧 \| .+ \|', r'\1 📋 | Not in the window yet. |', text)
             self.assertNotEqual(gone, text)
             self.assertEqual(wrong_pages(gone, plan), [page])
-        self.assertEqual(opened(), {'Standard', 'Scientific', 'Programmer', 'Date calculation'})
+        self.assertEqual(opened(), {'Standard', 'Scientific', 'Programmer', 'Date calculation', 'Keep on top'})
         self.assertLessEqual(opened(everything=True), SECTIONS.keys())
 
     def test_the_guide_names_every_key(self):

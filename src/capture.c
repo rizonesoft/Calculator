@@ -65,9 +65,10 @@ static void layout(im_text *out, const Calculator *a) {
                                                                  : IM_BRUSH_TitleBarForegroundBrush, 0, 0, IM_ONE)};
     if (o->inactive) win.fill = im_brush_over(&o->palette, IM_BRUSH_SolidBackgroundFillColorBase, 0, 0, IM_ONE);
     int pane_count = a->pane.open ? a->pane.layout_count : 0;
-    int count = a->row.count + (a->page == STANDARD_PAGE ? a->body_count : 0) + pane_count;
+    int body_count = standard_page(a) ? a->body_count : 0;
+    int body_end = a->row.count + body_count;
+    int count = body_end + pane_count;
     int start = o->title ? -2 : -1;
-    int body_end = a->row.count + (a->page == STANDARD_PAGE ? a->body_count : 0);
     for (int i = start; i < count; i++) {
         const RowItem *item = i == start ? &win : i < 0 ? &title :
                               i < a->row.count ? &a->row.items[i] :
@@ -285,7 +286,7 @@ static bool capture(int count, char **args) {
     a.height = (a.height * a.dpi + 48) / 96;
     w.active = !inactive;
     bool ok = false;
-    if (calculator_switch(&w, page) && (page != STANDARD_PAGE || (mem_pane ? example_with_memory(&w) : example(&w)))) {
+    if (calculator_switch(&w, page) && (!standard_page(&a) || (mem_pane ? example_with_memory(&w) : example(&w)))) {
         if (narrow_hist) a.get_monitor = narrow_monitor;
         if (hist_pane || mem_pane || narrow_hist) {
             w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 'H', .mods = IM_MOD_ALT});

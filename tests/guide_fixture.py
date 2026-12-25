@@ -79,7 +79,7 @@ def window_keys(text):
     if len({keys for keys, _ in rows}) != len(rows):
         raise ValueError('a key of the window with two rows')
     for keys, _ in rows:
-        for one in keys.replace('Arrow keys', 'Left, Up, Right, Down').split(', '):
+        for one in keys.removesuffix(' in the small window').replace('Arrow keys', 'Left, Up, Right, Down').split(', '):
             *held, key = one.split('+')
             if not (key in SPECIAL or re.fullmatch('[A-Z0-9]', key)) or not MODIFIERS.keys() >= {*held}:
                 raise ValueError(f'no such key: {one}')

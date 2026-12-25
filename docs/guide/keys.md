@@ -46,6 +46,7 @@ Hold Backspace to repeat it.
 | Home, End | Show the start or the end of such a number |
 | Esc | Lets go of a button that you still hold down, and does not press it |
 | Menu key, Shift+F10 | Opens the menu of the result once it is chosen; Esc closes it |
+| Esc in the small window | Clears a sum as `C` does, and goes back to the full window once nothing is there |
 | Alt+H | Opens or closes the history and memory pane |
 | Ctrl+Z | Undoes clearing or removing from history or memory while the pane is open |
 

@@ -55,7 +55,10 @@ bool calculator_row(Calculator *a, Page page, int width, uint32_t scale, FirstRo
     if ((unsigned)page >= PAGE_COUNT) return false;
     *row = (FirstRow){
         .width = width, .category = a->category, .text_scale = scale, .min_width = pages[page].width};
-    if (page == SMALL_PAGE) return true;
+    if (page == SMALL_PAGE) {
+        small_row(row);
+        return true;
+    }
     const char *name = pages[page].heading;
     if (page == CONVERTER_PAGE)
         name = a->category == 1 ? "Weight and mass" : units_category_name(a->category);
@@ -208,6 +211,7 @@ bool calculator_switch(im_window *w, Page page) {
     calculator_cancel(a);
     a->focus = a->command = NO_CONTROL;
     a->notice = NULL;
+    bool same = a->page == SMALL_PAGE; /* what the small window shows is Standard's already */
     a->page = page;
     a->row = next;
     if (!maximized) {
@@ -215,7 +219,7 @@ bool calculator_switch(im_window *w, Page page) {
         a->height = (spec->height * a->dpi + 48) / 96;
     }
     side_pane_on_page_switch(w, prev_page, page);
-    if (page == STANDARD_PAGE) calculator_present_value(a);
+    if (page == STANDARD_PAGE && !same) calculator_present_value(a);
     if (w->state) im_window_invalidate(w, 0, 0, a->width, a->height);
     return true;
 }
@@ -272,6 +276,9 @@ im_caption_hit calculator_caption_hit(const im_window *window, int x, int y, uns
     int left = physical(r.left, dpi), top = physical(r.top, dpi);
     if (x >= left && x < left + physical(r.right - r.left, dpi) &&
         y >= top && y < top + physical(r.bottom - r.top, dpi)) return IM_CAPTION_ICON;
+    PadRect back;
+    if (a->page == SMALL_PAGE && calculator_target(a, PAGE_ACTION, &back) && x >= back.x && x < back.x + back.w &&
+        y >= back.y && y < back.y + back.h) return IM_CAPTION_CONTROL;
     im_title_part part = im_title_bar_hit(&a->caption, dx, dy, IM_DEVICE_MOUSE);
     if (part == IM_TITLE_NATIVE && dx < a->caption.options.left_inset) return IM_CAPTION_DRAG;
     return part == IM_TITLE_DRAG ? IM_CAPTION_DRAG : IM_CAPTION_CLIENT;

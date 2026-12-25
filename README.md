@@ -54,6 +54,12 @@ A calculator for Windows 11 and Impossible OS: exact sums, one small file, no wa
   <img alt="The Standard page of Calculator: the sum 1248 times 1.15 over its result 1,435.20, a row of memory keys, and the keypad with an orange equals key." src="docs/screenshots/standard-light.png" width="320">
 </picture>
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/keep-on-top-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/keep-on-top-light.png">
+  <img alt="The small window of Calculator that stays in front of other windows: the result 1,435.20 over the keys of a plain sum, and a button in the title bar that goes back." src="docs/screenshots/keep-on-top-light.png" width="248">
+</picture>
+
 </div>
 
 <!-- /page:screenshots -->
@@ -73,7 +79,7 @@ The Standard page works. The others are being built, in the order of [the plan](
 | Converter | 📋 | Not in the window yet. The units are done and tested. |
 | Settings | 📋 | Not in the window yet. |
 | History | 📋 | Not in the window yet. |
-| Keep on top | 📋 | Not in the window yet. |
+| Keep on top | 🚧 | Opens as a small window in front of the others. Its last checks are not done yet. |
 
 [The measurements](docs/performance.md) of its speed and size are limits that every build is held to.
 
