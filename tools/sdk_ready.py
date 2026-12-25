@@ -64,7 +64,6 @@ def request_ready(receipt, green):
 
 REQUESTS = {
     'restore': ('1797845163806663-0f8da3',),
-    'clipboard': ('1797878640076239-0ef456', '1797879218750426-e55bba'),
 }
 
 
@@ -85,7 +84,7 @@ def delivered(need, pinned):
             commit = subprocess.check_output(
                 ['gh', 'run', 'list', '--workflow', 'build.yml', '--branch', 'main', '--status', 'success',
                  '--limit', '1', '--json', 'headSha', '--jq', '.[0].headSha'], cwd=SDK, text=True, timeout=5).strip()
-        sections = ['D05 T01 §27'] if need == 'restore' else ['D05 T01 §12']
+        sections = ['D05 T01 §27']
         return all(request_ready(r, commit) for r in receipts) and not missing({'sections': sections}, at(commit))
     except (OSError, ValueError, subprocess.SubprocessError):
         return False

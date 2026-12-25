@@ -39,12 +39,11 @@ class SdkReady(unittest.TestCase):
                 self.assertFalse(sdk_ready.request_ready(dict(receipt, landed=bad), 'c' * 40))
 
     def test_clipboard_waits_for_both_deliveries(self):
-        done = json.dumps(dict(state='done', taker='impossible/apps', landed=['a' * 40]))
-        with mock.patch.object(sdk_ready.subprocess, 'check_output', side_effect=[done, '{"state":"open"}']):
-            self.assertFalse(sdk_ready.delivered('clipboard', True))
-        with mock.patch.object(sdk_ready.subprocess, 'check_output', side_effect=[done, done]), \
-                mock.patch.object(sdk_ready, 'git', side_effect=['', '', '| [x] | D05 T01 §12 | Menus |']):
-            self.assertTrue(sdk_ready.delivered('clipboard', True))
+        needs = json.loads((ROOT / "tools/sdk_needs.json").read_text(encoding="utf-8"))
+        need = needs["clipboard"]
+        self.assertEqual(len(sdk_ready.missing(need, lambda path: "| [ ] | D05 T01 §12 | Menus |\n| [ ] | D07 T01 §44 | Clipboard |")), 2)
+        self.assertEqual(len(sdk_ready.missing(need, lambda path: "| [x] | D05 T01 §12 | Menus |\n| [ ] | D07 T01 §44 | Clipboard |")), 1)
+        self.assertEqual(len(sdk_ready.missing(need, lambda path: "| [x] | D05 T01 §12 | Menus |\n| [x] | D07 T01 §44 | Clipboard |")), 0)
 
     def test_every_need_has_its_probe(self):
         plan = json.loads((ROOT / "todo/plan.json").read_text(encoding="utf-8"))

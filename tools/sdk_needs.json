@@ -21,6 +21,13 @@
       "D05 T01 §12"
     ]
   },
+  "clipboard": {
+    "what": "menu flyout and isolated clipboard contention and publication loss",
+    "sections": [
+      "D05 T01 §12",
+      "D07 T01 §44"
+    ]
+  },
   "settings": {
     "what": "switches, menus and the content dialog",
     "sections": [
