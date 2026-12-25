@@ -2864,6 +2864,15 @@ static void pane_tests(void) {
     a.pane.tab = PANE_TAB_HISTORY;
     pane_paint_now(&w);
     TEST(!a.failed && history_count(&a.history) == HISTORY_CAPACITY);
+    TEST(a.pane.vbar.maximum > 0);
+    im_fixed before_scroll = a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset;
+    TEST(im_scroll_bar_activate(&a.pane.vbar, IM_SCROLL_BAR_LARGE_INCREASE) == 1);
+    TEST(a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset > before_scroll);
+    im_fixed after_bar = a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset;
+    int wx = (int)(((int64_t)(a.pane.list_rect.left + a.pane.list_rect.right) / 2) * a.dpi / (96 * IM_ONE));
+    int wy = (int)(((int64_t)(a.pane.list_rect.top + a.pane.list_rect.bottom) / 2) * a.dpi / (96 * IM_ONE));
+    w.event(&w, &(im_event){.kind = IM_POINTER_WHEEL, .x = wx, .y = wy, .dy = -120});
+    TEST(a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset > after_bar);
     a.pane.tab = PANE_TAB_MEMORY;
     pane_paint_now(&w);
     TEST(!a.failed && a.calc.memory->count == MEMORY_LIMIT);

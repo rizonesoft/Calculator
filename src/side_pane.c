@@ -266,6 +266,34 @@ static void restore_tab_scroll(SidePane *pane, uint32_t now_ms) {
     (void)im_scroll_view_scroll_to(&pane->scroll, 0, pane->tab_scroll[pane->tab], IM_SCROLLER_PAST_POINTS, now_ms);
 }
 
+static void on_vbar_scrolled(im_scroll_bar *ctl, im_fixed value, void *ctx) {
+    (void)ctl;
+    Calculator *a = ctx;
+    if (!a) return;
+    (void)im_scroll_view_scroll_to(&a->pane.scroll, 0, value, IM_SCROLLER_PAST_POINTS, im_host_now_ms(&a->host));
+}
+
+static void sync_vbar(Calculator *a, const im_palette *palette, uint32_t now_ms) {
+    SidePane *pane = &a->pane;
+    pane->vbar.ctx = a;
+    im_fixed dpi_scale = (im_fixed)((int64_t)a->dpi * IM_ONE / 96);
+    if (palette) (void)im_scroll_bar_set_palette(&pane->vbar, palette, now_ms);
+    im_fixed vp_h = pane->list_rect.bottom - pane->list_rect.top;
+    if (vp_h < 0) vp_h = 0;
+    im_fixed max_scroll = pane->content_h > vp_h ? pane->content_h - vp_h : 0;
+    (void)im_scroll_bar_set_range(&pane->vbar, 0, max_scroll, vp_h);
+    (void)im_scroll_bar_set_changes(&pane->vbar, 24 * IM_ONE, vp_h);
+    (void)im_scroll_bar_set_value(&pane->vbar, pane->scroll.scroller.axis[IM_SCROLLER_Y].offset);
+    (void)im_scroll_bar_set_always_show(&pane->vbar, !pane->scroll.auto_hide, now_ms);
+    im_scroll_indicator ind = im_scroll_view_indicator(&pane->scroll, now_ms);
+    im_scroll_bar_mode mode = (max_scroll <= 0 || ind == IM_SCROLL_INDICATOR_NONE) ? IM_SCROLL_BAR_NO_INDICATOR
+                              : ind == IM_SCROLL_INDICATOR_MOUSE ? IM_SCROLL_BAR_MOUSE_INDICATOR
+                              : IM_SCROLL_BAR_TOUCH_INDICATOR;
+    im_scroll_bar_set_mode(&pane->vbar, mode, now_ms);
+    im_rect br = im_scroll_view_bar_rect(&pane->scroll, IM_SCROLLER_Y);
+    im_scroll_bar_layout(&pane->vbar, br, dpi_scale);
+}
+
 void side_pane_init(SidePane *pane, const im_host *host) {
     im_appearance app;
     if (host && host->appearance) {
@@ -278,10 +306,14 @@ void side_pane_init(SidePane *pane, const im_host *host) {
     pane->scroll.bar_visibility[IM_SCROLLER_X] = IM_SCROLL_BAR_HIDDEN;
     pane->scroll.bar_visibility[IM_SCROLLER_Y] = IM_SCROLL_BAR_AUTO;
     im_scroll_view_set_reduced_motion(&pane->scroll, true);
+    im_scroll_bar_init(&pane->vbar, &app.palette, false);
+    pane->vbar.scrolled = on_vbar_scrolled;
+    im_scroll_bar_set_reduced_motion(&pane->vbar, true, 0);
 }
 
 void side_pane_free(SidePane *pane) {
     if (!pane) return;
+    im_scroll_bar_destroy(&pane->vbar);
     im_scroll_view_destroy(&pane->scroll);
 }
 
@@ -874,6 +906,7 @@ bool side_pane_tick(im_window *window, uint32_t now_ms) {
     SidePane *pane = &a->pane;
     if (!pane->open) return false;
     bool changed = im_scroll_view_step(&pane->scroll, now_ms);
+    if (im_scroll_bar_step(&pane->vbar, now_ms)) changed = true;
     if (pane->touch_holding && (int32_t)(now_ms - pane->touch_hold_until) >= 0) {
         pane->touch_holding = false;
         if (pane->down_gen == a->list_gen && pane->down_part == PANE_PART_ENTRY &&
@@ -974,16 +1007,49 @@ bool side_pane_event(im_window *window, const im_event *e) {
     im_fixed dy = dip_from_px(e->y, a->dpi);
     bool inside = rect_contains(pane->bounds, dx, dy);
     im_fixed dpi_scale = (im_fixed)((int64_t)a->dpi * IM_ONE / 96);
+    uint32_t now_ms = im_host_now_ms(&a->host);
+    sync_vbar(a, NULL, now_ms);
 
     if (e->kind == IM_POINTER_WHEEL) {
         if (!inside) return false;
         im_input_event in;
         if (im_win_event_to_input(e, &in)) {
-            in.timestamp_ms = im_host_now_ms(&a->host);
+            in.timestamp_ms = now_ms;
             side_pane_cancel_pending(window);
             (void)im_scroll_view_on_event(&pane->scroll, &in, dpi_scale);
+            sync_vbar(a, NULL, now_ms);
         }
         return true;
+    }
+    if (e->kind == IM_POINTER_MOVE || e->kind == IM_POINTER_DOWN || e->kind == IM_POINTER_UP ||
+        e->kind == IM_POINTER_LEAVE || e->kind == IM_POINTER_CANCEL || e->kind == IM_TOUCH_CANCEL) {
+        im_rect bar_rect = im_scroll_view_bar_rect(&pane->scroll, IM_SCROLLER_Y);
+        bool on_bar = (bar_rect.right > bar_rect.left && bar_rect.bottom > bar_rect.top &&
+                       rect_contains(bar_rect, dx, dy));
+        im_scroll_view_over_bar(&pane->scroll, IM_SCROLLER_Y, on_bar && e->kind != IM_POINTER_LEAVE, now_ms);
+        if (e->kind == IM_POINTER_MOVE && rect_contains(pane->list_rect, dx, dy)) {
+            im_input_event in;
+            if (im_win_event_to_input(e, &in)) {
+                in.timestamp_ms = now_ms;
+                (void)im_scroll_view_on_event(&pane->scroll, &in, dpi_scale);
+                sync_vbar(a, NULL, now_ms);
+            }
+        }
+        if (im_scroll_bar_is_dragging(&pane->vbar) || on_bar || e->kind == IM_POINTER_LEAVE ||
+            e->kind == IM_POINTER_CANCEL || e->kind == IM_TOUCH_CANCEL) {
+            im_input_event in;
+            if (im_win_event_to_input(e, &in)) {
+                in.timestamp_ms = now_ms;
+                bool bar_used = im_scroll_bar_on_event(&pane->vbar, &in, dpi_scale, now_ms);
+                im_scroll_view_drag_bar(&pane->scroll, im_scroll_bar_is_dragging(&pane->vbar), now_ms);
+                if (bar_used && e->kind != IM_POINTER_LEAVE && e->kind != IM_POINTER_CANCEL &&
+                    e->kind != IM_TOUCH_CANCEL) {
+                    if (pane->down_part != PANE_PART_NONE) side_pane_cancel_pending(window);
+                    sync_vbar(a, NULL, now_ms);
+                    return true;
+                }
+            }
+        }
     }
     if (e->kind == IM_POINTER_LEAVE) {
         if (pane->down_part != PANE_PART_NONE && e->pointer_id == pane->down_pointer)
@@ -1180,6 +1246,7 @@ void side_pane_paint(im_window *window, im_surface *surface, const Colors *c, im
     (void)im_scroll_view_set_palette(&pane->scroll, &surface->palette, now_ms);
     im_scroll_view_layout(&pane->scroll, pane->list_rect, pane->list_rect.right - pane->list_rect.left,
                           total_h, now_ms);
+    sync_vbar(a, &surface->palette, now_ms);
 
     im_rect outer = px_rect_from_dip(pane->bounds, dpi);
     uint32_t fill = contrast
@@ -1394,4 +1461,9 @@ void side_pane_paint(im_window *window, im_surface *surface, const Colors *c, im
         }
     }
     if (clipped) im_layer_pop_clip(surface->layers);
+    if (pane->content_h > (pane->list_rect.bottom - pane->list_rect.top)) {
+        im_surface bar_surf = *surface;
+        bar_surf.scale = (im_fixed)((int64_t)dpi * IM_ONE / 96);
+        if (!im_scroll_bar_draw(&pane->vbar, &bar_surf, alloc, now_ms)) a->failed = true;
+    }
 }

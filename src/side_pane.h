@@ -1,5 +1,6 @@
 #pragma once
 #include "colours.h"
+#include "controls/scroll_bar.h"
 #include "controls/scroll_view.h"
 #include "host.h"
 #include "window.h"
@@ -25,6 +26,7 @@ typedef struct {
     bool open, requested_open, docked;
     PaneTab tab;
     im_scroll_view scroll;
+    im_scroll_bar vbar;
     im_fixed tab_scroll[2];
 
     /* Automatic placement tracking when opening a narrow window. */
