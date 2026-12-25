@@ -31,7 +31,7 @@ Sections: 8 | Checklist items: 41
 
 ### Phase 2: Window
 
-Sections: 35 | Checklist items: 231
+Sections: 35 | Checklist items: 232
 
 | Status | Reference   | Deliverable                                 | Needs                             | Items |
 | ------ | ----------- | ------------------------------------------- | --------------------------------- | ----- |
@@ -52,7 +52,7 @@ Sections: 35 | Checklist items: 231
 | [ ]    | D01 T02 §14 | Navigation pane                             | display-session, nav              | 6     |
 | [x]    | D01 T02 §15 | History and memory pane                     | display-session, scroll           | 14    |
 | [x]    | D01 T02 §16 | Scientific                                  | display-session, text             | 7     |
-| [ ]    | D01 T02 §17 | Programmer                                  | display-session, menus            | 8     |
+| [ ]    | D01 T02 §17 | Programmer                                  | display-session, menus            | 9     |
 | [ ]    | D01 T02 §18 | Converter                                   | display-session, menus            | 6     |
 | [ ]    | D01 T02 §19 | Date calculation                            | display-session, dates, menus     | 6     |
 | [ ]    | D01 T02 §20 | Settings                                    | display-session, settings         | 6     |
@@ -82,7 +82,7 @@ Sections: 2 | Checklist items: 11
 
 ### Phase 99: Manual, operator only
 
-Sections: 6 | Checklist items: 23
+Sections: 7 | Checklist items: 26
 
 | Status | Reference   | Deliverable                         | Needs                     | Items |
 | ------ | ----------- | ----------------------------------- | ------------------------- | ----- |
@@ -92,7 +92,8 @@ Sections: 6 | Checklist items: 23
 | [ ]    | D01 T02 §34 | Scientific multilevel undo and redo | display-session           | 3     |
 | [ ]    | D01 T02 §35 | Busy clipboard async retry          | display-session           | 3     |
 | [ ]    | D01 T02 §36 | Scientific diagnostic error hints   | operator, display-session | 4     |
+| [ ]    | D01 T02 §37 | Programmer carry indicator          | operator, display-session | 3     |
 
-Progress: 27/52 verified sections, 8 withdrawn, 4 ready to run now.
+Progress: 27/53 verified sections, 8 withdrawn, 4 ready to run now.
 
-Checklist: 184/313 items completed (includes Commit items).
+Checklist: 184/317 items completed (includes Commit items).
