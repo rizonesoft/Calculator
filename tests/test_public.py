@@ -89,7 +89,7 @@ PINNED = ("""          commit = json.load(open("Calculator/sdk.json", encoding="
 # What each workflow says, as it was last read: test_every_workflow_was_read_as_it_is.
 WORKFLOWS = {'build.yml': 'a9b7ffbad45f719a',
              'native-input.yml': '92622c7198c0f601',
-             'site.yml': '3fd70506359ecf8c'}
+             'site.yml': 'cdc87a4af2e6d963'}
 
 
 def read(name):
@@ -371,6 +371,7 @@ class Public(unittest.TestCase):
                 'a site that did not pass':
                     '\n    needs: look\n    if: "!cancelled() && needs.look.result == \'success\'"\n'
                     not in job.get('site', ''),
+                'another commit': '\n    with:\n      commit: ${{ needs.look.outputs.commit }}\n' not in job.get('site', ''),
                 'a look that is left out': any(words not in job.get('look', '') for words in (
                     '\n    needs: repair\n    if: "!cancelled()"', 'run: python -m unittest tests.test_public\n',
                     'run: Calculator/tools/sanitize.sh SDK\n', 'python Calculator/tests/site_check.py _site'))
@@ -390,6 +391,7 @@ class Public(unittest.TestCase):
                                    ('      issues: write\n', '      issues: write\n      actions: write\n', 'rights'),
                                    ("github.event_name != 'push'", 'always()', 'a repair on a push'),
                                    (" && needs.look.result == 'success'", '', 'a site that did not pass'),
+                                   ('    with:\n      commit: ${{ needs.look.outputs.commit }}\n', '', 'another commit'),
                                    ('run: Calculator/tools/sanitize.sh SDK', 'run: true', 'a look that is left out')):
             self.assertIn(right, text)
             with self.subTest(wrong):
