@@ -82,12 +82,13 @@ Sections: 2 | Checklist items: 11
 
 ### Phase 99: Manual, operator only
 
-Sections: 1 | Checklist items: 3
+Sections: 2 | Checklist items: 8
 
-| Status | Reference   | Deliverable         | Needs    | Items |
-| ------ | ----------- | ------------------- | -------- | ----- |
-| [ ]    | D01 T02 §28 | The operator's look | operator | 3     |
+| Status | Reference   | Deliverable                 | Needs                     | Items |
+| ------ | ----------- | --------------------------- | ------------------------- | ----- |
+| [ ]    | D01 T02 §28 | The operator's look         | operator                  | 3     |
+| [ ]    | D01 T02 §32 | Per-entry memory arithmetic | operator, display-session | 5     |
 
-Progress: 25/47 verified sections, 8 withdrawn, 2 ready to run now.
+Progress: 25/48 verified sections, 8 withdrawn, 2 ready to run now.
 
-Checklist: 177/293 items completed (includes Commit items).
+Checklist: 177/298 items completed (includes Commit items).

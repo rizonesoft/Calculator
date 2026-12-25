@@ -65,6 +65,7 @@ title: "TODO-02 -- Calculator on Windows 11"
 | 29 | §29 | Speed and resource limits | §10, §11, §31 | [x] |
 | 30 | §30 | Build and test on GitHub | §31 | [x] |
 | 31 | §31 | The SDK's shared limits | §10, §11 | [x] |
+| 32 | §32 | Per-entry memory arithmetic | §15 | [ ] |
 
 ## 1. Keypads of the approved design
 
@@ -1173,6 +1174,34 @@ The SDK measures speed and resources of every program itself since 8a4589b7, on 
 
 > **Verified:** 2026-12-23 | §31 | 5fb8eb1375fc269a354352de10cabfcffbaf2d2a
 > **Review:** `docs/reviews/d01-t02-s31.json`
+
+## 32. Per-entry memory arithmetic
+
+Windows Calculator offers direct `M+` and `M−` actions on each saved memory entry. Because `design/SPEC.md` and `design/calculator.html` do not currently show per-entry arithmetic buttons, adding visible controls requires operator design approval first.
+
+**Phase:** 99
+**Needs:** operator, display-session
+**Surface:** yes
+**Fidelity:** `design/SPEC.md` "History and memory" and "Acceptance", `design/frames/`, `design/layout.json`.
+**Job:** update a specific saved memory value directly without recalling it first.
+**Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
+**Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; list mutations, overflow and allocation failure during pending per-entry actions.
+
+**Build order:**
+
+1. Approve the per-entry memory action layout in `design/`. Done when: `design/SPEC.md`, `design/calculator.html`, frames and `design/layout.json` specify `M+` and `M−` placement, sizing and states.
+2. Add per-entry arithmetic handling in `engine/memory.h` and `engine/memory.c`. Done when: `MEM_ADD` and `MEM_SUB` update the targeted index with exact arithmetic, per-entry decimal precision, and unchanged state on overflow or allocation failure.
+3. Wire `M+` and `M−` controls in `src/side_pane.c` with mutation-gen guarding and `Ctrl+Z` undo. Done when: hover, keyboard focus, touch long-press and `Ctrl+Z` undo work without obscuring values or firing stale actions.
+4. Verify frames and tests. Done when: `check_native.py` and `standard-tests` pass in both themes and across 100 to 300 percent scaling.
+
+- [ ] Obtain operator approval and update `design/SPEC.md`, `design/calculator.html`, `design/frames/` and `design/layout.json` with per-entry `M+` and `M−` controls, hit targets at least 32 DIP high, and Light, Dark and High Contrast states. Done when: `design/check_design.py` passes on the updated design source and operator approval is recorded. Cheaper substitute: adding unapproved buttons directly in `src/side_pane.c`. Source: `docs/reviews/01-calculator/D01-T02-s15.md` gap 11.
+- [ ] Extend `engine/memory.h` and `engine/memory.c` to support exact per-entry `MEM_ADD` and `MEM_SUB` operations at any valid index while preserving list order, per-entry decimal precision (`places`), and monotonic generation updates, refusing overflow or allocation failure atomically. Done when: `engine-tests` proves add, subtract, duplicate indices, overflow, and allocation failure leave other entries untouched. Cheaper substitute: modifying only index 0 via `MR`/`M+`.
+- [ ] Add per-entry `M+` and `M−` controls and keyboard actions in `src/side_pane.c` using the existing hover, focus, and touch long-press action strip, guarded by the monotonic list-mutation generation counter, and extending `PaneUndo` so `Ctrl+Z` restores the prior value and precision. Done when: `standard-tests` proves live click, keyboard, long-press, stale-release cancellation, error-state refusal, and `Ctrl+Z` rollback on targeted memory rows. Cheaper substitute: omitting undo or mutation-generation guards.
+- [ ] Capture and verify `Memory pane` frames and behavioral checks across 100 to 300 percent scaling and Light, Dark, and High Contrast themes. Done when: `python3 tools/check_native.py "Memory pane" --below-title` exits 0 and `standard-tests` verifies values remain unobscured and targets stay at least 32 DIP high. Cheaper substitute: checking 100 percent Light only.
+- [ ] Commit: `calculator: per-entry memory arithmetic`
+
+**Test checkpoint:** `python3 tools/check_native.py "Memory pane" --below-title` exits 0 on frames and layouts of the built program in both themes, and `python3 -m unittest tests.test_engine.Engine.test_engine tests.test_engine.Engine.test_standard` exits 0.
 
 ## Verification
 
