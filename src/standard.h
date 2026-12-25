@@ -53,6 +53,7 @@ typedef struct {
     bool (*set_client)(im_window *, int, int);
     bool (*get_placement)(const im_window *, im_window_placement *);
     bool (*set_placement)(im_window *, const im_window_placement *);
+    im_window_state_kind (*get_state)(const im_window *);
     bool (*get_monitor)(unsigned, im_monitor *);
     SidePane pane;
     uint64_t list_gen;

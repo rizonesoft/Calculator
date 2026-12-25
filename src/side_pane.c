@@ -496,19 +496,29 @@ void side_pane_on_list_mutation(im_window *window) {
     }
 }
 
+static im_window_state_kind pane_window_state(const Calculator *a, const im_window *w) {
+    if (a->get_state) return a->get_state(w);
+    return w->state ? im_window_get_state(w) : IM_WINDOW_NORMAL;
+}
+
+static bool pane_has_placement(const Calculator *a, const im_window *w) {
+    return w->state != NULL || a->get_state != NULL;
+}
+
 static bool try_restore_auto_width(im_window *w) {
     Calculator *a = w->user;
     SidePane *pane = &a->pane;
     if (!pane->auto_grown) return true;
     int cur_w = width_dip_of(a);
-    bool normal = !w->state || im_window_get_state(w) == IM_WINDOW_NORMAL;
+    bool has_pl = pane_has_placement(a, w);
+    bool normal = !has_pl || pane_window_state(a, w) == IM_WINDOW_NORMAL;
     if (!normal || cur_w != pane->expected_width_dip) {
         pane->auto_grown = false;
         return true;
     }
     int restore_dip = cur_w - pane->auto_added_dip;
     if (restore_dip < a->row.min_width) restore_dip = a->row.min_width;
-    if (!w->state) {
+    if (!has_pl) {
         a->width = (restore_dip * a->dpi + 48) / 96;
         pane->auto_grown = false;
         return true;
@@ -551,9 +561,9 @@ static void open_pane(im_window *w) {
 
     if (cur_w >= threshold_dip) {
         pane->docked = true;
-    } else if (w->state && im_window_get_state(w) != IM_WINDOW_NORMAL) {
+    } else if (pane_has_placement(a, w) && pane_window_state(a, w) != IM_WINDOW_NORMAL) {
         pane->docked = false;
-    } else if (!w->state) {
+    } else if (!pane_has_placement(a, w)) {
         im_monitor mon;
         if (a->get_monitor && a->get_monitor(0, &mon) &&
             (int)((int64_t)mon.width * 96 / a->dpi) < threshold_dip) {
@@ -688,7 +698,7 @@ void side_pane_on_env_change(im_window *window, const im_event *e) {
     }
     if (e->kind == IM_DISPLAYS_CHANGED || e->kind == IM_DPI_CHANGED || e->kind == IM_WINDOW_MOVED) {
         int threshold_dip = a->row.min_width + PANE_WIDTH_DIP;
-        if (window->state && a->get_placement && (e->kind == IM_DISPLAYS_CHANGED || e->kind == IM_WINDOW_MOVED)) {
+        if (pane_has_placement(a, window) && a->get_placement && (e->kind == IM_DISPLAYS_CHANGED || e->kind == IM_WINDOW_MOVED)) {
             im_window_placement pl;
             im_monitor mon;
             if (!a->get_placement(window, &pl) || !find_monitor_for_placement(a, &pl, &mon)) {
