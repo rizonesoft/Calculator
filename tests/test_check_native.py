@@ -314,10 +314,10 @@ if sys.argv[2] != 'early':
                     native.launch(command, True, 5)
             pids = marker.read_text().split(",")
             self.assertEqual(len(pids), 2)
-            subprocess.run([python, "-c", """import ctypes, sys
+            subprocess.run([python, "-I", "-c", """import ctypes, sys
 k = ctypes.windll.kernel32
 for pid in sys.argv[1:]:
     h = k.OpenProcess(0x100000, False, int(pid))
     if h and k.WaitForSingleObject(h, 2000) != 0:
         sys.exit('process still running: ' + pid)
-""", *pids], check=True, timeout=native.STARTUP)
+""", *pids], check=True, stdin=subprocess.DEVNULL, timeout=native.STARTUP)
