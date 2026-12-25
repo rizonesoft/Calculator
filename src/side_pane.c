@@ -1,8 +1,8 @@
 #include "standard.h"
 #include "../engine/text.h"
 #include "button.h"
+#include "gradient.h"
 #include "icon.h"
-#include "shadow.h"
 #include "ui/text.h"
 #include <impossible/win_host.h>
 
@@ -107,7 +107,6 @@ static im_fixed measure_row_height(Calculator *a, im_allocator alloc, uint32_t i
     if (pane->cache_valid && pane->cached_h[index])
         return (im_fixed)pane->cached_h[index] * (IM_ONE / 16);
 
-    static const im_opentype_feature tabular = {IM_OT_TAG('t', 'n', 'u', 'm'), 1};
     im_fixed expr_line_h = scaled_dip(20, a->row.text_scale);
     im_fixed val_line_h = scaled_dip(28, a->row.text_scale);
     im_fixed total = 16 * IM_ONE;
@@ -147,8 +146,6 @@ static im_fixed measure_row_height(Calculator *a, im_allocator alloc, uint32_t i
         style.max_width = inner_w;
         style.wrap = IM_TEXT_WRAP;
         style.align = IM_TEXT_ALIGN_RIGHT;
-        style.features = &tabular;
-        style.feature_count = 1;
         im_fixed mw = 0, mh = val_line_h;
         if (im_text_layout_measure(alloc, buf, vlen, &style, &mw, &mh) && mh > val_line_h)
             total += mh;
@@ -196,7 +193,7 @@ static void compute_pane_geometry(Calculator *a) {
         pane->bounds.left + border_left + 6 * IM_ONE,
         pane->bounds.top + tab_h,
         pane->bounds.right - 6 * IM_ONE,
-        pane->bounds.bottom - 6 * IM_ONE
+        pane->bounds.bottom
     };
     if (pane->list_rect.right < pane->list_rect.left) pane->list_rect.right = pane->list_rect.left;
     if (pane->list_rect.bottom < pane->list_rect.top) pane->list_rect.bottom = pane->list_rect.top;
@@ -231,6 +228,7 @@ static im_fixed ensure_height_cache(Calculator *a, im_allocator alloc) {
         else
             total += base;
     }
+    if (count > 0) total += 6 * IM_ONE;
     (void)alloc;
     pane->content_h = total;
     return total;
@@ -1176,14 +1174,15 @@ static im_rect px_rect_from_dip(im_rect r, int dpi) {
 }
 
 static void draw_pane_text(Calculator *a, im_surface *surface, im_allocator alloc, im_rect box_dip,
-                           const char *text, int size_dip, int weight, uint32_t color,
+                           const char *text, int size_dip, int line_height_dip, int weight, uint32_t color,
                            im_text_align align, im_text_wrap wrap, bool tabular, int dpi,
                            bool emit, const char *name_override) {
     if (!text || !*text) return;
     static const im_opentype_feature tnum = {IM_OT_TAG('t', 'n', 'u', 'm'), 1};
     im_text_style style = calculator_style(a, weight, tabular);
     style.font_size = (im_fixed)px_from_dip(scaled_dip(size_dip, a->row.text_scale), dpi) * IM_ONE;
-    style.line_height = (im_fixed)px_from_dip(box_dip.bottom - box_dip.top, dpi) * IM_ONE;
+    if (wrap != IM_TEXT_NO_WRAP && line_height_dip > 0)
+        style.line_height = (im_fixed)px_from_dip(scaled_dip(line_height_dip, a->row.text_scale), dpi) * IM_ONE;
     style.max_width = wrap == IM_TEXT_NO_WRAP ? 0 : (im_fixed)px_from_dip(box_dip.right - box_dip.left, dpi) * IM_ONE;
     style.align = align;
     style.wrap = wrap;
@@ -1259,17 +1258,49 @@ void side_pane_paint(im_window *window, im_surface *surface, const Colors *c, im
                        : (im_radii){px_from_dip(8 * IM_ONE, dpi) * IM_ONE,
                                     px_from_dip(8 * IM_ONE, dpi) * IM_ONE, 0, 0};
 
+    uint32_t border = contrast ? surface->palette.slot[IM_SLOT_COLOR_WINDOW_TEXT]
+                               : im_brush_over(&surface->palette, IM_BRUSH_SurfaceStrokeColorFlyout, 0, 0, IM_ONE);
     if (!pane->docked && !contrast) {
-        im_radii shadow_rad = {8 * IM_ONE, 8 * IM_ONE, 0, 0};
-        (void)im_shadow_draw(surface, NULL, outer, shadow_rad, 16 * IM_ONE);
+        im_fixed sh_h = px_from_dip(24 * IM_ONE, dpi) * IM_ONE;
+        im_fixed sh_over = rad.top_left;
+        im_fixed end_y = (im_fixed)(((int64_t)sh_h * IM_ONE) / (sh_h + sh_over));
+        im_fixed edge_w = px_from_dip(16 * IM_ONE, dpi) * IM_ONE;
+        im_linear_gradient grad = {
+            .start_x = 0, .start_y = 0, .end_x = 0, .end_y = end_y,
+            .mapping = IM_MAPPING_RELATIVE, .spread = IM_SPREAD_PAD,
+            .space = IM_GRAD_SPACE_SRGB, .stops = c->sheet_shadow, .stop_count = 4
+        };
+        if (outer.right - outer.left > 2 * edge_w) {
+            im_rect mid_box = {outer.left + edge_w, outer.top - sh_h, outer.right - edge_w, outer.top + sh_over};
+            im_gradient_fill_rect_linear(surface, mid_box, (im_radii){0}, &grad);
+        }
+        static const int h_pct[8] = {52, 60, 68, 76, 84, 90, 95, 98};
+        for (int s = 0; s < 8; s++) {
+            im_fixed x0 = outer.left + px_from_dip((s * 2) * IM_ONE, dpi) * IM_ONE;
+            im_fixed x1 = outer.left + px_from_dip(((s + 1) * 2) * IM_ONE, dpi) * IM_ONE;
+            im_fixed rx0 = outer.right - px_from_dip(((s + 1) * 2) * IM_ONE, dpi) * IM_ONE;
+            im_fixed rx1 = outer.right - px_from_dip((s * 2) * IM_ONE, dpi) * IM_ONE;
+            im_gradient_stop stops[4];
+            calculator_sheet_shadow(c, h_pct[s], stops);
+            grad.stops = stops;
+            im_rect lbox = {x0, outer.top - sh_h, x1, outer.top + sh_over};
+            im_rect rbox = {rx0, outer.top - sh_h, rx1, outer.top + sh_over};
+            im_gradient_fill_rect_linear(surface, lbox, (im_radii){0}, &grad);
+            im_gradient_fill_rect_linear(surface, rbox, (im_radii){0}, &grad);
+        }
+        im_fixed bw = px_from_dip(IM_ONE, dpi) * IM_ONE;
+        if (bw < IM_ONE) bw = IM_ONE;
+        im_rect border_r = {outer.left - bw, outer.top - bw, outer.right + bw, outer.bottom + bw};
+        im_radii border_rad = {rad.top_left + bw / 2, rad.top_right + bw / 2, 0, 0};
+        im_stroke_argb(surface, border_r, border_rad, bw, border);
     }
     im_fill_argb(surface, outer, rad, fill);
     if (pane->docked) {
         im_stroke_edges_argb(surface, outer, (im_radii){0}, IM_ONE, 0, 0, 0, c->rule);
-    } else {
-        uint32_t border = contrast ? surface->palette.slot[IM_SLOT_COLOR_WINDOW_TEXT]
-                                   : im_brush_over(&surface->palette, IM_BRUSH_SurfaceStrokeColorFlyout, 0, 0, IM_ONE);
-        im_stroke_argb(surface, outer, rad, IM_ONE, border);
+    } else if (contrast) {
+        im_fixed bw = px_from_dip(IM_ONE, dpi) * IM_ONE;
+        if (bw < IM_ONE) bw = IM_ONE;
+        im_stroke_argb(surface, outer, rad, bw, border);
     }
     record_item(pane, (RowItem){
         .name = pane->docked ? "aside" : "flyhist",
@@ -1295,7 +1326,7 @@ void side_pane_paint(im_window *window, im_surface *surface, const Colors *c, im
                          im_brush_over(&surface->palette, IM_BRUSH_SubtleFillColorSecondary, 0, 0, IM_ONE));
         }
         uint32_t ink = active ? c->ink : c->dim;
-        draw_pane_text(a, surface, alloc, tr, tab_names[t], 14, active ? 600 : 400, ink,
+        draw_pane_text(a, surface, alloc, tr, tab_names[t], 14, 0, active ? 600 : 400, ink,
                        IM_TEXT_ALIGN_CENTER, IM_TEXT_NO_WRAP, false, dpi, true, tab_names[t]);
         if (active) {
             im_fixed pw = px_from_dip(16 * IM_ONE, dpi) * IM_ONE;
@@ -1365,7 +1396,7 @@ void side_pane_paint(im_window *window, im_surface *surface, const Colors *c, im
                                 : "There\xE2\x80\x99s nothing saved in memory.";
         im_rect er = {pane->list_rect.left + 10 * IM_ONE, pane->list_rect.top + 8 * IM_ONE,
                       pane->list_rect.right - 10 * IM_ONE, pane->list_rect.top + 28 * IM_ONE};
-        draw_pane_text(a, surface, alloc, er, empty, 14, 400, c->dim,
+        draw_pane_text(a, surface, alloc, er, empty, 14, 20, 400, c->dim,
                        IM_TEXT_ALIGN_LEFT, IM_TEXT_WRAP, false, dpi, true, empty);
     } else {
         im_fixed origin_x = 0, origin_y = 0;
@@ -1414,7 +1445,7 @@ void side_pane_paint(im_window *window, im_surface *surface, const Colors *c, im
                     im_fixed eh = h - 16 * IM_ONE - val_line_h;
                     if (eh < expr_line_h) eh = expr_line_h;
                     draw_pane_text(a, surface, alloc, (im_rect){inner_x, ty, inner_x + inner_w, ty + eh},
-                                   expr_str, 14, 400, c->dim, IM_TEXT_ALIGN_RIGHT, IM_TEXT_WRAP, false,
+                                   expr_str, 14, 20, 400, c->dim, IM_TEXT_ALIGN_RIGHT, IM_TEXT_WRAP, false,
                                    dpi, true, NULL);
                     ty += eh;
                     format_history_val(a, entry, val_str, sizeof row_text_buf[0][1]);
@@ -1425,7 +1456,7 @@ void side_pane_paint(im_window *window, im_surface *surface, const Colors *c, im
             im_fixed vh = (y + h - 8 * IM_ONE) - ty;
             if (vh < val_line_h) vh = val_line_h;
             draw_pane_text(a, surface, alloc, (im_rect){inner_x, ty, inner_x + inner_w, ty + vh},
-                           val_str, 21, 600, c->ink, IM_TEXT_ALIGN_RIGHT, IM_TEXT_WRAP, true,
+                           val_str, 21, 28, 600, c->ink, IM_TEXT_ALIGN_RIGHT, IM_TEXT_WRAP, false,
                            dpi, true, NULL);
 
             if ((int)i == pane->actions_index) {

@@ -12,7 +12,8 @@ static const Colors dark = {
     .hot = 0x1cffffff,
     .rule = 0x17ffffff,
     .shadow = 0x22000000,
-    .background = {{0, 0xff1f2936}, {55 * IM_ONE / 100, 0xff1b232f}, {IM_ONE, 0xff1a2434}}};
+    .background = {{0, 0xff1f2936}, {55 * IM_ONE / 100, 0xff1b232f}, {IM_ONE, 0xff1a2434}},
+    .sheet_shadow = {{0, 0x00000000}, {IM_ONE / 3, 0x08000000}, {2 * IM_ONE / 3, 0x1a000000}, {IM_ONE, 0x2b000000}}};
 static const Colors light = {
     .dialogtop = 0xffffffff,
     .flyout = 0xfaf9fbfd,
@@ -26,7 +27,8 @@ static const Colors light = {
     .outline = 0x0d0b2540,
     .rule = 0x170b2540,
     .shadow = 0x1f0b2540,
-    .background = {{0, 0xffeef4fa}, {55 * IM_ONE / 100, 0xffeaf0f7}, {IM_ONE, 0xffe6eef8}}};
+    .background = {{0, 0xffeef4fa}, {55 * IM_ONE / 100, 0xffeaf0f7}, {IM_ONE, 0xffe6eef8}},
+    .sheet_shadow = {{0, 0x00000000}, {IM_ONE / 3, 0x08000000}, {2 * IM_ONE / 3, 0x1a000000}, {IM_ONE, 0x2b000000}}};
 
 Colors calculator_colours(im_palette *p, ThemeChoice choice) {
     if (p->theme == IM_CONTRAST) {
@@ -62,4 +64,13 @@ Colors calculator_colours(im_palette *p, ThemeChoice choice) {
     c.action[1] = (im_gradient_stop){IM_ONE, 0xffff9a3d};
     c.action_text = 0xff231504;
     return c;
+}
+
+void calculator_sheet_shadow(const Colors *c, int pct, im_gradient_stop out[4]) {
+    for (int i = 0; i < 4; i++) {
+        uint32_t argb = c->sheet_shadow[i].argb;
+        uint32_t a = (((argb >> 24) * (uint32_t)pct) + 50u) / 100u;
+        if (a > 255u) a = 255u;
+        out[i] = (im_gradient_stop){c->sheet_shadow[i].offset, (a << 24) | (argb & 0x00ffffffu)};
+    }
 }

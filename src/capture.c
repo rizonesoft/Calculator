@@ -228,7 +228,9 @@ static bool example_with_memory(im_window *w) {
         const HistoryEntry *entry = history_get(&a->history, 0);
         if (history_count(&a->history) != i + 1 || !entry || !im_equal(entry->result, results[i])) return false;
         if (i == 1 || i == 3) {
-            if (!w->event(w, &(im_event){.kind = IM_KEY_DOWN, .key = 'M', .mods = IM_MOD_CTRL})) return false;
+            (void)w->event(w, &(im_event){.kind = IM_KEY_DOWN, .key = 'M', .mods = IM_MOD_CTRL});
+            (void)w->event(w, &(im_event){.kind = IM_KEY_UP, .key = 'M'});
+            if (a->calc.memory->count != (i == 1 ? 1 : 2)) return false;
         }
     }
     return true;
