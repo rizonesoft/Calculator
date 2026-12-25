@@ -3274,7 +3274,27 @@ static void clipboard_tests(void) {
     w.tick(&w);
     point(&w, RESULT, IM_TOUCH_UP);
     TEST(a.result_menu && a.result_menu->menu.depth && writes == saved);
+    txt_set(clipboard, sizeof clipboard, "old");
+    a.notice = NULL;
+    {
+        im_rect mbox = a.result_menu->menu.levels[0]->bounds;
+        int mx = (int)((int64_t)(mbox.left + mbox.right) * a.dpi / (2 * 96 * IM_ONE));
+        int my = (int)((int64_t)(mbox.top + mbox.bottom) * a.dpi / (2 * 96 * IM_ONE));
+        im_event tap = {.kind = IM_TOUCH_DOWN, .pointer_kind = IM_POINTER_KIND_TOUCH, .pointer_id = 31, .x = mx, .y = my};
+        w.event(&w, &tap);
+        tap.kind = IM_TOUCH_UP;
+        w.event(&w, &tap);
+    }
+    TEST(a.result_menu && !a.result_menu->menu.depth && writes == saved + 1 &&
+         txt_eq(clipboard, "7") && a.notice_kind == COPIED && a.notice && txt_eq(a.notice, "Copied"));
+    saved = writes;
+    point(&w, RESULT, IM_TOUCH_DOWN);
+    clock_ms += 500;
+    w.tick(&w);
+    point(&w, RESULT, IM_TOUCH_UP);
+    TEST(a.result_menu && a.result_menu->menu.depth && writes == saved);
     key(&w, 27, 0);
+    TEST(a.result_menu && !a.result_menu->menu.depth && writes == saved);
     PadRect result;
     TEST(calculator_bounds(&a, RESULT, &result));
     im_event pen = {.kind=IM_TOUCH_DOWN, .pointer_kind=IM_POINTER_KIND_PEN, .pointer_id=23,
@@ -3350,13 +3370,21 @@ static void clipboard_tests(void) {
         TEST(writes == 1 && a.notice_kind == COPY_FAILED && a.notice &&
              txt_eq(a.notice, "Clipboard cleared; copy failed. Try again."));
     }
-    /* Preparation failure (OOM) keeps the ordinary failure message and never retries. */
+    /* Preparation failure (OOM) keeps prior clipboard content, uses the ordinary failure message and never retries. */
     test_clip_err = IM_CLIPBOARD_ERR_OUT_OF_MEMORY;
+    txt_set(clipboard, sizeof clipboard, "prior-content");
     writes = 0;
     a.notice = NULL;
     key(&w, 'C', IM_MOD_CTRL);
     TEST(writes == 1 && a.notice_kind == COPY_FAILED && a.notice &&
-         txt_eq(a.notice, "Copy failed. Try again."));
+         txt_eq(a.notice, "Copy failed. Try again.") && txt_eq(clipboard, "prior-content"));
+    busy = false;
+    {
+        char got[64] = {0};
+        size_t got_len = 0;
+        TEST(im_host_clipboard_get_utf8(&a.host, got, sizeof got, &got_len) == IM_HOST_OK &&
+             got_len == txt_len("prior-content") && memcmp(got, "prior-content", got_len) == 0);
+    }
     test_clip_err = IM_CLIPBOARD_ERR_BUSY;
     busy = false;
     calculator_free(&a);
