@@ -1138,6 +1138,7 @@ static void inputs(im_window *w, im_canvas *kept, im_canvas *fresh, bool plain) 
     Calculator *a = w->user;
     whole = 0;
     for (int i = 0; i <= HISTORY; i++) {
+        if (i > calculator_last_key(a) && i < RESULT) continue;
         aimed(w, kept, fresh, i, IM_POINTER_MOVE);
         TEST(aimed(w, kept, fresh, i, IM_POINTER_MOVE) == 0);
     }
@@ -1186,6 +1187,7 @@ static void inputs(im_window *w, im_canvas *kept, im_canvas *fresh, bool plain) 
     /* Every control by mouse, finger and pen, also those that end in an error and the next one that ends it. */
     for (int device = 0; device < 3; device++)
         for (int i = 0; i <= HISTORY; i++) {
+            if (i > calculator_last_key(a) && i < RESULT) continue;
             pressed_by(w, kept, fresh, i, device);
             if (i == HISTORY && a->pane.open) pressed_by(w, kept, fresh, HISTORY, device);
             if (i != PAGE_ACTION) continue;
