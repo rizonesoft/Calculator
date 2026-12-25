@@ -59,7 +59,7 @@ Sections: 35 | Checklist items: 231
 | [ ]    | D01 T02 §23 | Screen reader                               | display-session, uia              | 8     |
 | [x]    | D01 T02 §31 | The SDK's shared limits                     | display-session                   | 6     |
 | [x]    | D01 T02 §29 | Speed and resource limits                   | display-session                   | 13    |
-| [ ]    | D01 T02 §21 | Keep on top                                 | display-session                   | 13    |
+| [x]    | D01 T02 §21 | Keep on top                                 | display-session                   | 13    |
 | [ ]    | D01 T02 §22 | What waits for the next start               | display-session                   | 5     |
 | [ ]    | D01 T02 §24 | Resize and maximise                         | display-session                   | 4     |
 | [ ]    | D01 T02 §25 | Every scale, contrast and size              | display-session                   | 7     |
@@ -88,6 +88,6 @@ Sections: 1 | Checklist items: 3
 | ------ | ----------- | ------------------- | -------- | ----- |
 | [ ]    | D01 T02 §28 | The operator's look | operator | 3     |
 
-Progress: 23/47 verified sections, 8 withdrawn, 4 ready to run now.
+Progress: 24/47 verified sections, 8 withdrawn, 3 ready to run now.
 
-Checklist: 147/293 items completed (includes Commit items).
+Checklist: 160/293 items completed (includes Commit items).

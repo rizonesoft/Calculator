@@ -437,7 +437,7 @@ class Public(unittest.TestCase):
             self.assertEqual(wrong_pages(text.replace(right, wrong), plan), ['Scientific'])
         self.assertEqual(wrong_pages(text.replace('| Settings | 📋', '| Settings | 🚧'), plan), ['Settings'])
         for page in opened() - {'Standard'}:  # A page that opens is never said to be missing.
-            gone = re.sub(rf'(\| {page} \|) 🚧 \| .+ \|', r'\1 📋 | Not in the window yet. |', text)
+            gone = re.sub(rf'(\| {page} \|) [🚧✅] \| .+ \|', r'\1 📋 | Not in the window yet. |', text)
             self.assertNotEqual(gone, text)
             self.assertEqual(wrong_pages(gone, plan), [page])
         self.assertEqual(opened(), {'Standard', 'Scientific', 'Programmer', 'Date calculation', 'Keep on top'})
