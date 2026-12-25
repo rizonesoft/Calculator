@@ -2953,6 +2953,8 @@ static void small_tests(void) {
     TEST(im_window_get_placement(&w, &small));
     type(&w, "5");
     TEST(txt_eq(a.shown, "12.5"));
+    TEST(im_window_set_client_size(&w, 400, 305) && w.width == 400 && w.height == 305);
+    TEST(im_window_set_client_size(&w, 248, 305) && w.width == 248 && w.height == 305);
     TEST(!im_window_set_client_size(&w, 401, 305) && !im_window_set_client_size(&w, 248, 306));
     TEST(!im_window_set_client_size(&w, 247, 305) && !im_window_set_client_size(&w, 248, 304));
     small.left += 40;

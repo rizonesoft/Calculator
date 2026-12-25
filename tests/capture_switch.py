@@ -66,8 +66,12 @@ def keep_on_top(user, window, dpi, placement, paint, hit):
         return rect.right, rect.bottom
 
     def in_front(other):
-        """Whether Calculator is above the other window after that one was brought to the top."""
-        assert user.SetWindowPos(other, None, 0, 0, 0, 0, 0x13)  # HWND_TOP, keep size, place and focus.
+        """Whether Calculator stays above a non-topmost window brought to the top of the non-topmost band."""
+        # On an inactive private desktop, HWND_TOP can be ignored across processes; promoting and immediately
+        # demoting other moves it to the top of the non-topmost band without touching Calculator.
+        assert user.SetWindowPos(other, w.HWND(-1), 0, 0, 0, 0, 0x13)  # HWND_TOPMOST
+        assert user.SetWindowPos(other, w.HWND(-2), 0, 0, 0, 0, 0x13)  # HWND_NOTOPMOST
+        assert not (user.GetWindowLongW(other, -20) & 8)
         above = other
         while above := user.GetWindow(above if isinstance(above, w.HWND) else w.HWND(above), 3):  # GW_HWNDPREV
             if above == window.value:
@@ -77,6 +81,7 @@ def keep_on_top(user, window, dpi, placement, paint, hit):
     def stays():
         return bool(user.GetWindowLongW(window, -20) & 8)  # GWL_EXSTYLE, WS_EX_TOPMOST
 
+    user.SetWindowPos.argtypes = [w.HWND, w.HWND, ct.c_int, ct.c_int, ct.c_int, ct.c_int, w.UINT]
     full = placement()
     assert not stays()
     press(151, 52)
@@ -98,11 +103,26 @@ def keep_on_top(user, window, dpi, placement, paint, hit):
     send(window, 0x101, 27, 0)
     paint()
     assert placement() == full, (full, placement())
-    assert not stays(), 'the full window still stays in front'
+    assert not stays() and not in_front(other), 'the full window still stays in front'
     press(151, 52)
     assert placement() == small and stays() and in_front(other), (small, placement())
+    # Minimizing, maximizing and restoring keep the small window within its limits and in front.
+    user.ShowWindow(window, 6)  # SW_MINIMIZE
+    assert user.IsIconic(window), 'the small window did not minimize'
+    user.ShowWindow(window, 9)  # SW_RESTORE
+    paint()
+    assert not user.IsIconic(window) and placement() == small and stays() and in_front(other), (small, placement())
+    max_width = (400 * dpi + 48) // 96
+    user.ShowWindow(window, 3)  # SW_MAXIMIZE
+    paint()
+    cw, ch = client()
+    assert size[0] <= cw <= max_width and ch == size[1], ((cw, ch), size, max_width)
+    assert stays() and in_front(other), 'the maximized small window is not in front'
+    user.ShowWindow(window, 9)  # SW_RESTORE
+    paint()
+    assert placement() == small and stays() and in_front(other), (small, placement())
     press(113, 31)
-    assert placement() == full and not stays(), (full, placement())
+    assert placement() == full and not stays() and not in_front(other), (full, placement())
     user.DestroyWindow(other)
 
 
