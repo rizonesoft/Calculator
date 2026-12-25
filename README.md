@@ -55,6 +55,12 @@ A calculator for Windows 11 and Impossible OS: exact sums, one small file, no wa
 </picture>
 
 <picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/history-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/history-light.png">
+  <img alt="The Standard page of Calculator with the History pane beside the keys: four recent sums and their results, newest first, with a button to clear them." src="docs/screenshots/history-light.png" width="560">
+</picture>
+
+<picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/keep-on-top-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/keep-on-top-light.png">
   <img alt="The small window of Calculator that stays in front of other windows: the result 1,435.20 over the keys of a plain sum, and a button in the title bar that goes back." src="docs/screenshots/keep-on-top-light.png" width="248">
@@ -78,7 +84,7 @@ The Standard page works. The others are being built, in the order of [the plan](
 | Date calculation | 🚧 | Opens with its heading only. Its fields are not there yet; the arithmetic is done and tested. |
 | Converter | 📋 | Not in the window yet. The units are done and tested. |
 | Settings | 📋 | Not in the window yet. |
-| History | 📋 | Not in the window yet. |
+| History | ✅ | Recent sums and saved memory beside the keys or over them, with copy, recall and remove. |
 | Keep on top | ✅ | Works as a small window in front of other windows. |
 
 [The measurements](docs/performance.md) of its speed and size are limits that every build is held to.

@@ -173,9 +173,9 @@ static bool save_picture(const char *dir, const char *name, const uint8_t *bytes
     return ok;
 }
 
-static bool save(Calculator *a, im_canvas *canvas, const char *dir, bool alone) {
+static bool save(Calculator *a, im_canvas *canvas, const char *dir, bool alone, const char *file_state) {
     im_text png = {0}, data = {0};
-    im_add(&png, state_name(a));
+    im_add(&png, file_state ? file_state : state_name(a));
     im_add(&png, a->light ? "-light.png" : "-dark.png");
     if (!alone) layout(&data, a);
     im_image image = {.width = a->width,
@@ -298,7 +298,8 @@ static bool capture(int count, char **args) {
     bool inactive = im_equal(args[2], "inactive-window");
     bool menu = im_equal(args[2], "result-menu");
     bool copied = im_equal(args[2], "copied"), failed = im_equal(args[2], "copy-failed");
-    bool hist_pane = im_equal(args[2], "history-pane");
+    bool hist_alias = im_equal(args[2], "history");
+    bool hist_pane = hist_alias || im_equal(args[2], "history-pane");
     bool mem_pane = im_equal(args[2], "memory-pane");
     bool narrow_hist = im_equal(args[2], "narrow-history");
     bool sci_edit = im_equal(args[2], "scientific-edit");
@@ -357,7 +358,9 @@ static bool capture(int count, char **args) {
 #ifdef CALCULATOR_FILE_FAULTS
             icon_failed = a.key_failed;
 #endif
-            ok = !a.failed && !a.key_failed && im_equal(state_name(&a), args[2]) && save(&a, &canvas, out, alone);
+            ok = !a.failed && !a.key_failed &&
+                 (im_equal(state_name(&a), args[2]) || (hist_alias && im_equal(state_name(&a), "history-pane"))) &&
+                 save(&a, &canvas, out, alone, hist_alias ? "history" : NULL);
             im_free(canvas.pixels);
         }
     }

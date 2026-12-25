@@ -283,7 +283,7 @@ class Public(unittest.TestCase):
         self.assertEqual(missing(text, page), [])
         self.assertEqual(missing(text.replace('| Scientific | 🚧 |', '| Scientific | ✅ |'), page), ['Scientific'])
         shots = page['screenshots']
-        self.assertEqual(missing(text, {'screenshots': []}), [name for name in ('Standard', 'Keep on top')
+        self.assertEqual(missing(text, {'screenshots': []}), [name for name in ('Standard', 'History', 'Keep on top')
                                                               if f'| {name} | ✅ |' in text])
         works = text.replace('| Keep on top | 🚧 |', '| Keep on top | ✅ |')
         self.assertEqual(missing(works, page), [])

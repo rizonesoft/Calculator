@@ -1,14 +1,20 @@
 {
+  "history": {
+    "dark": "31cf92313c17bc8850910c83b5695f56244c8fb5304b67c2e864685edd684180",
+    "light": "7c55523ae84ff7beeb1a138303586dc50e8416ecf6d9fa038d3404bbddafb227",
+    "program": "b35db2807c2a7fb4f449cdafe282e99e4b429514bfd37816a82c4128c8b090ba",
+    "scale": 200
+  },
   "keep-on-top": {
     "dark": "cb44ce6c99504a350fdda7d0c592d9ec06a8930bccf53f847ee5f262613ce952",
     "light": "39766e0962af32072066cc08f0078c6abecf6c771a8cc42c9fdfa27f9118616c",
-    "program": "ac272314e704906d71995eec779adb1bbc59ccfcb06046c10fe9f387ad32b2d5",
+    "program": "b35db2807c2a7fb4f449cdafe282e99e4b429514bfd37816a82c4128c8b090ba",
     "scale": 200
   },
   "standard": {
     "dark": "6670778e9842352a21355a7c4f261fb8e3db013803076f9448b931bfc0c25a16",
     "light": "08c29f05211ee9969de2dfccd24c925b274651deaad6dab47ed25b2e24c51ed2",
-    "program": "ac272314e704906d71995eec779adb1bbc59ccfcb06046c10fe9f387ad32b2d5",
+    "program": "b35db2807c2a7fb4f449cdafe282e99e4b429514bfd37816a82c4128c8b090ba",
     "scale": 200
   }
 }

@@ -46,6 +46,10 @@
         "alt": "The Standard page of Calculator: the sum 1248 times 1.15 over its result 1,435.20, a row of memory keys, and the keypad with an orange equals key."
       },
       {
+        "name": "history",
+        "alt": "The Standard page of Calculator with the History pane beside the keys: four recent sums and their results, newest first, with a button to clear them."
+      },
+      {
         "name": "keep-on-top",
         "alt": "The small window of Calculator that stays in front of other windows: the result 1,435.20 over the keys of a plain sum, and a button in the title bar that goes back."
       }
