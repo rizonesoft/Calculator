@@ -2753,7 +2753,7 @@ static void pane_tests(void) {
     key(&w, 'H', IM_MOD_ALT);
     TEST(a.pane.open && a.pane.docked);
     key(&w, 27, 0);
-    type(&w, "10=");
+    type(&w, "10+0=");
     TEST(history_count(&a.history) == 2);
     key(&w, 27, 0);
     type(&w, "5+2=");
@@ -2872,7 +2872,17 @@ static void pane_tests(void) {
     int wx = (int)(((int64_t)(a.pane.list_rect.left + a.pane.list_rect.right) / 2) * a.dpi / (96 * IM_ONE));
     int wy = (int)(((int64_t)(a.pane.list_rect.top + a.pane.list_rect.bottom) / 2) * a.dpi / (96 * IM_ONE));
     w.event(&w, &(im_event){.kind = IM_POINTER_WHEEL, .x = wx, .y = wy, .dy = -120});
+    clock_ms += 500;
+    w.tick(&w);
     TEST(a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset > after_bar);
+    a.pane.has_focus = true;
+    a.pane.focus_part = PANE_PART_ENTRY;
+    a.pane.focus_index = 0;
+    key(&w, 35, 0);
+    pane_paint_now(&w);
+    TEST(!a.failed && a.pane.focus_index == HISTORY_CAPACITY - 1 &&
+         a.pane.scroll.scroller.axis[IM_SCROLLER_Y].offset > 0);
+    a.pane.has_focus = false;
     a.pane.tab = PANE_TAB_MEMORY;
     pane_paint_now(&w);
     TEST(!a.failed && a.calc.memory->count == MEMORY_LIMIT);

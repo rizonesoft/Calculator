@@ -203,7 +203,47 @@ static bool rect_contains(im_rect r, im_fixed x, im_fixed y) {
     return x >= r.left && x < r.right && y >= r.top && y < r.bottom;
 }
 
-static im_fixed ensure_height_cache(Calculator *a, im_allocator alloc) {
+static int64_t pane_max_logical(const SidePane *pane) {
+    int64_t vp = (int64_t)pane->list_rect.bottom - (int64_t)pane->list_rect.top;
+    if (vp < 0) vp = 0;
+    return pane->content_h > vp ? pane->content_h - vp : 0;
+}
+
+static im_fixed pane_max_view(const SidePane *pane) {
+    int64_t max_l = pane_max_logical(pane);
+    int div = pane->scroll_div > 0 ? pane->scroll_div : 1;
+    return max_l > 0 ? (im_fixed)((max_l + div - 1) / div) : 0;
+}
+
+static int64_t pane_scroll_y(const SidePane *pane) {
+    int64_t max_l = pane_max_logical(pane);
+    if (max_l <= 0) return 0;
+    im_fixed max_v = pane_max_view(pane);
+    im_fixed off = pane->scroll.scroller.axis[IM_SCROLLER_Y].offset;
+    if (off <= 0) return 0;
+    if (max_v > 0 && off >= max_v) return max_l;
+    int div = pane->scroll_div > 0 ? pane->scroll_div : 1;
+    int64_t y = (int64_t)off * (int64_t)div;
+    return y > max_l ? max_l : y;
+}
+
+static void pane_scroll_to_logical(SidePane *pane, int64_t logical_y, uint32_t now_ms) {
+    int64_t max_l = pane_max_logical(pane);
+    if (logical_y < 0) logical_y = 0;
+    if (logical_y > max_l) logical_y = max_l;
+    im_fixed view_y = 0;
+    if (max_l > 0) {
+        if (logical_y >= max_l) {
+            view_y = pane_max_view(pane);
+        } else {
+            int div = pane->scroll_div > 0 ? pane->scroll_div : 1;
+            view_y = (im_fixed)(logical_y / div);
+        }
+    }
+    (void)im_scroll_view_scroll_to(&pane->scroll, 0, view_y, IM_SCROLLER_PAST_POINTS, now_ms);
+}
+
+static int64_t ensure_height_cache(Calculator *a, im_allocator alloc) {
     SidePane *pane = &a->pane;
     int w_dip = width_dip_of(a);
     if (!pane->cache_valid || pane->cache_gen != a->list_gen || pane->cache_tab != (int)pane->tab ||
@@ -220,17 +260,19 @@ static im_fixed ensure_height_cache(Calculator *a, im_allocator alloc) {
     pane->list_count = count;
     im_fixed inner_w = pane->list_rect.right - pane->list_rect.left - 20 * IM_ONE;
     if (inner_w < 16 * IM_ONE) inner_w = 16 * IM_ONE;
-    im_fixed total = 0;
+    int64_t total = 0;
     im_fixed base = entry_base_h(a, pane->tab);
     for (uint32_t i = 0; i < count; i++) {
         if (i < 1000 && pane->cached_h[i])
-            total += (im_fixed)pane->cached_h[i] * (IM_ONE / 16);
+            total += (int64_t)pane->cached_h[i] * (IM_ONE / 16);
         else
             total += base;
     }
     if (count > 0) total += 6 * IM_ONE;
     (void)alloc;
     pane->content_h = total;
+    int64_t max_l = pane_max_logical(pane);
+    pane->scroll_div = max_l > (int64_t)16000 * IM_ONE ? (int)(max_l / ((int64_t)16000 * IM_ONE)) + 1 : 1;
     return total;
 }
 
@@ -257,11 +299,11 @@ static bool find_monitor_for_placement(const Calculator *a, const im_window_plac
 }
 
 static void save_tab_scroll(SidePane *pane) {
-    pane->tab_scroll[pane->tab] = pane->scroll.scroller.axis[IM_SCROLLER_Y].offset;
+    pane->tab_scroll[pane->tab] = pane_scroll_y(pane);
 }
 
 static void restore_tab_scroll(SidePane *pane, uint32_t now_ms) {
-    (void)im_scroll_view_scroll_to(&pane->scroll, 0, pane->tab_scroll[pane->tab], IM_SCROLLER_PAST_POINTS, now_ms);
+    pane_scroll_to_logical(pane, pane->tab_scroll[pane->tab], now_ms);
 }
 
 static void on_vbar_scrolled(im_scroll_bar *ctl, im_fixed value, void *ctx) {
@@ -278,13 +320,18 @@ static void sync_vbar(Calculator *a, const im_palette *palette, uint32_t now_ms)
     if (palette) (void)im_scroll_bar_set_palette(&pane->vbar, palette, now_ms);
     im_fixed vp_h = pane->list_rect.bottom - pane->list_rect.top;
     if (vp_h < 0) vp_h = 0;
-    im_fixed max_scroll = pane->content_h > vp_h ? pane->content_h - vp_h : 0;
-    (void)im_scroll_bar_set_range(&pane->vbar, 0, max_scroll, vp_h);
-    (void)im_scroll_bar_set_changes(&pane->vbar, 24 * IM_ONE, vp_h);
+    im_fixed max_v = pane_max_view(pane);
+    int div = pane->scroll_div > 0 ? pane->scroll_div : 1;
+    im_fixed vbar_vp = vp_h / div;
+    if (max_v > 0 && vbar_vp < IM_ONE) vbar_vp = IM_ONE;
+    (void)im_scroll_bar_set_range(&pane->vbar, 0, max_v, vbar_vp);
+    im_fixed small_c = (24 * IM_ONE) / div;
+    if (small_c <= 0) small_c = IM_ONE;
+    (void)im_scroll_bar_set_changes(&pane->vbar, small_c, vbar_vp > 0 ? vbar_vp : vp_h);
     (void)im_scroll_bar_set_value(&pane->vbar, pane->scroll.scroller.axis[IM_SCROLLER_Y].offset);
     (void)im_scroll_bar_set_always_show(&pane->vbar, !pane->scroll.auto_hide, now_ms);
     im_scroll_indicator ind = im_scroll_view_indicator(&pane->scroll, now_ms);
-    im_scroll_bar_mode mode = (max_scroll <= 0 || ind == IM_SCROLL_INDICATOR_NONE) ? IM_SCROLL_BAR_NO_INDICATOR
+    im_scroll_bar_mode mode = (max_v <= 0 || ind == IM_SCROLL_INDICATOR_NONE) ? IM_SCROLL_BAR_NO_INDICATOR
                               : ind == IM_SCROLL_INDICATOR_MOUSE ? IM_SCROLL_BAR_MOUSE_INDICATOR
                               : IM_SCROLL_BAR_TOUCH_INDICATOR;
     im_scroll_bar_set_mode(&pane->vbar, mode, now_ms);
@@ -299,7 +346,8 @@ void side_pane_init(SidePane *pane, const im_host *host) {
     } else {
         im_appearance_defaults(&app);
     }
-    *pane = (SidePane){.actions_index = -1, .hover_index = -1, .down_index = -1, .focus_index = -1};
+    *pane = (SidePane){.actions_index = -1, .hover_index = -1, .down_index = -1, .focus_index = -1,
+                       .scroll_div = 1};
     im_scroll_view_init(&pane->scroll, &app.palette);
     pane->scroll.bar_visibility[IM_SCROLLER_X] = IM_SCROLL_BAR_HIDDEN;
     pane->scroll.bar_visibility[IM_SCROLLER_Y] = IM_SCROLL_BAR_AUTO;
@@ -584,12 +632,18 @@ static void switch_tab(im_window *window, PaneTab tab) {
     restore_tab_scroll(pane, im_host_now_ms(&a->host));
 }
 
-static void row_rect_for_index(Calculator *a, im_allocator alloc, uint32_t target, im_fixed *out_y, im_fixed *out_h) {
+static void row_rect_for_index(Calculator *a, im_allocator alloc, uint32_t target, int64_t *out_y, im_fixed *out_h) {
     SidePane *pane = &a->pane;
     im_fixed inner_w = pane->list_rect.right - pane->list_rect.left - 20 * IM_ONE;
     if (inner_w < 16 * IM_ONE) inner_w = 16 * IM_ONE;
-    im_fixed y = 0;
-    for (uint32_t i = 0; i < target; i++) y += measure_row_height(a, alloc, i, inner_w);
+    im_fixed base = entry_base_h(a, pane->tab);
+    int64_t y = 0;
+    for (uint32_t i = 0; i < target; i++) {
+        if (pane->cache_valid && i < 1000 && pane->cached_h[i])
+            y += (int64_t)pane->cached_h[i] * (IM_ONE / 16);
+        else
+            y += base;
+    }
     if (out_y) *out_y = y;
     if (out_h) *out_h = measure_row_height(a, alloc, target, inner_w);
 }
@@ -622,21 +676,24 @@ static bool hit_pane(Calculator *a, im_fixed dx, im_fixed dy, PanePart *out_part
     }
     if (!rect_contains(pane->list_rect, dx, dy)) return true;
 
-    im_fixed origin_x = 0, origin_y = 0;
-    im_scroll_view_origin(&pane->scroll, &origin_x, &origin_y);
     im_fixed inner_w = pane->list_rect.right - pane->list_rect.left - 20 * IM_ONE;
     if (inner_w < 16 * IM_ONE) inner_w = 16 * IM_ONE;
     uint32_t count = active_list_count(a);
-    im_fixed y = origin_y;
+    im_fixed base = entry_base_h(a, pane->tab);
+    int64_t y = (int64_t)pane->list_rect.top - pane_scroll_y(pane);
     im_allocator alloc = im_host_allocator(&a->host);
     for (uint32_t i = 0; i < count; i++) {
-        im_fixed h = measure_row_height(a, alloc, i, inner_w);
-        if (y + h <= pane->list_rect.top) {
+        im_fixed h = (pane->cache_valid && i < 1000 && pane->cached_h[i])
+                         ? (im_fixed)pane->cached_h[i] * (IM_ONE / 16)
+                         : base;
+        if (y + h <= (int64_t)pane->list_rect.top) {
             y += h;
             continue;
         }
-        if (y >= pane->list_rect.bottom) break;
-        im_rect r = {pane->list_rect.left, y, pane->list_rect.right, y + h};
+        if (y >= (int64_t)pane->list_rect.bottom) break;
+        h = measure_row_height(a, alloc, i, inner_w);
+        im_fixed y_dip = (im_fixed)y;
+        im_rect r = {pane->list_rect.left, y_dip, pane->list_rect.right, y_dip + h};
         if (rect_contains(r, dx, dy)) {
             if ((int)i == pane->actions_index) {
                 im_rect copy_r, rem_r;
@@ -772,11 +829,25 @@ static void scroll_entry_into_view(im_window *window, int index) {
     Calculator *a = window->user;
     SidePane *pane = &a->pane;
     if (index < 0 || (uint32_t)index >= active_list_count(a)) return;
-    im_fixed y = 0, h = 0;
-    row_rect_for_index(a, im_host_allocator(&a->host), (uint32_t)index, &y, &h);
-    im_rect target = {0, y, 1 * IM_ONE, y + h};
-    im_scroller_view_options opts = {.snap = false, .animate = false};
-    (void)im_scroll_view_bring_into_view(&pane->scroll, target, &opts, im_host_now_ms(&a->host));
+    im_allocator alloc = im_host_allocator(&a->host);
+    uint32_t now_ms = im_host_now_ms(&a->host);
+    compute_pane_geometry(a);
+    (void)ensure_height_cache(a, alloc);
+    im_fixed vp_h = pane->list_rect.bottom - pane->list_rect.top;
+    if (vp_h < 0) vp_h = 0;
+    im_fixed view_h = vp_h + pane_max_view(pane);
+    im_scroll_view_layout(&pane->scroll, pane->list_rect, pane->list_rect.right - pane->list_rect.left,
+                          view_h, now_ms);
+    int64_t y = 0;
+    im_fixed h = 0;
+    row_rect_for_index(a, alloc, (uint32_t)index, &y, &h);
+    int64_t cur = pane_scroll_y(pane);
+    if (y < cur) {
+        pane_scroll_to_logical(pane, y, now_ms);
+    } else if (y + h > cur + vp_h) {
+        pane_scroll_to_logical(pane, y + h - vp_h, now_ms);
+    }
+    sync_vbar(a, NULL, now_ms);
 }
 
 bool side_pane_contains_px(const im_window *window, int x, int y) {
@@ -915,6 +986,7 @@ bool side_pane_tick(im_window *window, uint32_t now_ms) {
             changed = true;
         }
     }
+    if (changed) sync_vbar(a, NULL, now_ms);
     return changed;
 }
 
@@ -1240,11 +1312,14 @@ void side_pane_paint(im_window *window, im_surface *surface, const Colors *c, im
 
     bool contrast = surface->palette.theme == IM_CONTRAST;
     compute_pane_geometry(a);
-    im_fixed total_h = ensure_height_cache(a, alloc);
+    (void)ensure_height_cache(a, alloc);
     uint32_t now_ms = im_host_now_ms(&a->host);
+    im_fixed vp_h = pane->list_rect.bottom - pane->list_rect.top;
+    if (vp_h < 0) vp_h = 0;
+    im_fixed view_h = vp_h + pane_max_view(pane);
     (void)im_scroll_view_set_palette(&pane->scroll, &surface->palette, now_ms);
     im_scroll_view_layout(&pane->scroll, pane->list_rect, pane->list_rect.right - pane->list_rect.left,
-                          total_h, now_ms);
+                          view_h, now_ms);
     sync_vbar(a, &surface->palette, now_ms);
 
     im_rect outer = px_rect_from_dip(pane->bounds, dpi);
@@ -1399,26 +1474,29 @@ void side_pane_paint(im_window *window, im_surface *surface, const Colors *c, im
         draw_pane_text(a, surface, alloc, er, empty, 14, 20, 400, c->dim,
                        IM_TEXT_ALIGN_LEFT, IM_TEXT_WRAP, false, dpi, true, empty);
     } else {
-        im_fixed origin_x = 0, origin_y = 0;
-        im_scroll_view_origin(&pane->scroll, &origin_x, &origin_y);
         im_fixed inner_x = pane->list_rect.left + 10 * IM_ONE;
         im_fixed inner_w = pane->list_rect.right - pane->list_rect.left - 20 * IM_ONE;
         if (inner_w < 16 * IM_ONE) inner_w = 16 * IM_ONE;
         im_fixed expr_line_h = scaled_dip(20, a->row.text_scale);
         im_fixed val_line_h = scaled_dip(28, a->row.text_scale);
-        im_fixed y = origin_y;
+        im_fixed base = entry_base_h(a, pane->tab);
+        int64_t y = (int64_t)pane->list_rect.top - pane_scroll_y(pane);
         static char row_text_buf[PANE_LAYOUT_MAX][2][22 * (HISTORY_EXPR_MAX + 4)];
         int buf_slot = 0;
 
         for (uint32_t i = 0; i < count; i++) {
-            im_fixed h = measure_row_height(a, alloc, i, inner_w);
-            if (y + h <= pane->list_rect.top) {
+            im_fixed h = (pane->cache_valid && i < 1000 && pane->cached_h[i])
+                             ? (im_fixed)pane->cached_h[i] * (IM_ONE / 16)
+                             : base;
+            if (y + h <= (int64_t)pane->list_rect.top) {
                 y += h;
                 continue;
             }
-            if (y >= pane->list_rect.bottom) break;
+            if (y >= (int64_t)pane->list_rect.bottom) break;
+            h = measure_row_height(a, alloc, i, inner_w);
+            im_fixed y_dip = (im_fixed)y;
 
-            im_rect row_dip = {pane->list_rect.left, y, pane->list_rect.right, y + h};
+            im_rect row_dip = {pane->list_rect.left, y_dip, pane->list_rect.right, y_dip + h};
             im_rect row_px = px_rect_from_dip(row_dip, dpi);
             bool hovered = pane->hover_part >= PANE_PART_ENTRY && pane->hover_index == (int)i;
             bool focused = pane->has_focus && pane->focus_part == PANE_PART_ENTRY && pane->focus_index == (int)i;
@@ -1437,7 +1515,7 @@ void side_pane_paint(im_window *window, im_surface *surface, const Colors *c, im
             char *expr_str = row_text_buf[buf_slot % PANE_LAYOUT_MAX][0];
             char *val_str = row_text_buf[buf_slot % PANE_LAYOUT_MAX][1];
             buf_slot++;
-            im_fixed ty = y + 8 * IM_ONE;
+            im_fixed ty = y_dip + 8 * IM_ONE;
             if (pane->tab == PANE_TAB_HISTORY) {
                 const HistoryEntry *entry = history_get(&a->history, i);
                 if (entry) {
@@ -1453,7 +1531,7 @@ void side_pane_paint(im_window *window, im_surface *surface, const Colors *c, im
             } else {
                 format_memory_val(a, (int)i, val_str, sizeof row_text_buf[0][1]);
             }
-            im_fixed vh = (y + h - 8 * IM_ONE) - ty;
+            im_fixed vh = (y_dip + h - 8 * IM_ONE) - ty;
             if (vh < val_line_h) vh = val_line_h;
             draw_pane_text(a, surface, alloc, (im_rect){inner_x, ty, inner_x + inner_w, ty + vh},
                            val_str, 21, 28, 600, c->ink, IM_TEXT_ALIGN_RIGHT, IM_TEXT_WRAP, false,
@@ -1492,7 +1570,7 @@ void side_pane_paint(im_window *window, im_surface *surface, const Colors *c, im
         }
     }
     if (clipped) im_layer_pop_clip(surface->layers);
-    if (pane->content_h > (pane->list_rect.bottom - pane->list_rect.top)) {
+    if (pane->content_h > ((int64_t)pane->list_rect.bottom - (int64_t)pane->list_rect.top)) {
         im_surface bar_surf = *surface;
         bar_surf.scale = (im_fixed)((int64_t)dpi * IM_ONE / 96);
         if (!im_scroll_bar_draw(&pane->vbar, &bar_surf, alloc, now_ms)) a->failed = true;

@@ -27,7 +27,7 @@ typedef struct {
     PaneTab tab;
     im_scroll_view scroll;
     im_scroll_bar vbar;
-    im_fixed tab_scroll[2];
+    int64_t tab_scroll[2];
 
     /* Automatic placement tracking when opening a narrow window. */
     bool auto_grown;
@@ -56,7 +56,8 @@ typedef struct {
     im_rect clear_rect;
     im_rect list_rect;
     im_fixed tab_h;
-    im_fixed content_h;
+    int64_t content_h;
+    int scroll_div;
     uint32_t list_count;
 
     /* Per-entry cached heights for wrapped rows (invalidated on width/scale/gen change). */
