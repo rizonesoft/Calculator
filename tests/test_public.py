@@ -723,8 +723,12 @@ class Public(unittest.TestCase):
 
     def test_the_pictures_are_those_of_brand(self):
         text = read('identity/README.md')
-        commit = re.search(r'Impossible Brand at commit ([0-9a-f]{40})', text).group(1)
-        sums = dict(re.findall(r'^\| `identity/([\w-]+\.png)` \| `([0-9a-f]{64})` \|', text, re.M))
+        commit = re.search(r'Impossible Brand at commit <!-- family commit [^>]+ -->`([0-9a-f]{40})`<!-- /family -->', text).group(1)
+        rows = re.findall(r'^- `identity/([\w-]+\.png)`: SHA-256 <!-- family sum ([\w-]+\.png) -->`([0-9a-f]{64})`<!-- /family -->$', text, re.M)
+        self.assertTrue(rows)
+        for label_name, field_name, _ in rows:
+            self.assertEqual(label_name, field_name)
+        sums = {field_name: digest for _, field_name, digest in rows}
         pictures, brand = {path.name for path in (ROOT / 'identity').glob('*.png')}, str(ROOT.parent / 'Brand')
         self.assertEqual(sums.keys(), pictures - {'icon-64.png', 'icon-256.png'})
         for name, digest in sums.items():
