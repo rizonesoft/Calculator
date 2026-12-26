@@ -640,7 +640,8 @@ class Public(unittest.TestCase):
                 def fake_gh(command, **more):
                     if command[2] == 'create':
                         issues.append({'number': len(issues) + 1, 'title': program_repair.TITLE,
-                                       'body': more['input']})
+                                       'body': more['input'],
+                                       'author': {'login': 'github-actions[bot]'}})
                     elif command[2] == 'edit':
                         issues[0]['body'] = more['input']
                     elif command[2] == 'close':
@@ -679,7 +680,8 @@ class Public(unittest.TestCase):
 
                 # Boundary 1: interrupted immediately before push leaves main untouched and checkout clean.
                 issues.append({'number': 1, 'title': program_repair.TITLE,
-                               'body': 'A machine cannot put this right:\n\n    stale'})
+                               'body': 'A machine cannot put this right:\n\n    stale',
+                               'author': {'login': 'github-actions[bot]'}})
                 real_git = program_repair._git
 
                 def interrupt_before_push(root, *arguments, **more):
@@ -696,6 +698,12 @@ class Public(unittest.TestCase):
                 self.assertEqual(run_repair(), 0)
                 self.assertEqual(git(far, 'rev-list', '--count', 'main').stdout.decode().strip(), '2')
                 self.assertEqual(git(far, 'show', 'main:README.md').stdout.decode('utf-8'), good_readme)
+                # SDK 261861fb1 keeps the issue open on the repair run until a clean confirming run verifies deploy.
+                self.assertEqual(len(issues), 1)
+                # Refresh near so fake_get serves the deployed origin/main site on the confirming run.
+                self.assertEqual(git(near, 'pull', '-q', '--rebase', 'origin', 'main').returncode, 0)
+                self.assertEqual(run_repair(), 0)
+                self.assertEqual(git(far, 'rev-list', '--count', 'main').stdout.decode().strip(), '2')
                 self.assertEqual(issues, [])
 
                 # Boundary 2: interrupted immediately after push keeps commit and next run closes issue with no dupe.
@@ -706,7 +714,8 @@ class Public(unittest.TestCase):
                 self.assertEqual(git(seed, 'push', '-q', 'origin', 'main').returncode, 0)
                 self.assertEqual(git(far, 'rev-list', '--count', 'main').stdout.decode().strip(), '3')
                 issues.append({'number': 2, 'title': program_repair.TITLE,
-                               'body': 'A machine cannot put this right:\n\n    stale after push'})
+                               'body': 'A machine cannot put this right:\n\n    stale after push',
+                               'author': {'login': 'github-actions[bot]'}})
 
                 def interrupt_after_push(*_a, **_kw):
                     raise KeyboardInterrupt('interrupted after push')
@@ -725,6 +734,7 @@ class Public(unittest.TestCase):
                 self.assertEqual(git(far, 'rev-list', '--count', 'main').stdout.decode().strip(), '4')
                 self.assertEqual(git(far, 'show', 'main:README.md').stdout.decode('utf-8'), good_readme)
                 self.assertEqual(len(issues), 1)
+                self.assertEqual(git(near, 'pull', '-q', '--rebase', 'origin', 'main').returncode, 0)
                 self.assertEqual(run_repair(), 0)
                 self.assertEqual(git(far, 'rev-list', '--count', 'main').stdout.decode().strip(), '4')
                 self.assertEqual(issues, [])
