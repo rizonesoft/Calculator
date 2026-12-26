@@ -75,6 +75,7 @@ title: "TODO-02 -- Calculator on Windows 11"
 | 39 | §39 | Scientific undo and redo commands | §34 | [ ] |
 | 40 | §40 | Pending clipboard retry indicator | §35 | [ ] |
 | 41 | §41 | Cause-specific clipboard paste refusal notices | §35 | [ ] |
+| 42 | §42 | Scientific combined exact and approximate preview | §33 | [ ] |
 
 ## 1. Keypads of the approved design
 
@@ -1593,6 +1594,31 @@ Heliograph: 1798278062216699-f9183d
 - [ ] Commit: `calculator: cause-specific clipboard paste refusal notices`
 
 **Test checkpoint:** `python3 -m unittest tests.test_engine.Engine.test_standard tests.test_window.Window.test_clipboard_isolated` exits 0.
+
+## 42. Scientific combined exact and approximate preview
+
+`D01 T02 §33` displays one formatted preview result prefixed with `= ` in the existing 24 px secondary `.expr` line while editing. Qalculate! can present fractional and approximate forms together when space allows (for example `1/3`, `√2`, `π`). Adding a combined exact-and-approximate preview changes the approved `design/SPEC.md` surface and requires operator approval before implementation.
+
+**Phase:** 99
+**Needs:** operator
+**Surface:** yes
+
+**Fidelity:** `design/SPEC.md` "Pages" and "Acceptance", `design/frames/scientific-preview-light.png`, `design/frames/scientific-preview-dark.png`, `docs/design-proposals.md`.
+**Job:** show both exact fractional/symbolic and approximate decimal forms for a Scientific preview when space allows, without moving keys or adding a row.
+**Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
+**Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI 100 to 300 percent, live text scaling through 225 percent, Light, Dark, and High Contrast themes, long-expression truncation, and pure-C zero-float engine portability.
+
+**Build order:**
+
+1. Approve exact dual-form preview layout, separator, and narrow-width fallback in `design/SPEC.md`, `design/calculator.html`, frames, and `design/layout.json`. Done when: operator approval is recorded and Claude Opus visual judge returns `DESIGN: clean`.
+2. Extend `sci_preview` presentation to format exact and approximate forms when approved and space permits. Done when: `standard-tests` and `check_native.py` verify `1/3`, `√2`, and `π` across Light, Dark, and High Contrast themes without moving keys.
+
+- [ ] Obtain operator approval and update `design/SPEC.md`, `design/calculator.html`, `design/frames/`, and `design/layout.json` for dual exact-and-approximate preview presentation (covering `1/3`, `√2`, `π`, and narrow fallback without moving keys). Done when: `design/check_design.py`, `scripts/design-lint.py`, and Claude Opus visual judge return clean results. Cheaper substitute: adding dual text in `src/scientific.c` without design approval. Source: `docs/reviews/01-calculator/D01-T02-s33.md` completion gap 7.
+- [ ] Implement approved dual exact-and-approximate preview rendering in `src/scientific.c` and `src/paint.c` gated by the existing `live_preview` setting and 80 ms budget. Done when: `tests.test_engine.Engine.test_standard` and `tools/check_native.py` verify `1/3`, `√2`, and `π` across Light, Dark, and High Contrast themes with stationary keys. Cheaper substitute: appending unapproved parentheses to `= <value>`.
+- [ ] Commit: `calculator: scientific combined exact and approximate preview`
+
+**Test checkpoint:** `python3 design/check_design.py && python3 scripts/design-lint.py && python3 tools/check_native.py "Scientific" "Scientific preview" --below-title && python3 -m unittest tests.test_engine.Engine.test_engine tests.test_engine.Engine.test_standard` exits 0.
 
 ## Verification
 

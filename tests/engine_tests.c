@@ -4852,6 +4852,21 @@ static void test_s33_scientific_live_preview(void) {
           num_err(&v_final) == CALC_OK && v_final.n.m.n == 0 && v_final.d.n == 0);
 
     /* OOM sweep across evaluation and formatting against pre-preview baseline with active state. */
+    Num h_val = num_from_i64(42), m_val = num_from_i64(99);
+    CHECK(history_add(&h, HISTORY_STANDARD, "40+2", "42", &h_val) == CALC_OK);
+    CHECK(memory_write_places(&mem, MEM_STORE, 0, &m_val, 0) == CALC_OK);
+    num_free(&h_val);
+    num_free(&m_val);
+    CHECK(history_count(&h) >= 1 && mem.count >= 1);
+    const HistoryEntry *he0 = history_get(&h, 0);
+    CHECK(he0);
+    HistoryEntry he_snap = *he0;
+    he_snap.exact = num_copy(&he0->exact);
+    he_snap.previous = num_copy(&he0->previous);
+    uint64_t mem_id0 = memory_id(&mem, 0);
+    uint8_t mem_pl0 = memory_places(&mem, 0);
+    Num mem_val0 = num_copy(memory_get(&mem, 0));
+
     sci_clear(&sc);
     sci_set_angle(&sc, ANGLE_DEG);
     sci_insert_at(&sc, "sin(30)+√(16)×2^3");
@@ -4859,6 +4874,7 @@ static void test_s33_scientific_live_preview(void) {
     oom_before.ans = num_copy(&sc.ans);
     oom_before.prev_ans = sc.has_prev_ans ? num_copy(&sc.prev_ans) : (Num){0};
     size_t oom_hist = history_count(&h);
+    int oom_mem = mem.count;
     uint64_t oom_mem_gen = mem.gen;
     size_t baseline = calc_live_bytes();
     CHECK(baseline > 0);
@@ -4881,10 +4897,20 @@ static void test_s33_scientific_live_preview(void) {
         CHECK(num_err(&v) == CALC_OK && v.n.m.n == 0 && v.d.n == 0);
         CHECK(calc_live_bytes() == baseline);
         CHECK(sci_snapshot_equal(&sc, &oom_before));
-        CHECK(history_count(&h) == oom_hist && mem.gen == oom_mem_gen);
+        CHECK(history_count(&h) == oom_hist && mem.gen == oom_mem_gen && mem.count == oom_mem);
+        const HistoryEntry *he = history_get(&h, 0);
+        int hord = 1, mord = 1;
+        CHECK(he && txt_eq(he->expression, he_snap.expression) && txt_eq(he->result, he_snap.result) &&
+              he->mode == he_snap.mode && he->places == he_snap.places &&
+              num_cmp(&he->exact, &he_snap.exact, &hord) == CALC_OK && hord == 0);
+        CHECK(memory_id(&mem, 0) == mem_id0 && memory_places(&mem, 0) == mem_pl0 &&
+              num_cmp(memory_get(&mem, 0), &mem_val0, &mord) == CALC_OK && mord == 0);
         CHECK(calc_set_abort(&oom_outer) == &oom_outer && !oom_outer.aborted);
     }
     CHECK(calc_set_abort(oom_saved) == &oom_outer && !oom_outer.aborted);
+    num_free(&he_snap.exact);
+    num_free(&he_snap.previous);
+    num_free(&mem_val0);
     num_free(&oom_before.ans);
     num_free(&oom_before.prev_ans);
 

@@ -9507,65 +9507,205 @@ static void scientific_live_preview_tests(void) {
     TEST(a.preview_scroll < scroll_after_right && a.preview_scroll >= 0);
     TEST(a.sci.caret == caret_before && a.sci_preview_evals == evals_before);
 
-    /* Finding 8: Four High Contrast palettes with real pixel ink, bounds, caret, stationary keys, and reachable digits. */
+    /* Gap 2: All 48 High Contrast x DPI x text_scale combinations with exact palette, caret column, and endpoint checks. */
     static const uint32_t hc_bg[4] = {0xff202020, 0xfffffaef, 0xff2d323e, 0xff000000};
     static const uint32_t hc_fg[4] = {0xffffffff, 0xff3d3d3d, 0xffb6f6f0, 0xffffffff};
     static const uint32_t hc_hi[4] = {0xff8ee3f0, 0xff903909, 0xffa1bfde, 0xff1aebff};
     static const int ts_vals[3] = {100, 200, 225};
     static const int dpi_vals[4] = {100, 150, 200, 300};
+    int hc_combos = 0;
     for (int hi = 0; hi < 4; hi++) {
-        im_appearance_defaults(&system_style);
-        system_style.palette.theme = IM_CONTRAST;
-        system_style.palette.slot[IM_SLOT_COLOR_WINDOW] = hc_bg[hi];
-        system_style.palette.slot[IM_SLOT_COLOR_WINDOW_TEXT] = hc_fg[hi];
-        system_style.palette.slot[IM_SLOT_COLOR_BUTTON_TEXT] = hc_fg[hi];
-        system_style.palette.slot[IM_SLOT_COLOR_HIGHLIGHT] = hc_hi[hi];
-        system_style.text_scale_percent = (uint32_t)ts_vals[hi % 3];
-        calculator_set_live_preview(&w, true);
-        im_canvas hc_lead, hc_trail, hc_off;
-        key(&w, 36, IM_MOD_CTRL | IM_MOD_SHIFT); /* leading */
-        TEST(s33_paint_canvas(&w, pages[SCIENTIFIC_PAGE].width, dpi_vals[hi], &hc_lead) && !a.failed);
-        PadRect keys_on[64];
-        int kcount = pad_count(PAD_SCI);
-        TEST(kcount <= 64);
-        for (int ki = 0; ki < kcount; ki++) TEST(calculator_bounds(&a, ki, &keys_on[ki]));
-        TEST(a.expression[0] == '=' && a.preview_overflow > 0);
-        TEST(a.body_count > 0 && a.body[0].text && txt_eq(a.body[0].text, a.expression));
-        TEST((a.body[0].ink & 0x00ffffffu) != (hc_bg[hi] & 0x00ffffffu));
-        int ex0 = a.body[0].x / IM_ONE;
-        int ey0 = a.body[0].y / IM_ONE;
-        int ex1 = (a.body[0].x + a.body[0].width) / IM_ONE;
-        int ey1 = (a.body[0].y + a.body[0].height) / IM_ONE;
-        TEST(s33_count_non_bg(&hc_lead, ex0, ey0, ex1, ey1, hc_bg[hi]) > 10);
-        PadRect hrr;
-        TEST(calculator_bounds(&a, RESULT, &hrr));
-        TEST(s33_count_non_bg(&hc_lead, hrr.x + hrr.w - 16 * a.dpi / 96, hrr.y, hrr.x + hrr.w, hrr.y + hrr.h, hc_bg[hi]) > 0);
-        key(&w, 35, IM_MOD_CTRL | IM_MOD_SHIFT); /* trailing */
-        TEST(s33_paint_canvas(&w, pages[SCIENTIFIC_PAGE].width, dpi_vals[hi], &hc_trail) && !a.failed);
-        int diff_px = 0;
-        for (int y = ey0; y < ey1 && y < hc_lead.height; y++)
-            for (int x = ex0; x < ex1 && x < hc_lead.width; x++)
-                if (hc_lead.pixels[(size_t)y * hc_lead.width + x] != hc_trail.pixels[(size_t)y * hc_trail.width + x])
-                    diff_px++;
-        TEST(diff_px > 10);
-        im_free(hc_lead.pixels);
-        im_free(hc_trail.pixels);
-        /* Stationary keys with preview disabled at the same DPI and text scale. */
-        calculator_set_live_preview(&w, false);
-        TEST(s33_paint_canvas(&w, pages[SCIENTIFIC_PAGE].width, dpi_vals[hi], &hc_off) && !a.failed);
-        im_free(hc_off.pixels);
-        for (int ki = 0; ki < kcount; ki++) {
-            PadRect koff;
-            TEST(calculator_bounds(&a, ki, &koff));
-            TEST(koff.x == keys_on[ki].x && koff.y == keys_on[ki].y && koff.w == keys_on[ki].w && koff.h == keys_on[ki].h);
+        for (int di = 0; di < 4; di++) {
+            for (int ti = 0; ti < 3; ti++) {
+                im_appearance_defaults(&system_style);
+                system_style.palette.theme = IM_CONTRAST;
+                system_style.palette.slot[IM_SLOT_COLOR_WINDOW] = hc_bg[hi];
+                system_style.palette.slot[IM_SLOT_COLOR_WINDOW_TEXT] = hc_fg[hi];
+                system_style.palette.slot[IM_SLOT_COLOR_BUTTON_TEXT] = hc_fg[hi];
+                system_style.palette.slot[IM_SLOT_COLOR_HIGHLIGHT] = hc_hi[hi];
+                system_style.text_scale_percent = (uint32_t)ts_vals[ti];
+                Colors exp_c = calculator_colours(&system_style.palette, FOLLOW_SYSTEM);
+                calculator_set_live_preview(&w, true);
+                im_canvas hc_lead, hc_trail, hc_off;
+                key(&w, 36, IM_MOD_CTRL | IM_MOD_SHIFT); /* leading */
+                TEST(s33_paint_canvas(&w, pages[SCIENTIFIC_PAGE].width, dpi_vals[di], &hc_lead) && !a.failed);
+                PadRect keys_on[64];
+                int kcount = pad_count(PAD_SCI);
+                TEST(kcount <= 64);
+                for (int ki = 0; ki < kcount; ki++) TEST(calculator_bounds(&a, ki, &keys_on[ki]));
+                TEST(a.expression[0] == '=' && a.preview_overflow > 0 && a.preview_scroll == a.preview_overflow);
+                TEST(a.body_count > 0 && a.body[0].text && txt_eq(a.body[0].text, a.expression));
+                TEST(a.body[0].ink == exp_c.dim && (a.body[0].ink & 0x00ffffffu) != (hc_bg[hi] & 0x00ffffffu));
+                TEST(a.body[0].width > 0 && a.body[0].height > 0);
+                int ex0 = a.body[0].x / IM_ONE;
+                int ey0 = a.body[0].y / IM_ONE;
+                int ex1 = (a.body[0].x + a.body[0].width) / IM_ONE;
+                int ey1 = (a.body[0].y + a.body[0].height) / IM_ONE;
+                int strip_w = 40 * a.dpi / 96;
+                int lead_non_bg = s33_count_non_bg(&hc_lead, ex0, ey0, ex0 + strip_w, ey1, hc_bg[hi]);
+                TEST(lead_non_bg > 5);
+                /* Exact caret column check: 2 DIP bar at right inset 5 DIP in exact exp_c.ink. */
+                PadRect hrr;
+                TEST(calculator_bounds(&a, RESULT, &hrr));
+                int bar_px = (int)(((int64_t)2 * a.dpi + 48) / 96);
+                if (bar_px < 1) bar_px = 1;
+                int inset_px = (int)(((int64_t)5 * a.dpi + 48) / 96);
+                int cx_px = hrr.x + hrr.w - inset_px - bar_px;
+                int best_col_run = 0;
+                int cy0 = hrr.y + hrr.h / 4, cy1 = hrr.y + hrr.h * 3 / 4;
+                for (int cx = cx_px - 1; cx <= cx_px + bar_px; cx++) {
+                    if (cx < 0 || cx >= hc_lead.width) continue;
+                    int run = 0;
+                    for (int cy = cy0; cy < cy1 && cy < hc_lead.height; cy++) {
+                        if ((hc_lead.pixels[(size_t)cy * hc_lead.width + cx] & 0x00ffffffu) == (exp_c.ink & 0x00ffffffu)) {
+                            run++;
+                            if (run > best_col_run) best_col_run = run;
+                        } else {
+                            run = 0;
+                        }
+                    }
+                }
+                TEST(best_col_run >= hrr.h / 3);
+                /* Trailing endpoint check. */
+                key(&w, 35, IM_MOD_CTRL | IM_MOD_SHIFT);
+                TEST(s33_paint_canvas(&w, pages[SCIENTIFIC_PAGE].width, dpi_vals[di], &hc_trail) && !a.failed);
+                TEST(a.preview_scroll == 0);
+                int trail_non_bg = s33_count_non_bg(&hc_trail, ex1 - strip_w, ey0, ex1, ey1, hc_bg[hi]);
+                TEST(trail_non_bg > 5);
+                int mid_x = (ex0 + ex1) / 2;
+                int diff_l = 0, diff_r = 0;
+                for (int y = ey0; y < ey1 && y < hc_lead.height; y++) {
+                    for (int x = ex0; x < mid_x && x < hc_lead.width; x++)
+                        if (hc_lead.pixels[(size_t)y * hc_lead.width + x] != hc_trail.pixels[(size_t)y * hc_trail.width + x])
+                            diff_l++;
+                    for (int x = mid_x; x < ex1 && x < hc_lead.width; x++)
+                        if (hc_lead.pixels[(size_t)y * hc_lead.width + x] != hc_trail.pixels[(size_t)y * hc_trail.width + x])
+                            diff_r++;
+                }
+                TEST(diff_l > 10 && diff_r > 10);
+                im_free(hc_lead.pixels);
+                im_free(hc_trail.pixels);
+                /* Stationary keys with preview disabled at the same DPI and text scale. */
+                calculator_set_live_preview(&w, false);
+                TEST(s33_paint_canvas(&w, pages[SCIENTIFIC_PAGE].width, dpi_vals[di], &hc_off) && !a.failed);
+                im_free(hc_off.pixels);
+                for (int ki = 0; ki < kcount; ki++) {
+                    PadRect koff;
+                    TEST(calculator_bounds(&a, ki, &koff));
+                    TEST(koff.x == keys_on[ki].x && koff.y == keys_on[ki].y && koff.w == keys_on[ki].w && koff.h == keys_on[ki].h);
+                }
+                hc_combos++;
+            }
         }
     }
+    TEST(hc_combos == 48);
     calculator_set_live_preview(&w, true);
     regional = saved_reg;
     w.event(&w, &(im_event){.kind = IM_NUMBER_FORMAT_CHANGED});
     im_appearance_defaults(&system_style);
 
-    /* Finding 7: repeatable 10-expression corpus with real monotonic wall clock (< 100 ms per expression). */
+    /* Gap 1: UI-level OOM sweep with populated undo/redo stacks and full History/Memory content snapshots. */
+    {
+        history_clear(&a.history);
+        memory_clear(a.calc.memory);
+        key(&w, 27, 0);
+        type(&w, "10+20=");
+        key(&w, 'M', IM_MOD_CTRL); /* MS: 30 */
+        key(&w, 27, 0);
+        type(&w, "3*7=");
+        key(&w, 'M', IM_MOD_CTRL); /* MS: 21 */
+        TEST(history_count(&a.history) == 2 && a.calc.memory->count == 2);
+        HistoryEntry hsnap[2];
+        for (uint32_t hi = 0; hi < 2; hi++) {
+            const HistoryEntry *src = history_get(&a.history, hi);
+            TEST(src);
+            hsnap[hi] = *src;
+            hsnap[hi].exact = num_copy(&src->exact);
+            hsnap[hi].previous = num_copy(&src->previous);
+        }
+        uint64_t mid[2];
+        uint8_t mpl[2];
+        Num mval[2];
+        for (int mi = 0; mi < 2; mi++) {
+            mid[mi] = memory_id(a.calc.memory, mi);
+            mpl[mi] = memory_places(a.calc.memory, mi);
+            mval[mi] = num_copy(memory_get(a.calc.memory, mi));
+        }
+        key(&w, 27, 0);
+        if (a.sci.angle != ANGLE_DEG) s33_click_angle(&w);
+        type(&w, "sin(30)+sqrt(16)*2^3");
+        type(&w, "+1");
+        key(&w, 'Z', IM_MOD_CTRL);
+        key(&w, 'Z', IM_MOD_CTRL);
+        size_t undo_cnt = scientific_undo_count(&a);
+        size_t redo_cnt = scientific_redo_count(&a);
+        TEST(undo_cnt >= 2 && redo_cnt >= 1 && txt_eq(a.expression, "= 32.5"));
+        char sci_text_snap[SCI_MAX_EXPRESSION + 1];
+        txt_set(sci_text_snap, sizeof sci_text_snap, a.sci.text);
+        size_t sci_len_snap = a.sci.length, sci_caret_snap = a.sci.caret;
+        Angle sci_angle_snap = a.sci.angle;
+        int sci_err_snap = a.sci.error;
+        bool sci_fin_snap = a.sci.finished;
+        char sci_disp_snap[sizeof a.sci.display];
+        txt_set(sci_disp_snap, sizeof sci_disp_snap, a.sci.display);
+        const SciUndo *utop = scientific_undo_top(&a), *rtop = scientific_redo_top(&a);
+        TEST(utop && rtop);
+        char utext[SCI_MAX_EXPRESSION + 1], rtext[SCI_MAX_EXPRESSION + 1];
+        txt_set(utext, sizeof utext, utop->text);
+        txt_set(rtext, sizeof rtext, rtop->text);
+        size_t ucaret = utop->caret, rcaret = rtop->caret;
+        Angle uangle = utop->angle, rangle = rtop->angle;
+        int uerr = utop->error, rerr = rtop->error;
+        bool ufin = utop->finished, rfin = rtop->finished;
+        size_t ui_baseline = calc_live_bytes();
+        calc_fail_allocation(0, false);
+        scientific_present(&a);
+        long ui_allocs = calc_allocation_count();
+        TEST(ui_allocs > 0 && calc_live_bytes() == ui_baseline && txt_eq(a.expression, "= 32.5"));
+        for (long k = 1; k <= ui_allocs; k++) {
+            calc_fail_allocation(k, true);
+            scientific_present(&a);
+            calc_fail_allocation(0, false);
+            TEST(a.expression[0] == 0);
+            TEST(txt_eq(a.sci.text, sci_text_snap) && a.sci.length == sci_len_snap &&
+                 a.sci.caret == sci_caret_snap && a.sci.angle == sci_angle_snap &&
+                 a.sci.error == sci_err_snap && a.sci.finished == sci_fin_snap &&
+                 txt_eq(a.sci.display, sci_disp_snap));
+            TEST(scientific_undo_count(&a) == undo_cnt && scientific_redo_count(&a) == redo_cnt);
+            const SciUndo *u2 = scientific_undo_top(&a), *r2 = scientific_redo_top(&a);
+            TEST(u2 && r2 && txt_eq(u2->text, utext) && u2->caret == ucaret && u2->angle == uangle &&
+                 u2->error == uerr && u2->finished == ufin);
+            TEST(txt_eq(r2->text, rtext) && r2->caret == rcaret && r2->angle == rangle &&
+                 r2->error == rerr && r2->finished == rfin);
+            TEST(history_count(&a.history) == 2 && a.calc.memory->count == 2);
+            for (uint32_t hi = 0; hi < 2; hi++) {
+                const HistoryEntry *h2 = history_get(&a.history, hi);
+                int ord = 1;
+                TEST(h2 && txt_eq(h2->expression, hsnap[hi].expression) &&
+                     txt_eq(h2->result, hsnap[hi].result) && h2->mode == hsnap[hi].mode &&
+                     h2->places == hsnap[hi].places &&
+                     num_cmp(&h2->exact, &hsnap[hi].exact, &ord) == CALC_OK && ord == 0);
+            }
+            for (int mi = 0; mi < 2; mi++) {
+                int ord = 1;
+                TEST(memory_id(a.calc.memory, mi) == mid[mi] &&
+                     memory_places(a.calc.memory, mi) == mpl[mi] &&
+                     num_cmp(memory_get(a.calc.memory, mi), &mval[mi], &ord) == CALC_OK && ord == 0);
+            }
+            TEST(calc_live_bytes() == ui_baseline);
+        }
+        for (int i = 0; i < 2; i++) {
+            num_free(&hsnap[i].exact);
+            num_free(&hsnap[i].previous);
+            num_free(&mval[i]);
+        }
+        scientific_present(&a);
+        TEST(txt_eq(a.expression, "= 32.5"));
+        history_clear(&a.history);
+        memory_clear(a.calc.memory);
+    }
+
+    /* Finding 7 / Gap 3: repeatable 10-expression corpus with real monotonic wall clock (< 100 ms per expression). */
     static const char *const corpus[10] = {
         "2+3", "10*20+5", "sin(30)+cos(60)", "sqrt(144)+2^8", "50%+1.5",
         "6!/120", "log(1000)+ln(1)", "3.14159*2", "(12+8)*(9-4)", "1000/8",
@@ -9598,7 +9738,7 @@ static void scientific_live_preview_tests(void) {
         im_add_number(&rep, med_ms, 1);
         im_add(&rep, " max_ms=");
         im_add_number(&rep, max_ms, 1);
-        im_add(&rep, " (budget <100ms, vs Qalculate!)\n");
+        im_add(&rep, " (budget <100ms)\n");
         im_print(rep.data);
         im_text_free(&rep);
     }
