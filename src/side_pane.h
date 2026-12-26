@@ -16,6 +16,8 @@ typedef enum {
     PANE_PART_TAB_MEMORY,
     PANE_PART_CLEAR_ALL,
     PANE_PART_ENTRY,
+    PANE_PART_ACTION_ADD,
+    PANE_PART_ACTION_SUB,
     PANE_PART_ACTION_COPY,
     PANE_PART_ACTION_REMOVE
 } PanePart;
@@ -23,9 +25,10 @@ typedef enum {
 enum { PANE_LAYOUT_MAX = 64 };
 
 typedef struct {
-    bool active, is_clear;
+    bool active, is_clear, is_replace;
     PaneTab tab;
     uint32_t index, count, post_count;
+    uint64_t target_id, expected_entry_gen;
     HistoryEntry *hist_items;
     Num *mem_vals;
     uint8_t *mem_places;
@@ -68,6 +71,8 @@ typedef struct {
     /* Pointer, touch, keyboard and mutation-generation state. */
     PanePart hover_part, down_part, focus_part;
     int hover_index, down_index, focus_index;
+    uint64_t focus_entry_id;
+    bool last_action_was_memory;
     int actions_index;
     bool actions_pinned_touch;
     bool touch_long_fired;

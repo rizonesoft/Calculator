@@ -947,3 +947,15 @@ int sci_memory(Scientific *s, MemoryKey key, int index) {
     num_free(&current);
     return err;
 }
+
+int sci_memory_at(Scientific *s, MemoryKey key, int index) {
+    if (!s || !s->memory || (key != MEM_ADD && key != MEM_SUBTRACT)) return CALC_INVALID;
+    if (s->error) return s->error;
+    if (!s->memory->count || !memory_get(s->memory, index)) return CALC_INVALID;
+    if (s->finished) return memory_update_at(s->memory, key, index, &s->ans, 0);
+    Num current = s->length ? expr_eval(s->text, s->length, s->angle, &s->ans) : num_zero();
+    int err = num_err(&current);
+    if (!err) err = memory_update_at(s->memory, key, index, &current, 0);
+    num_free(&current);
+    return err;
+}

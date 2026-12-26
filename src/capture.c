@@ -41,6 +41,7 @@ static const char *state_name(const Calculator *a) {
         return a->prog_ui.menu->kind == PROG_MENU_WORD ? "programmer-word-menu" : "programmer-shift-menu";
     }
     if (a->pane.open && !a->pane.docked) return "narrow-history";
+    if (a->pane.open && a->pane.tab == PANE_TAB_MEMORY && a->pane.actions_index >= 0) return "memory-actions";
     if (a->pane.open && a->pane.tab == PANE_TAB_MEMORY) return "memory-pane";
     if (a->pane.open) return "history-pane";
     if (a->notice && a->notice_kind == COPIED) return "copied";
@@ -357,7 +358,8 @@ static bool capture(int count, char **args) {
     bool copied = im_equal(args[2], "copied"), failed = im_equal(args[2], "copy-failed");
     bool hist_alias = im_equal(args[2], "history");
     bool hist_pane = hist_alias || im_equal(args[2], "history-pane");
-    bool mem_pane = im_equal(args[2], "memory-pane");
+    bool mem_actions = im_equal(args[2], "memory-actions");
+    bool mem_pane = mem_actions || im_equal(args[2], "memory-pane");
     bool narrow_hist = im_equal(args[2], "narrow-history");
     bool sci_edit = im_equal(args[2], "scientific-edit");
     bool sci_error = im_equal(args[2], "scientific-error");
@@ -411,6 +413,11 @@ static bool capture(int count, char **args) {
                 int my = (int)(((int64_t)(a.pane.tab_rect[1].top + a.pane.tab_rect[1].bottom) / 2) * a.dpi / (96 * IM_ONE));
                 w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .x = mx, .y = my, .mouse_button = IM_MOUSE_BUTTON_PRIMARY});
                 w.event(&w, &(im_event){.kind = IM_POINTER_UP, .x = mx, .y = my, .mouse_button = IM_MOUSE_BUTTON_PRIMARY});
+                if (mem_actions) {
+                    int hx = (int)(((int64_t)(a.pane.list_rect.left + a.pane.list_rect.right) / 2) * a.dpi / (96 * IM_ONE));
+                    int hy = (int)(((int64_t)a.pane.list_rect.top + 20 * IM_ONE) * a.dpi / (96 * IM_ONE));
+                    w.event(&w, &(im_event){.kind = IM_POINTER_MOVE, .x = hx, .y = hy});
+                }
             }
         } else if (menu) {
             a.focus = RESULT;

@@ -44,6 +44,7 @@ int sci_recall_expression(Scientific *s, const HistoryEntry *entry);
 int sci_recall(Scientific *s, const Num *saved);
 int sci_recall_at(Scientific *s, const Num *saved);
 int sci_memory(Scientific *s, MemoryKey key, int index);
+int sci_memory_at(Scientific *s, MemoryKey key, int index);
 void sci_free(Scientific *s);
 void sci_set_angle(Scientific *s, Angle angle);
 void sci_set_caret(Scientific *s, size_t pos);

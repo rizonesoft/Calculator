@@ -5346,14 +5346,17 @@ static void pane_tests(void) {
         a.pane.focus_part = PANE_PART_ACTION_COPY;
         txt_set(a.format.decimal_sep, sizeof a.format.decimal_sep, ",");
         a.pane.focus_index = 0; /* 1/3 exact */
+        a.pane.actions_index = 0;
         txt_set(clipboard, sizeof clipboard, "");
         key(&w, 13, 0);
         TEST(txt_eq(clipboard, "1/3"));
         a.pane.focus_index = 1; /* -42,5 regional comma */
+        a.pane.actions_index = 1;
         txt_set(clipboard, sizeof clipboard, "");
         key(&w, 13, 0);
         TEST(txt_eq(clipboard, "-42,5"));
         a.pane.focus_index = 2; /* 32-digit max operand */
+        a.pane.actions_index = 2;
         txt_set(clipboard, sizeof clipboard, "");
         key(&w, 13, 0);
         TEST(txt_eq(clipboard, "12345678901234567890123456789012"));
@@ -5364,14 +5367,17 @@ static void pane_tests(void) {
         for (int di = 0; di < 10; di++) txt_set(a.format.digits[di], sizeof a.format.digits[di], ar_digits[di]);
         txt_set(a.format.decimal_sep, sizeof a.format.decimal_sep, "٫");
         a.pane.focus_index = 0; /* 1/3 */
+        a.pane.actions_index = 0;
         txt_set(clipboard, sizeof clipboard, "");
         key(&w, 13, 0);
         TEST(txt_eq(clipboard, "١/٣"));
         a.pane.focus_index = 1; /* -42.5 */
+        a.pane.actions_index = 1;
         txt_set(clipboard, sizeof clipboard, "");
         key(&w, 13, 0);
         TEST(txt_eq(clipboard, "-٤٢٫٥"));
         a.pane.focus_index = 2; /* 32-digit max */
+        a.pane.actions_index = 2;
         txt_set(clipboard, sizeof clipboard, "");
         key(&w, 13, 0);
         TEST(txt_eq(clipboard, "١٢٣٤٥٦٧٨٩٠١٢٣٤٥٦٧٨٩٠١٢٣٤٥٦٧٨٩٠١٢"));
@@ -5388,14 +5394,17 @@ static void pane_tests(void) {
         a.pane.tab = PANE_TAB_MEMORY;
         a.pane.focus_part = PANE_PART_ACTION_COPY;
         a.pane.focus_index = 0; /* 1/3 */
+        a.pane.actions_index = 0;
         txt_set(clipboard, sizeof clipboard, "");
         key(&w, 13, 0);
         TEST(txt_eq(clipboard, "١/٣"));
         a.pane.focus_index = 1; /* -42.5 */
+        a.pane.actions_index = 1;
         txt_set(clipboard, sizeof clipboard, "");
         key(&w, 13, 0);
         TEST(txt_eq(clipboard, "-٤٢٫٥"));
         a.pane.focus_index = 2; /* 32-digit max */
+        a.pane.actions_index = 2;
         txt_set(clipboard, sizeof clipboard, "");
         key(&w, 13, 0);
         TEST(txt_eq(clipboard, "١٢٣٤٥٦٧٨٩٠١٢٣٤٥٦٧٨٩٠١٢٣٤٥٦٧٨٩٠١٢") && a.calc.entering && txt_eq(a.shown, "987"));
@@ -5458,6 +5467,7 @@ static void pane_tests(void) {
     txt_set(clipboard, sizeof clipboard, "");
     a.pane.focus_part = PANE_PART_ACTION_COPY;
     a.pane.focus_index = 0;
+    a.pane.actions_index = 0;
     key(&w, 13, 0);
     TEST(a.notice != NULL && txt_eq(clipboard, ""));
     TEST(history_remove(&a.history, 0));
@@ -5574,10 +5584,19 @@ static void pane_tests(void) {
         TEST(i0->x >= a.pane.list_rect.left && i0->x + i0->width <= a.pane.list_rect.right);
         TEST(i1->x >= a.pane.list_rect.left && i1->x + i1->width <= a.pane.list_rect.right);
         im_rect r0 = {i0->x, i0->y, i0->x + i0->width, i0->y + i0->height};
-        im_rect act_box = {a.pane.list_rect.left + 4 * IM_ONE, i0->y + i0->height - 26 * IM_ONE,
-                          a.pane.list_rect.left + 70 * IM_ONE, i0->y + i0->height + 6 * IM_ONE};
-        TEST(act_box.left >= a.pane.list_rect.left && act_box.right <= a.pane.list_rect.right);
-        TEST(!rects_overlap(r0, act_box));
+        const RowItem *act = NULL;
+        for (int k = 0; k < a.pane.layout_count; k++) {
+            if (a.pane.layout_items[k].name && txt_eq(a.pane.layout_items[k].name, "Add to memory entry")) {
+                act = &a.pane.layout_items[k];
+                break;
+            }
+        }
+        TEST(act != NULL);
+        if (act) {
+            im_rect act_box = {act->x, act->y, act->x + act->width, act->y + act->height};
+            TEST(act_box.left >= a.pane.list_rect.left && act_box.right <= a.pane.list_rect.right);
+            TEST(!rects_overlap(r0, act_box));
+        }
     }
     txt_set(a.format.grouping_sep, sizeof a.format.grouping_sep, old_grp);
 
@@ -6220,6 +6239,7 @@ static void clipboard_isolated_tests(const char *sync_dir) {
     a.pane.has_focus = true;
     a.pane.focus_part = PANE_PART_ACTION_COPY;
     a.pane.focus_index = 0;
+    a.pane.actions_index = 0;
     key(&w, 13, 0);
     pump_until_clip_done(&w, 3000);
     TEST(a.notice && txt_eq(a.notice, "Copied") && iso_clipboard_is(&w, "FF2A"));
@@ -8086,6 +8106,7 @@ static void programmer_tests(void) {
             a.pane.has_focus = true;
             a.pane.focus_part = PANE_PART_ACTION_COPY;
             a.pane.focus_index = 0;
+            a.pane.actions_index = 0;
             key(&w, 13, 0);
             TEST(txt_eq(clipboard, want));
             a.pane.has_focus = false;
@@ -8116,6 +8137,7 @@ static void programmer_tests(void) {
         a.pane.has_focus = true;
         a.pane.focus_part = PANE_PART_ACTION_COPY;
         a.pane.focus_index = 0;
+        a.pane.actions_index = 0;
         key(&w, 13, 0);
         TEST(txt_eq(clipboard, "FF2A"));
         key(&w, 27, 0);
@@ -8716,6 +8738,485 @@ static void programmer_tests(void) {
     TEST(calc_live_bytes() == 0 && im_window_open_count() == 0);
 }
 
+static const RowItem *pane_find_item(const SidePane *pane, const char *name) {
+    for (int i = 0; i < pane->layout_count; i++) {
+        if (pane->layout_items[i].name && txt_eq(pane->layout_items[i].name, name))
+            return &pane->layout_items[i];
+    }
+    return NULL;
+}
+
+static void pane_click_item(im_window *w, const RowItem *it) {
+    Calculator *a = w->user;
+    int cx = px_of_dip(it->x + it->width / 2, a->dpi);
+    int cy = px_of_dip(it->y + it->height / 2, a->dpi);
+    w->event(w, &(im_event){.kind = IM_POINTER_DOWN, .x = cx, .y = cy, .mouse_button = IM_MOUSE_BUTTON_PRIMARY});
+    w->event(w, &(im_event){.kind = IM_POINTER_UP, .x = cx, .y = cy, .mouse_button = IM_MOUSE_BUTTON_PRIMARY});
+}
+
+static void pane_press_item(im_window *w, const RowItem *it) {
+    Calculator *a = w->user;
+    int cx = px_of_dip(it->x + it->width / 2, a->dpi);
+    int cy = px_of_dip(it->y + it->height / 2, a->dpi);
+    w->event(w, &(im_event){.kind = IM_POINTER_DOWN, .x = cx, .y = cy, .mouse_button = IM_MOUSE_BUTTON_PRIMARY});
+}
+
+static void pane_release_item(im_window *w, const RowItem *it) {
+    Calculator *a = w->user;
+    int cx = px_of_dip(it->x + it->width / 2, a->dpi);
+    int cy = px_of_dip(it->y + it->height / 2, a->dpi);
+    w->event(w, &(im_event){.kind = IM_POINTER_UP, .x = cx, .y = cy, .mouse_button = IM_MOUSE_BUTTON_PRIMARY});
+}
+
+static void memory_entry_arith_tests(void) {
+    Calculator a;
+    im_window w;
+    char mb[64];
+    if (!calculator_init(&a, &w)) {
+        TEST(false);
+        return;
+    }
+    im_appearance prev_style = system_style;
+    im_host_result (*prev_app)(void *, im_appearance *) = a.host.appearance;
+    a.host.appearance = appearance;
+    im_appearance_defaults(&system_style);
+    system_style.transparency_enabled = true;
+    a.host.clipboard_get_utf8 = read_text;
+    a.host.clipboard_set_utf8 = write_text;
+    a.clipboard_error = test_clipboard_error;
+    a.clipboard_sequence = test_clipboard_sequence;
+    test_clip_seq = 1u;
+    a.get_monitor = pane_test_monitor;
+    a.host.now_ms = test_time;
+    a.schedule = schedule;
+    test_mon_x = 0;
+    test_mon_w = 1920;
+    test_mon_h = 1080;
+    key(&w, 'H', IM_MOD_ALT);
+    TEST(a.pane.open && a.pane.docked);
+
+    /* Seed duplicate values [10, 10, 20.5] with distinct places [0, 2, 1]. */
+    Num n10 = num_from_i64(10), n205 = num_parse("20.5", 4);
+    TEST(memory_write_places(a.calc.memory, MEM_STORE, 0, &n205, 1) == CALC_OK);
+    TEST(memory_write_places(a.calc.memory, MEM_STORE, 0, &n10, 2) == CALC_OK);
+    TEST(memory_write_places(a.calc.memory, MEM_STORE, 0, &n10, 0) == CALC_OK);
+    num_free(&n10); num_free(&n205);
+    calculator_bump_list(&a);
+    side_pane_on_list_mutation(&w);
+
+    /* Switch to Memory tab via public click and verify zero reflow + Remove alignment. */
+    int mx = px_of_dip((a.pane.tab_rect[1].left + a.pane.tab_rect[1].right) / 2, a.dpi);
+    int my = px_of_dip((a.pane.tab_rect[1].top + a.pane.tab_rect[1].bottom) / 2, a.dpi);
+    w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .x = mx, .y = my, .mouse_button = IM_MOUSE_BUTTON_PRIMARY});
+    w.event(&w, &(im_event){.kind = IM_POINTER_UP, .x = mx, .y = my, .mouse_button = IM_MOUSE_BUTTON_PRIMARY});
+    TEST(a.pane.tab == PANE_TAB_MEMORY);
+    pane_paint_now(&w);
+    const RowItem *v205_rest = pane_find_item(&a.pane, "20.5");
+    TEST(v205_rest != NULL);
+    im_fixed row2_y_rest = v205_rest ? v205_rest->y : 0;
+
+    /* Hover row 0 to reveal strip; row 2 must not move, ent is 80 DIP, Remove aligns with Clear all. */
+    int hx = px_of_dip((a.pane.list_rect.left + a.pane.list_rect.right) / 2, a.dpi);
+    int hy = px_of_dip(a.pane.list_rect.top + 20 * IM_ONE, a.dpi);
+    w.event(&w, &(im_event){.kind = IM_POINTER_MOVE, .x = hx, .y = hy});
+    TEST(a.pane.actions_index == 0);
+    pane_paint_now(&w);
+    const RowItem *ent = pane_find_item(&a.pane, "ent");
+    const RowItem *v205_act = pane_find_item(&a.pane, "20.5");
+    const RowItem *madd = pane_find_item(&a.pane, "Add to memory entry");
+    const RowItem *msub = pane_find_item(&a.pane, "Subtract from memory entry");
+    const RowItem *mcpy = pane_find_item(&a.pane, "Copy");
+    const RowItem *mrem = pane_find_item(&a.pane, "Remove");
+    const RowItem *v10_act = pane_find_item(&a.pane, "10");
+    TEST(ent && ent->height == 80 * IM_ONE);
+    TEST(v205_act && v205_act->y == row2_y_rest);
+    TEST(madd && msub && mcpy && mrem && v10_act);
+    if (madd && mrem && v10_act) {
+        TEST(madd->height >= 32 * IM_ONE);
+        TEST(v10_act->y + v10_act->height <= madd->y);
+        im_fixed clear_cx = (a.pane.clear_rect.left + a.pane.clear_rect.right) / 2;
+        im_fixed rem_cx = mrem->x + mrem->width / 2;
+        TEST(clear_cx == rem_cx);
+    }
+
+    /* Standard: entering 1.200 + clicking row 1 M+ updates only row 1 and propagates places == 3. */
+    type(&w, "1.200");
+    w.event(&w, &(im_event){.kind = IM_POINTER_MOVE, .x = hx, .y = hy + px_of_dip(80 * IM_ONE, a.dpi)});
+    TEST(a.pane.actions_index == 1);
+    pane_paint_now(&w);
+    madd = pane_find_item(&a.pane, "Add to memory entry");
+    TEST(madd != NULL);
+    RowItem row1_add = madd ? *madd : (RowItem){0};
+    pane_click_item(&w, &row1_add);
+    TEST(memory_places(a.calc.memory, 1) == 3);
+    calculator_format_value(&a.format, memory_get(a.calc.memory, 1), 3, mb, sizeof mb);
+    TEST(txt_eq(mb, "11.200"));
+    calculator_format_value(&a.format, memory_get(a.calc.memory, 0), 0, mb, sizeof mb);
+    TEST(txt_eq(mb, "10"));
+
+    /* Copy, recall, and Remove + Ctrl+Z after arithmetic on updated row 1. */
+    pane_paint_now(&w);
+    mcpy = pane_find_item(&a.pane, "Copy");
+    TEST(mcpy != NULL);
+    if (mcpy) {
+        RowItem row1_cpy = *mcpy;
+        clipboard[0] = 0;
+        pane_click_item(&w, &row1_cpy);
+        TEST(txt_eq(clipboard, "11.2"));
+    }
+    /* Pointer M+ -> Copy leaves last_action_was_memory set; test recall via row 1 click outside buttons. */
+    key(&w, 27, 0);
+    TEST(!a.pane.last_action_was_memory);
+    w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .x = hx, .y = hy + px_of_dip(80 * IM_ONE, a.dpi), .mouse_button = IM_MOUSE_BUTTON_PRIMARY});
+    w.event(&w, &(im_event){.kind = IM_POINTER_UP, .x = hx, .y = hy + px_of_dip(80 * IM_ONE, a.dpi), .mouse_button = IM_MOUSE_BUTTON_PRIMARY});
+    TEST(txt_eq(a.shown, "11.200"));
+    /* Undo via Ctrl+Z directly after pointer M+ without pane focus. */
+    key(&w, 27, 0);
+    type(&w, "1.200");
+    w.event(&w, &(im_event){.kind = IM_POINTER_MOVE, .x = hx, .y = hy + px_of_dip(80 * IM_ONE, a.dpi)});
+    pane_paint_now(&w);
+    madd = pane_find_item(&a.pane, "Add to memory entry");
+    TEST(madd != NULL);
+    if (madd) {
+        row1_add = *madd;
+        pane_click_item(&w, &row1_add);
+    }
+    calculator_format_value(&a.format, memory_get(a.calc.memory, 1), 3, mb, sizeof mb);
+    TEST(txt_eq(mb, "12.400"));
+    TEST(a.pane.last_action_was_memory && !a.pane.has_focus);
+    key(&w, 'Z', IM_MOD_CTRL);
+    calculator_format_value(&a.format, memory_get(a.calc.memory, 1), 3, mb, sizeof mb);
+    TEST(txt_eq(mb, "11.200") && memory_places(a.calc.memory, 1) == 3);
+    /* Remove row 1 then undo restores updated 11.200 with places == 3. */
+    w.event(&w, &(im_event){.kind = IM_POINTER_MOVE, .x = hx, .y = hy + px_of_dip(80 * IM_ONE, a.dpi)});
+    pane_paint_now(&w);
+    mrem = pane_find_item(&a.pane, "Remove");
+    TEST(mrem != NULL);
+    if (mrem) {
+        RowItem row1_rem = *mrem;
+        pane_click_item(&w, &row1_rem);
+    }
+    TEST(a.calc.memory->count == 2);
+    TEST(side_pane_undo(&w));
+    TEST(a.calc.memory->count == 3 && memory_places(a.calc.memory, 1) == 3);
+    calculator_format_value(&a.format, memory_get(a.calc.memory, 1), 3, mb, sizeof mb);
+    TEST(txt_eq(mb, "11.200"));
+    /* Reset row 1 back to 10.00 for deterministic subsequent assertions. */
+    Num rst10 = num_from_i64(10);
+    TEST(memory_replace_at(a.calc.memory, 1, &rst10, 2) == CALC_OK);
+    num_free(&rst10);
+    calculator_bump_list(&a);
+    side_pane_on_list_mutation(&w);
+
+    /* Stale-release cancellation: list_gen mutation, theme, DPI, and active-window changes. */
+    key(&w, 27, 0);
+    type(&w, "1.200");
+    w.event(&w, &(im_event){.kind = IM_POINTER_MOVE, .x = hx, .y = hy + px_of_dip(80 * IM_ONE, a.dpi)});
+    pane_paint_now(&w);
+    madd = pane_find_item(&a.pane, "Add to memory entry");
+    TEST(madd != NULL);
+    if (madd) {
+        row1_add = *madd;
+        pane_press_item(&w, &row1_add);
+        TEST(a.pane.down_part == PANE_PART_ACTION_ADD && a.pane.down_index == 1);
+        calculator_bump_list(&a);
+        side_pane_on_list_mutation(&w);
+        pane_release_item(&w, &row1_add);
+        calculator_format_value(&a.format, memory_get(a.calc.memory, 1), 2, mb, sizeof mb);
+        TEST(txt_eq(mb, "10.00"));
+
+        pane_press_item(&w, &row1_add);
+        w.event(&w, &(im_event){.kind = IM_THEME_CHANGED});
+        pane_release_item(&w, &row1_add);
+        calculator_format_value(&a.format, memory_get(a.calc.memory, 1), 2, mb, sizeof mb);
+        TEST(txt_eq(mb, "10.00"));
+
+        pane_press_item(&w, &row1_add);
+        w.event(&w, &(im_event){.kind = IM_DPI_CHANGED, .dpi = 120});
+        pane_release_item(&w, &row1_add);
+        calculator_format_value(&a.format, memory_get(a.calc.memory, 1), 2, mb, sizeof mb);
+        TEST(txt_eq(mb, "10.00"));
+        w.event(&w, &(im_event){.kind = IM_DPI_CHANGED, .dpi = 96});
+
+        pane_press_item(&w, &row1_add);
+        w.event(&w, &(im_event){.kind = IM_WINDOW_ACTIVE_CHANGED});
+        pane_release_item(&w, &row1_add);
+        calculator_format_value(&a.format, memory_get(a.calc.memory, 1), 2, mb, sizeof mb);
+        TEST(txt_eq(mb, "10.00"));
+    }
+
+    /* Mixed hover + keyboard focus: focused M+ on row 1 stays active when hovering row 0. */
+    a.pane.has_focus = true;
+    a.pane.focus_part = PANE_PART_ACTION_ADD;
+    a.pane.focus_index = 1;
+    a.pane.actions_index = 1;
+    a.pane.focus_entry_id = memory_id(a.calc.memory, 1);
+    w.event(&w, &(im_event){.kind = IM_POINTER_MOVE, .x = hx, .y = hy});
+    TEST(a.pane.actions_index == 1 && a.pane.focus_index == 1);
+    /* Prepending via Ctrl+M relocates focus_entry_id so Enter still updates the original row (now index 2). */
+    uint64_t orig_id = a.pane.focus_entry_id;
+    key(&w, 'M', IM_MOD_CTRL);
+    TEST(memory_find_id(a.calc.memory, orig_id) == 2 && a.pane.focus_index == 2);
+    key(&w, 13, 0);
+    calculator_format_value(&a.format, memory_get(a.calc.memory, 2), 3, mb, sizeof mb);
+    TEST(txt_eq(mb, "11.200"));
+    /* Repeated keyboard-only navigation preserves M+ across Up/Down and ignores autorepeat. */
+    w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 13, .key_repeat = true});
+    w.event(&w, &(im_event){.kind = IM_KEY_UP, .key = 13});
+    calculator_format_value(&a.format, memory_get(a.calc.memory, 2), 3, mb, sizeof mb);
+    TEST(txt_eq(mb, "11.200"));
+    key(&w, 38, 0); /* Up -> keeps PANE_PART_ACTION_ADD on row 1 */
+    TEST(a.pane.focus_part == PANE_PART_ACTION_ADD && a.pane.focus_index == 1);
+    key(&w, 13, 0);
+    calculator_format_value(&a.format, memory_get(a.calc.memory, 1), 3, mb, sizeof mb);
+    TEST(txt_eq(mb, "11.200"));
+    key(&w, 'Z', IM_MOD_CTRL);
+    calculator_format_value(&a.format, memory_get(a.calc.memory, 1), 0, mb, sizeof mb);
+    TEST(txt_eq(mb, "10"));
+
+    /* Touch long-press reveals and fires M+ and M-. */
+    a.pane.has_focus = false;
+    a.pane.actions_index = -1;
+    a.pane.actions_pinned_touch = false;
+    pane_paint_now(&w);
+    key(&w, 27, 0);
+    type(&w, "2");
+    int t_y = px_of_dip(a.pane.list_rect.top + 28 * IM_ONE, a.dpi);
+    w.event(&w, &(im_event){.kind = IM_TOUCH_DOWN, .pointer_id = 31, .x = hx, .y = t_y});
+    TEST(a.pane.touch_holding);
+    clock_ms += 550;
+    w.tick(&w);
+    TEST(a.pane.actions_pinned_touch && a.pane.actions_index == 0);
+    pane_paint_now(&w);
+    madd = pane_find_item(&a.pane, "Add to memory entry");
+    TEST(madd != NULL);
+    if (madd) {
+        RowItem t_add = *madd;
+        pane_click_item(&w, &t_add);
+    }
+    calculator_format_value(&a.format, memory_get(a.calc.memory, 0), 3, mb, sizeof mb);
+    TEST(txt_eq(mb, "3.200"));
+    pane_paint_now(&w);
+    msub = pane_find_item(&a.pane, "Subtract from memory entry");
+    TEST(msub != NULL);
+    if (msub) {
+        RowItem t_sub = *msub;
+        pane_click_item(&w, &t_sub);
+    }
+    calculator_format_value(&a.format, memory_get(a.calc.memory, 0), 3, mb, sizeof mb);
+    TEST(txt_eq(mb, "1.200"));
+
+    /* Standard after_op refusal for both M+ and M- preserves memory, gen, and undo. */
+    key(&w, 27, 0);
+    type(&w, "12+");
+    uint64_t pre_unfin_gen = a.calc.memory->gen;
+    a.pane.has_focus = true;
+    a.pane.focus_part = PANE_PART_ACTION_ADD;
+    a.pane.focus_index = 1;
+    a.pane.actions_index = 1;
+    a.pane.focus_entry_id = memory_id(a.calc.memory, 1);
+    key(&w, 13, 0);
+    TEST(a.calc.memory->gen == pre_unfin_gen && a.notice && txt_eq(a.notice, calc_error_text(CALC_UNFINISHED)));
+    a.pane.focus_part = PANE_PART_ACTION_SUB;
+    key(&w, 13, 0);
+    TEST(a.calc.memory->gen == pre_unfin_gen && a.notice && txt_eq(a.notice, calc_error_text(CALC_UNFINISHED)));
+
+    /* Scientific: competing Ctrl+Z respects last_action_was_memory, and error disables M+/M-. */
+    TEST(calculator_switch(&w, SCIENTIFIC_PAGE));
+    a.pane.open = true;
+    a.pane.tab = PANE_TAB_MEMORY;
+    a.pane.has_focus = false;
+    type(&w, "1+2=");
+    type(&w, "9");
+    TEST(scientific_can_undo(&a));
+    w.event(&w, &(im_event){.kind = IM_POINTER_MOVE, .x = hx, .y = hy});
+    pane_paint_now(&w);
+    madd = pane_find_item(&a.pane, "Add to memory entry");
+    TEST(madd != NULL);
+    if (madd) {
+        RowItem s_add = *madd;
+        pane_click_item(&w, &s_add);
+    }
+    TEST(a.pane.last_action_was_memory);
+    calculator_format_value(&a.format, memory_get(a.calc.memory, 0), 3, mb, sizeof mb);
+    TEST(txt_eq(mb, "10.200"));
+    key(&w, 'Z', IM_MOD_CTRL);
+    calculator_format_value(&a.format, memory_get(a.calc.memory, 0), 3, mb, sizeof mb);
+    TEST(txt_eq(mb, "1.200") && a.sci.length == 1);
+    type(&w, "5");
+    TEST(!a.pane.last_action_was_memory);
+    key(&w, 'Z', IM_MOD_CTRL);
+    TEST(a.sci.length == 1);
+    key(&w, 27, 0);
+    type(&w, "1/0=");
+    TEST(side_pane_memory_arith_disabled(&a));
+    w.event(&w, &(im_event){.kind = IM_POINTER_MOVE, .x = hx, .y = hy});
+    pane_paint_now(&w);
+    madd = pane_find_item(&a.pane, "Add to memory entry");
+    TEST(madd != NULL);
+    if (madd) {
+        RowItem s_dis_add = *madd;
+        pane_click_item(&w, &s_dis_add);
+    }
+    calculator_format_value(&a.format, memory_get(a.calc.memory, 0), 3, mb, sizeof mb);
+    TEST(txt_eq(mb, "1.200"));
+
+    /* Paint Light, Dark, and all 4 High Contrast themes with disabled and enabled M+/M-. */
+    static const uint32_t hc_pal[4][4] = {
+        {0xff202020u, 0xffffffffu, 0xffffffffu, 0xff8ee3f0u}, /* Aquatic */
+        {0xfffffaefu, 0xff3d3d3du, 0xff202020u, 0xff903909u}, /* Desert */
+        {0xff2d3236u, 0xffffffffu, 0xffffffffu, 0xffa1bfdeu}, /* Dusk */
+        {0xff000000u, 0xffffffffu, 0xffffff00u, 0xffd6b4fdu}, /* Night sky */
+    };
+    a.pane.has_focus = true;
+    a.pane.focus_part = PANE_PART_ACTION_ADD;
+    a.pane.focus_index = 0;
+    a.pane.actions_index = 0;
+    a.pane.focus_entry_id = memory_id(a.calc.memory, 0);
+    a.theme = FORCE_LIGHT;
+    w.event(&w, &(im_event){.kind = IM_THEME_CHANGED});
+    pane_paint_now(&w);
+    TEST(!a.failed && pane_find_item(&a.pane, "Add to memory entry") != NULL);
+    a.theme = FORCE_DARK;
+    w.event(&w, &(im_event){.kind = IM_THEME_CHANGED});
+    pane_paint_now(&w);
+    TEST(!a.failed && pane_find_item(&a.pane, "Add to memory entry") != NULL);
+    a.theme = FOLLOW_SYSTEM;
+    for (int p = 0; p < 4; p++) {
+        im_appearance_defaults(&system_style);
+        system_style.palette.theme = IM_CONTRAST;
+        system_style.palette.slot[IM_SLOT_COLOR_WINDOW] = hc_pal[p][0];
+        system_style.palette.slot[IM_SLOT_COLOR_WINDOW_TEXT] = hc_pal[p][1];
+        system_style.palette.slot[IM_SLOT_COLOR_BUTTON_TEXT] = hc_pal[p][2];
+        system_style.palette.slot[IM_SLOT_COLOR_HIGHLIGHT] = hc_pal[p][3];
+        w.event(&w, &(im_event){.kind = IM_THEME_CHANGED});
+        pane_paint_now(&w);
+        TEST(!a.failed && pane_find_item(&a.pane, "Add to memory entry") != NULL);
+    }
+    im_appearance_defaults(&system_style);
+    system_style.transparency_enabled = true;
+    a.theme = FORCE_DARK;
+    w.event(&w, &(im_event){.kind = IM_THEME_CHANGED});
+
+    /* Programmer signed negative word subtraction via clicking M-. */
+    TEST(calculator_switch(&w, PROGRAMMER_PAGE));
+    a.pane.open = true;
+    a.pane.tab = PANE_TAB_MEMORY;
+    a.prog.bits = 8;
+    a.prog.is_signed = true;
+    a.prog.value = 0xFEu; /* -2 */
+    a.pane.actions_index = 0;
+    pane_paint_now(&w);
+    msub = pane_find_item(&a.pane, "Subtract from memory entry");
+    TEST(msub != NULL);
+    if (msub) {
+        RowItem p_sub = *msub;
+        pane_click_item(&w, &p_sub);
+    }
+    calculator_format_value(&a.format, memory_get(a.calc.memory, 0), 3, mb, sizeof mb);
+    TEST(txt_eq(mb, "3.200"));
+
+    /* Full 100-entry eviction invalidates stale replace undo cleanly. */
+    memory_clear(a.calc.memory);
+    for (int i = 0; i < MEMORY_LIMIT; i++) {
+        Num v = num_from_i64(i);
+        TEST(memory_write(a.calc.memory, MEM_STORE, 0, &v) == CALC_OK);
+        num_free(&v);
+    }
+    a.prog.value = 1u;
+    calculator_bump_list(&a);
+    side_pane_on_list_mutation(&w);
+    a.pane.has_focus = true;
+    a.pane.focus_part = PANE_PART_ACTION_ADD;
+    a.pane.focus_index = MEMORY_LIMIT - 1;
+    a.pane.actions_index = MEMORY_LIMIT - 1;
+    a.pane.focus_entry_id = memory_id(a.calc.memory, MEMORY_LIMIT - 1);
+    key(&w, 13, 0);
+    TEST(a.pane.undo.active && a.pane.undo.is_replace);
+    Num ev = num_from_i64(999);
+    TEST(memory_write(a.calc.memory, MEM_STORE, 0, &ev) == CALC_OK);
+    num_free(&ev);
+    calculator_bump_list(&a);
+    side_pane_on_list_mutation(&w);
+    TEST(!side_pane_undo(&w) && !a.pane.undo.active);
+
+    /* Allocation-failure sweep clicking M+ preserves memory->gen on failure and undoes cleanly on success. */
+    a.pane.has_focus = true;
+    a.pane.focus_part = PANE_PART_ENTRY;
+    key(&w, 36, 0); /* Home: scroll back to row 0 */
+    a.pane.has_focus = false;
+    a.pane.actions_index = 0;
+    pane_paint_now(&w);
+    madd = pane_find_item(&a.pane, "Add to memory entry");
+    TEST(madd != NULL);
+    if (madd) {
+        RowItem sweep_add = *madd;
+        for (int k = 1; k <= 8; k++) {
+            uint64_t g = a.calc.memory->gen;
+            calc_fail_allocation(k, true);
+            pane_click_item(&w, &sweep_add);
+            calc_fail_allocation(0, false);
+            if (a.calc.memory->gen != g) {
+                TEST(side_pane_undo(&w));
+                break;
+            }
+            TEST(a.calc.memory->gen == g);
+        }
+    }
+
+    /* DPI scaling (100%..300%) + text_scale=200 + narrow overlay tall wrapped row scrolling (Down then Up). */
+    TEST(calculator_switch(&w, STANDARD_PAGE));
+    memory_clear(a.calc.memory);
+    Num big = num_parse("123456789012345678901234567890", 30);
+    for (int i = 0; i < 6; i++) TEST(memory_write(a.calc.memory, MEM_STORE, 0, &big) == CALC_OK);
+    num_free(&big);
+    calculator_bump_list(&a);
+    test_mon_w = 320;
+    test_mon_h = 481;
+    a.width = 320;
+    a.height = 481;
+    a.pane.open = true;
+    a.pane.docked = false;
+    a.pane.tab = PANE_TAB_MEMORY;
+    a.pane.has_focus = true;
+    a.pane.focus_part = PANE_PART_ACTION_ADD;
+    a.pane.focus_index = 0;
+    a.pane.actions_index = 0;
+    a.pane.focus_entry_id = memory_id(a.calc.memory, 0);
+    system_style.text_scale_percent = 200;
+    w.event(&w, &(im_event){.kind = IM_THEME_CHANGED});
+    side_pane_sync_layout(&w);
+    for (int dpi = 96; dpi <= 288; dpi += 24) {
+        a.width = (320 * dpi + 48) / 96;
+        a.height = (481 * dpi + 48) / 96;
+        w.event(&w, &(im_event){.kind = IM_DPI_CHANGED, .dpi = dpi});
+        pane_paint_now(&w);
+        madd = pane_find_item(&a.pane, "Add to memory entry");
+        TEST(!a.failed && madd && madd->height >= 32 * IM_ONE);
+    }
+    a.width = 320;
+    a.height = 481;
+    w.event(&w, &(im_event){.kind = IM_DPI_CHANGED, .dpi = 96});
+    a.pane.has_focus = true;
+    a.pane.focus_part = PANE_PART_ACTION_ADD;
+    a.pane.focus_index = 0;
+    a.pane.actions_index = 0;
+    a.pane.focus_entry_id = memory_id(a.calc.memory, 0);
+    for (int s = 0; s < 5; s++) key(&w, 40, 0); /* Down */
+    pane_paint_now(&w);
+    madd = pane_find_item(&a.pane, "Add to memory entry");
+    TEST(madd && madd->y >= a.pane.list_rect.top && madd->y + madd->height <= a.pane.list_rect.bottom);
+    for (int s = 0; s < 5; s++) key(&w, 38, 0); /* Up */
+    pane_paint_now(&w);
+    madd = pane_find_item(&a.pane, "Add to memory entry");
+    TEST(madd && madd->y >= a.pane.list_rect.top && madd->y + madd->height <= a.pane.list_rect.bottom);
+
+    system_style = prev_style;
+    a.host.appearance = prev_app;
+    calculator_free(&a);
+    TEST(calc_live_bytes() == 0);
+}
+
 int im_main(void) {
     int count = 0;
     char **args = im_args(&count);
@@ -8924,6 +9425,7 @@ int im_main(void) {
     row_states(&w);
     pages_test(&w);
     calculator_free(&a);
+    memory_entry_arith_tests();
     programmer_tests();
     TEST(calc_live_bytes() == 0 && im_window_open_count() == 0);
     return failures ? 1 : 0;

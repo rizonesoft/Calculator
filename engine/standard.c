@@ -419,6 +419,41 @@ int std_paste(Standard *s, const Num *operand) {
     return inject_value(s, operand, false);
 }
 
+int std_memory_at(Standard *s, MemoryKey key, int index, uint8_t places) {
+    if (!s || !s->memory || (key != MEM_ADD && key != MEM_SUBTRACT) || places > NUM_SHOWN_DIGITS)
+        return CALC_INVALID;
+    if (s->error) return s->error;
+    if (s->after_op) return CALC_UNFINISHED;
+    if (!s->memory->count || !memory_get(s->memory, index)) return CALC_INVALID;
+    Tx t = {.n = *s};
+    Num x;
+    if (value(&t, &x) && store(&t, F_CUR, x)) {
+        t.n.entering = false;
+        refresh(&t);
+    }
+    if (!t.err) {
+        if (t.n.pending == STD_OP_NONE) {
+            t.err = memory_update_at(s->memory, key, index, &t.n.cur, places);
+        } else {
+            Num result = apply(&t.n.acc, t.n.pending, &t.n.cur);
+            int rerr = num_err(&result);
+            t.err = rerr ? rerr : memory_update_at(s->memory, key, index, &result, places);
+            num_free(&result);
+        }
+    }
+    if (t.err) {
+        for (int f = 0; f < F_COUNT; f++) {
+            if (t.replaced & (1u << f)) num_free(field(&t.n, f));
+        }
+        return t.err;
+    }
+    for (int f = 0; f < F_COUNT; f++) {
+        if (t.replaced & (1u << f)) num_free(field(s, f));
+    }
+    *s = t.n;
+    return CALC_OK;
+}
+
 int std_recall_value(Standard *s, const Num *operand) {
     return inject_value(s, operand, true);
 }

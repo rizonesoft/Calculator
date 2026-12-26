@@ -4519,6 +4519,153 @@ static void test_s16_scientific_engine(void) {
     history_clear(&h);
 }
 
+static void test_per_entry_memory_arith(void) {
+    Memory m = {0};
+    Num one = num_from_i64(1), five = num_from_i64(5), ten = num_from_i64(10), dup = num_from_i64(10);
+    /* V4: empty list, negative index, index == count, invalid key, invalid places all return CALC_INVALID. */
+    CHECK(memory_update_at(&m, MEM_ADD, 0, &one, 0) == CALC_INVALID && m.count == 0 && m.gen == 0);
+    CHECK(memory_update_at(&m, MEM_SUBTRACT, 0, &one, 0) == CALC_INVALID && m.count == 0 && m.gen == 0);
+    CHECK(memory_replace_at(&m, 0, &one, 0) == CALC_INVALID && m.count == 0 && m.gen == 0);
+    CHECK(memory_write_places(&m, MEM_STORE, 0, &ten, 1) == CALC_OK);
+    CHECK(memory_write_places(&m, MEM_STORE, 0, &dup, 0) == CALC_OK);
+    CHECK(memory_write_places(&m, MEM_STORE, 0, &five, 2) == CALC_OK);
+    uint64_t g0 = m.gen, eg0 = memory_entry_gen(&m, 0), eg1 = memory_entry_gen(&m, 1);
+    CHECK(memory_update_at(&m, MEM_ADD, -1, &one, 0) == CALC_INVALID && m.gen == g0);
+    CHECK(memory_update_at(&m, MEM_ADD, m.count, &one, 0) == CALC_INVALID && m.gen == g0);
+    CHECK(memory_update_at(&m, MEM_STORE, 0, &one, 0) == CALC_INVALID && m.gen == g0);
+    CHECK(memory_update_at(&m, MEM_ADD, 0, &one, NUM_SHOWN_DIGITS + 1) == CALC_INVALID && m.gen == g0);
+    CHECK(memory_replace_at(&m, -1, &one, 0) == CALC_INVALID && m.gen == g0);
+    CHECK(memory_replace_at(&m, m.count, &one, 0) == CALC_INVALID && m.gen == g0);
+    CHECK(memory_replace_at(&m, 0, &one, NUM_SHOWN_DIGITS + 1) == CALC_INVALID && m.gen == g0);
+
+    /* Update middle duplicate entry; other entries and places stay untouched; entry_gen bumps only on target. */
+    uint64_t id_mid = memory_id(&m, 1), id_last = memory_id(&m, 2);
+    CHECK(id_mid != id_last && memory_find_id(&m, id_mid) == 1);
+    CHECK(memory_update_at(&m, MEM_ADD, 1, &five, 3) == CALC_OK);
+    CHECK(memory_entry_gen(&m, 0) == eg0 && memory_entry_gen(&m, 1) == eg1 + 1);
+    CHECK(memory_places(&m, 0) == 2 && memory_places(&m, 1) == 3 && memory_places(&m, 2) == 1);
+    check_list(&m, (int[]){5, 15, 10}, 3);
+    CHECK(memory_update_at(&m, MEM_SUBTRACT, 2, &one, 0) == CALC_OK);
+    CHECK(memory_places(&m, 2) == 1);
+    check_list(&m, (int[]){5, 15, 9}, 3);
+
+    /* Replace atomicity under allocation failure. */
+    uint64_t pre_g = m.gen, pre_eg = memory_entry_gen(&m, 1);
+    calc_fail_allocation(1, true);
+    CHECK(memory_replace_at(&m, 1, &ten, 4) == CALC_MEMORY);
+    calc_fail_allocation(0, false);
+    CHECK(m.gen == pre_g && memory_entry_gen(&m, 1) == pre_eg && memory_places(&m, 1) == 3);
+    check_list(&m, (int[]){5, 15, 9}, 3);
+    CHECK(memory_replace_at(&m, 1, &ten, 0) == CALC_OK && memory_places(&m, 1) == 0);
+    check_list(&m, (int[]){5, 10, 9}, 3);
+
+    /* Overflow refusal leaves entire list intact. */
+    Num edge = num_parse("1e1233", 6);
+    CHECK(!num_err(&edge));
+    CHECK(memory_replace_at(&m, 0, &edge, 0) == CALC_OK);
+    uint64_t ov_g = m.gen, ov_eg = memory_entry_gen(&m, 0);
+    CHECK(memory_update_at(&m, MEM_ADD, 0, &edge, 0) == CALC_OVERFLOW);
+    CHECK(m.gen == ov_g && memory_entry_gen(&m, 0) == ov_eg);
+    num_free(&edge);
+
+    /* Full 100-entry capacity eviction preserves target identity for shifted entries and drops evicted ID. */
+    memory_clear(&m);
+    for (int i = 0; i < MEMORY_LIMIT; i++) {
+        Num v = num_from_i64(i);
+        CHECK(memory_write(&m, MEM_STORE, 0, &v) == CALC_OK);
+        num_free(&v);
+    }
+    uint64_t id_oldest = memory_id(&m, MEMORY_LIMIT - 1), id_mid100 = memory_id(&m, 50);
+    CHECK(memory_update_at(&m, MEM_ADD, 50, &ten, 0) == CALC_OK);
+    CHECK(memory_write(&m, MEM_STORE, 0, &one) == CALC_OK);
+    CHECK(m.count == MEMORY_LIMIT);
+    CHECK(memory_find_id(&m, id_oldest) == -1);
+    CHECK(memory_find_id(&m, id_mid100) == 51);
+    int64_t got51 = 0;
+    CHECK(num_to_i64(memory_get(&m, 51), &got51) && got51 == 59);
+    memory_clear(&m);
+
+    /* Standard std_memory_at: after_op -> CALC_UNFINISHED, places handoff, pending op, OOM atomicity. */
+    Standard s;
+    CHECK(std_init(&s, NULL));
+    CHECK(memory_write_places(s.memory, MEM_STORE, 0, &ten, 0) == CALC_OK);
+    press(&s, "12+");
+    CHECK(std_memory_at(&s, MEM_ADD, 0, 0) == CALC_UNFINISHED);
+    CHECK(std_memory_at(&s, MEM_SUBTRACT, 0, 0) == CALC_UNFINISHED);
+    check_list(s.memory, (int[]){10}, 1);
+    press(&s, "C1.200");
+    CHECK(std_memory_at(&s, MEM_ADD, 0, 3) == CALC_OK && memory_places(s.memory, 0) == 3);
+    char txt[64];
+    CHECK(num_to_text(memory_get(s.memory, 0), txt, sizeof txt) == CALC_OK && txt_eq(txt, "11.2"));
+    /* Pending binary op after typing second operand evaluates operand without consuming pending op. */
+    press(&s, "C12+3");
+    CHECK(std_memory_at(&s, MEM_ADD, 0, 0) == CALC_OK && s.pending == STD_OP_ADD);
+    CHECK(num_to_text(memory_get(s.memory, 0), txt, sizeof txt) == CALC_OK && txt_eq(txt, "26.2"));
+    /* Sweep allocation failures across std_memory_at while entering. */
+    for (int k = 1; k <= 12; k++) {
+        press(&s, "C2.5");
+        uint64_t mg = s.memory->gen, meg = memory_entry_gen(s.memory, 0);
+        char before_disp[NUM_TEXT_MAX];
+        txt_set(before_disp, sizeof before_disp, s.display);
+        calc_fail_allocation(k, true);
+        int err = std_memory_at(&s, MEM_ADD, 0, 1);
+        calc_fail_allocation(0, false);
+        if (err == CALC_MEMORY) {
+            CHECK(s.memory->gen == mg && memory_entry_gen(s.memory, 0) == meg);
+            CHECK(txt_eq(s.display, before_disp) && s.entering);
+        } else {
+            CHECK(err == CALC_OK);
+            break;
+        }
+    }
+    /* Scientific sci_memory_at: finished, editing, incomplete refusal, error state. */
+    Scientific sc;
+    CHECK(sci_init(&sc, NULL, s.memory));
+    sci_insert_at(&sc, "2+3");
+    CHECK(sci_equals(&sc) == CALC_OK);
+    uint64_t sg = s.memory->gen;
+    CHECK(sci_memory_at(&sc, MEM_ADD, 0) == CALC_OK && s.memory->gen == sg + 1);
+    sci_clear(&sc);
+    sci_insert_at(&sc, "4*");
+    sg = s.memory->gen;
+    CHECK(sci_memory_at(&sc, MEM_SUBTRACT, 0) != CALC_OK && s.memory->gen == sg && !sc.error);
+    sci_clear(&sc);
+    sci_insert_at(&sc, "1/0");
+    CHECK(sci_equals(&sc) == CALC_DIV_ZERO && sc.error == CALC_DIV_ZERO);
+    CHECK(sci_memory_at(&sc, MEM_ADD, 0) == CALC_DIV_ZERO && s.memory->gen == sg);
+    sci_free(&sc);
+    std_free(&s);
+
+    /* store_encode / store_decode round-trip after update and replace + subsequent arithmetic. */
+    Store *st = store_new();
+    CHECK(st);
+    Num p12 = num_parse("1.2", 3);
+    CHECK(memory_write_places(st->standard.memory, MEM_STORE, 0, &ten, 0) == CALC_OK);
+    CHECK(memory_write_places(st->standard.memory, MEM_STORE, 0, &five, 1) == CALC_OK);
+    CHECK(memory_update_at(st->standard.memory, MEM_ADD, 1, &p12, 3) == CALC_OK);
+    uint8_t *bytes = NULL;
+    size_t len = 0;
+    CHECK(store_encode(st, &bytes, &len) == STORE_OK);
+    Store *dec = NULL;
+    CHECK(store_decode(bytes, len, &dec) == STORE_OK);
+    CHECK(dec->standard.memory->count == 2);
+    CHECK(memory_places(dec->standard.memory, 0) == 1 && memory_places(dec->standard.memory, 1) == 3);
+    CHECK(num_to_text(memory_get(dec->standard.memory, 1), txt, sizeof txt) == CALC_OK && txt_eq(txt, "11.2"));
+    CHECK(memory_update_at(dec->standard.memory, MEM_ADD, 1, &one, 0) == CALC_OK);
+    CHECK(num_to_text(memory_get(dec->standard.memory, 1), txt, sizeof txt) == CALC_OK && txt_eq(txt, "12.2"));
+    CHECK(memory_replace_at(dec->standard.memory, 1, &ten, 2) == CALC_OK);
+    calc_free(bytes);
+    store_free(dec);
+    bytes = NULL; len = 0;
+    CHECK(store_encode(st, &bytes, &len) == STORE_OK);
+    CHECK(store_decode(bytes, len, &dec) == STORE_OK);
+    CHECK(memory_places(dec->standard.memory, 1) == 3);
+    calc_free(bytes);
+    store_free(dec);
+    store_free(st);
+    num_free(&p12); num_free(&one); num_free(&five); num_free(&ten); num_free(&dup);
+}
+
 int im_main(void) {
     test_s15_foundation();
     test_s16_scientific_engine();
@@ -4534,6 +4681,7 @@ int im_main(void) {
     test_strict_decimal();
     test_layout();
     test_memory_model();
+    test_per_entry_memory_arith();
     test_shared_memory();
     test_memory_rollback();
     test_disabled_digit();

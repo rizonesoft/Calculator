@@ -46,6 +46,7 @@ int std_key(Standard *s, StdKey key);
 int std_recall(Standard *s, int index);
 int std_recall_value(Standard *s, const Num *operand);
 int std_paste(Standard *s, const Num *operand);
+int std_memory_at(Standard *s, MemoryKey key, int index, uint8_t places);
 
 static inline const char *std_display(const Standard *s) { return s->display; }
 static inline const char *std_expression(const Standard *s) { return s->expression; }

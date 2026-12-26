@@ -472,7 +472,7 @@ typedef struct {
     im_fixed scroll;
     const char *notice;
     NoticeKind kind;
-    bool menu, pmenu, leading, pane_open, pane_docked, pane_focus, pane_disabled;
+    bool menu, pmenu, leading, pane_open, pane_docked, pane_focus, pane_disabled, pane_arith_disabled;
     bool prog_bits_view, prog_signed, grouping;
     int prog_base, prog_bits, prog_hover, prog_down, prog_focus;
     uint8_t pmenu_state;
@@ -496,7 +496,9 @@ static Look look(const Calculator *a) {
                  .prog_hover = a->hover, .prog_down = a->down, .prog_focus = a->focus,
                  .pmenu_state = programmer_menu_state(a),
                  .pane_open = a->pane.open, .pane_docked = a->pane.docked, .pane_focus = a->pane.has_focus,
-                 .pane_disabled = a->history.disabled, .pane_tab = a->pane.tab,
+                 .pane_disabled = a->history.disabled,
+                 .pane_arith_disabled = side_pane_memory_arith_disabled(a),
+                 .pane_tab = a->pane.tab,
                  .pane_hover = a->pane.hover_part, .pane_down = a->pane.down_part,
                  .pane_focus_part = a->pane.focus_part, .pane_hover_idx = a->pane.hover_index,
                  .pane_down_idx = a->pane.down_index, .pane_focus_idx = a->pane.focus_index,
@@ -566,7 +568,9 @@ static Change ask(im_window *w, const Look *old) {
     }
     bool pane_changed = now.pane_open && old->pane_open &&
                         (now.pane_tab != old->pane_tab || now.pane_focus != old->pane_focus ||
-                         now.pane_disabled != old->pane_disabled || now.pane_hover != old->pane_hover ||
+                         now.pane_disabled != old->pane_disabled ||
+                         now.pane_arith_disabled != old->pane_arith_disabled ||
+                         now.pane_hover != old->pane_hover ||
                          now.pane_down != old->pane_down || now.pane_focus_part != old->pane_focus_part ||
                          now.pane_hover_idx != old->pane_hover_idx || now.pane_down_idx != old->pane_down_idx ||
                          now.pane_focus_idx != old->pane_focus_idx || now.pane_actions_idx != old->pane_actions_idx ||
@@ -867,8 +871,17 @@ bool calculator_event(im_window *window, const im_event *e) {
                      e->kind == IM_WINDOW_ACTIVE_CHANGED;
     if (env_event) side_pane_on_env_change(window, e);
     bool handled = false;
+    bool prev_entering = a->calc.entering;
+    int prev_calc_err = a->calc.error;
+    size_t prev_sci_len = a->sci.length, prev_sci_caret = a->sci.caret;
+    int prev_sci_err = a->sci.error;
+    bool prev_sci_fin = a->sci.finished;
+    uint64_t prev_prog_val = a->prog.value;
+    int prev_prog_err = a->prog.error;
+    bool prev_last_mem = a->pane.last_action_was_memory;
     if (a->pane.open && e->kind == IM_KEY_DOWN && e->mods == IM_MOD_CTRL && e->key == 'Z' &&
-        (a->pane.has_focus || (a->page == SCIENTIFIC_PAGE && !scientific_can_undo(a)) ||
+        (a->pane.has_focus || a->pane.last_action_was_memory ||
+         (a->page == SCIENTIFIC_PAGE && !scientific_can_undo(a)) ||
          (a->page != SCIENTIFIC_PAGE && !(a->page == PROGRAMMER_PAGE && a->prog_ui.undo.valid)))) {
         if (e->key_repeat || a->held['Z']) {
             a->skip_text = true;
@@ -890,10 +903,21 @@ bool calculator_event(im_window *window, const im_event *e) {
         int hit_target = (pointer_ev && side_pane_contains(&a->pane, a->dpi, e->x, e->y)) ? NO_CONTROL : hit(a, e->x, e->y);
         bool esc_priority = e->kind == IM_KEY_DOWN && e->key == 27 && !e->mods &&
                             (a->down != NO_CONTROL || clipboard_pending(a));
+        bool pane_ran = false;
         handled = result_menu_input(window, e, hit_target == RESULT) ||
                   programmer_menu_input(window, e, hit_target) ||
-                  (!is_global_shortcut && !esc_priority && side_pane_event(window, e)) ||
+                  (pane_ran = (!is_global_shortcut && !esc_priority && side_pane_event(window, e))) ||
                   dispatch(window, e);
+        if (!pane_ran && prev_last_mem && a->pane.last_action_was_memory &&
+            (a->page != old.page || a->revision != old.revision || a->calc.entering != prev_entering ||
+             a->calc.error != prev_calc_err || a->sci.length != prev_sci_len ||
+             a->sci.caret != prev_sci_caret || a->sci.error != prev_sci_err ||
+             a->sci.finished != prev_sci_fin || a->sci.angle != old.angle ||
+             a->prog.value != prev_prog_val || a->prog.error != prev_prog_err ||
+             a->prog.base != old.prog_base || a->prog.bits != old.prog_bits ||
+             a->prog.is_signed != old.prog_signed || a->list_gen != old.list_gen)) {
+            a->pane.last_action_was_memory = false;
+        }
     }
     sync_list_gen(window);
     if (had_clip && clipboard_pending(a) && a->clip.gen == clip_gen) clipboard_check_paste_context(a);

@@ -363,5 +363,6 @@ void clipboard_check_paste_context(Calculator *a);
 void clipboard_on_schedule_failed(im_window *window);
 void clipboard_free(Calculator *a);
 int calculator_clip_workers_live(void);
+bool side_pane_memory_arith_disabled(const Calculator *a);
 bool result_menu_input(im_window *w, const im_event *e, bool over_result);
 void result_menu_cancel(Calculator *a);
