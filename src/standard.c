@@ -259,14 +259,21 @@ static void activate(im_window *window, int control) {
     if (!calculator_enabled(app, control)) return;
     if (control >= MODE && control <= HISTORY) {
         if (control == PAGE_ACTION && app->page == SCIENTIFIC_PAGE) {
+            SciUndo snap = {0};
+            if (!scientific_capture_undo(app, &snap)) {
+                calculator_notify(window, calc_error_text(CALC_MEMORY));
+                return;
+            }
             Angle old = app->sci.angle;
             sci_set_angle(&app->sci, old == ANGLE_DEG ? ANGLE_RAD : ANGLE_DEG);
             FirstRow row;
             if (!calculator_row(app, app->page, app->row.width, app->row.text_scale, &row)) {
                 sci_set_angle(&app->sci, old);
+                scientific_free_snapshot(app, &snap);
                 return;
             }
             app->row = row;
+            scientific_commit_if_changed(app, &snap);
         } else if (control == HISTORY) {
             side_pane_toggle(window);
         } else if (control == PAGE_ACTION && standard_page(app)) {
@@ -845,7 +852,8 @@ bool calculator_event(im_window *window, const im_event *e) {
     if (env_event) side_pane_on_env_change(window, e);
     bool handled = false;
     if (a->pane.open && e->kind == IM_KEY_DOWN && e->mods == IM_MOD_CTRL && e->key == 'Z' &&
-        (a->pane.has_focus || (a->page != SCIENTIFIC_PAGE && !(a->page == PROGRAMMER_PAGE && a->prog_ui.undo.valid)))) {
+        (a->pane.has_focus || (a->page == SCIENTIFIC_PAGE && !scientific_can_undo(a)) ||
+         (a->page != SCIENTIFIC_PAGE && !(a->page == PROGRAMMER_PAGE && a->prog_ui.undo.valid)))) {
         if (e->key_repeat || a->held['Z']) {
             a->skip_text = true;
             handled = true;
@@ -854,6 +862,12 @@ bool calculator_event(im_window *window, const im_event *e) {
             a->skip_text = true;
             handled = side_pane_undo(window);
         }
+    } else if (a->pane.open && a->pane.has_focus && a->page == SCIENTIFIC_PAGE && e->kind == IM_KEY_DOWN &&
+               ((e->mods == IM_MOD_CTRL && e->key == 'Y') ||
+                (e->mods == (IM_MOD_CTRL | IM_MOD_SHIFT) && e->key == 'Z'))) {
+        if (!e->key_repeat && !a->held[e->key]) a->held[e->key] = true;
+        a->skip_text = true;
+        handled = true;
     } else {
         bool pointer_ev = e->kind == IM_POINTER_DOWN || e->kind == IM_POINTER_UP || e->kind == IM_POINTER_MOVE ||
                           e->kind == IM_TOUCH_DOWN || e->kind == IM_TOUCH_UP || e->kind == IM_TOUCH_MOVE;

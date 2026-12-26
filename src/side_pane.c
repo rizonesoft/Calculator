@@ -1132,11 +1132,8 @@ static void recall_entry(im_window *window, int index) {
         return;
     }
     if (a->page == SCIENTIFIC_PAGE) {
-        SciUndo saved_undo = a->sci_undo;
-        bool had_undo = saved_undo.valid;
-        a->sci_undo = (SciUndo){0};
-        if (!scientific_save_undo(a)) {
-            if (had_undo) a->sci_undo = saved_undo;
+        SciUndo snap = {0};
+        if (!scientific_capture_undo(a, &snap)) {
             calculator_notify(window, calc_error_text(CALC_MEMORY));
             return;
         }
@@ -1144,16 +1141,19 @@ static void recall_entry(im_window *window, int index) {
         if (pane->tab == PANE_TAB_HISTORY) {
             const HistoryEntry *entry = history_get(&a->history, (uint32_t)index);
             if (!entry) {
-                scientific_free_undo(a);
-                if (had_undo) a->sci_undo = saved_undo;
+                scientific_free_snapshot(a, &snap);
                 return;
             }
             if (entry->mode == HISTORY_SCIENTIFIC) {
                 err = sci_recall_expression(&a->sci, entry);
                 if (!err) {
                     FirstRow row;
-                    if (calculator_row(a, a->page, calculator_main_width_dip(a), a->row.text_scale, &row))
-                        a->row = row;
+                    if (!calculator_row(a, a->page, calculator_main_width_dip(a), a->row.text_scale, &row)) {
+                        scientific_restore_snapshot_direct(a, &snap);
+                        calculator_notify(window, calc_error_text(CALC_MEMORY));
+                        return;
+                    }
+                    a->row = row;
                 }
             } else if (entry->mode == HISTORY_PROGRAMMER) {
                 Num wval = {0};
@@ -1166,22 +1166,17 @@ static void recall_entry(im_window *window, int index) {
         } else {
             const Num *val = memory_get(a->calc.memory, index);
             if (!val) {
-                scientific_free_undo(a);
-                if (had_undo) a->sci_undo = saved_undo;
+                scientific_free_snapshot(a, &snap);
                 return;
             }
             err = sci_recall_at(&a->sci, val);
         }
         if (err) {
-            scientific_free_undo(a);
-            if (had_undo) a->sci_undo = saved_undo;
+            scientific_free_snapshot(a, &snap);
             calculator_notify(window, calc_error_text(err));
             return;
         }
-        if (had_undo) {
-            num_free(&saved_undo.ans);
-            num_free(&saved_undo.prev_ans);
-        }
+        scientific_commit_if_changed(a, &snap);
         a->notice = NULL;
         scientific_present(a);
         return;

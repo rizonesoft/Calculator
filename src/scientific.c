@@ -61,21 +61,128 @@ static size_t next_utf8(const char *s, size_t len, size_t pos) {
     return pos;
 }
 
-void scientific_free_undo(Calculator *a) {
-    if (!a) return;
-    num_free(&a->sci_undo.ans);
-    num_free(&a->sci_undo.prev_ans);
-    a->sci_undo.ans = (Num){0};
-    a->sci_undo.prev_ans = (Num){0};
-    a->sci_undo.has_prev_ans = false;
-    a->sci_undo.valid = false;
+static bool big_exact_eq(const Big *a, const Big *b) {
+    if (a->err != b->err || a->n != b->n) return false;
+    return a->n == 0 || memcmp(a->limbs, b->limbs, (size_t)a->n * sizeof *a->limbs) == 0;
 }
 
-bool scientific_save_undo(Calculator *a) {
-    if (!a) return false;
+static bool num_exact_eq(const Num *a, const Num *b) {
+    if (a->n.m.err != b->n.m.err || a->d.err != b->d.err) return false;
+    if (big_is_zero(&a->n.m) && big_is_zero(&b->n.m) && big_exact_eq(&a->d, &b->d)) return true;
+    return a->n.neg == b->n.neg && big_exact_eq(&a->n.m, &b->n.m) && big_exact_eq(&a->d, &b->d);
+}
+
+static bool scientific_state_equal(const Scientific *s, const SciUndo *snap) {
+    if (s->length != snap->length || s->caret != snap->caret || s->angle != snap->angle ||
+        s->finished != snap->finished || s->error != snap->error ||
+        s->has_error_pos != snap->has_error_pos || (s->has_error_pos && s->error_pos != snap->error_pos) ||
+        s->has_prev_ans != snap->has_prev_ans || (s->has_prev_ans && s->prev_angle != snap->prev_angle))
+        return false;
+    if (memcmp(s->text, snap->text, s->length + 1) != 0) return false;
+    if (!txt_eq(s->display, snap->display)) return false;
+    if (!num_exact_eq(&s->ans, &snap->ans)) return false;
+    if (s->has_prev_ans && !num_exact_eq(&s->prev_ans, &snap->prev_ans)) return false;
+    return true;
+}
+
+static void free_undo_entry(SciUndo *u) {
+    num_free(&u->ans);
+    num_free(&u->prev_ans);
+    memset(u, 0, sizeof *u);
+}
+
+static void ring_clear(SciUndo *ring, uint8_t *head, uint8_t *count) {
+    for (uint8_t i = 0; i < *count; i++) {
+        uint8_t idx = (uint8_t)((*head + i) % SCI_UNDO_CAP);
+        free_undo_entry(&ring[idx]);
+    }
+    *head = 0;
+    *count = 0;
+}
+
+static void ring_push(SciUndo *ring, uint8_t *head, uint8_t *count, SciUndo *snap) {
+    uint8_t dst;
+    if (*count == SCI_UNDO_CAP) {
+        dst = *head;
+        free_undo_entry(&ring[dst]);
+        *head = (uint8_t)((*head + 1) % SCI_UNDO_CAP);
+    } else {
+        dst = (uint8_t)((*head + *count) % SCI_UNDO_CAP);
+        (*count)++;
+    }
+    ring[dst] = *snap;
+    memset(snap, 0, sizeof *snap);
+}
+
+static SciUndo *ring_peek(SciUndo *ring, uint8_t head, uint8_t count) {
+    if (!count) return NULL;
+    return &ring[(uint8_t)((head + count - 1) % SCI_UNDO_CAP)];
+}
+
+static void ring_pop(SciUndo *ring, uint8_t head, uint8_t *count, SciUndo *out) {
+    uint8_t idx = (uint8_t)((head + *count - 1) % SCI_UNDO_CAP);
+    *out = ring[idx];
+    memset(&ring[idx], 0, sizeof ring[idx]);
+    (*count)--;
+}
+
+static void maybe_free_empty_stack(Calculator *a) {
+    if (a && a->sci_undo && !a->sci_undo->undo_count && !a->sci_undo->redo_count) {
+        calc_free(a->sci_undo);
+        a->sci_undo = NULL;
+    }
+}
+
+void scientific_free_undo(Calculator *a) {
+    if (!a || !a->sci_undo) return;
+    ring_clear(a->sci_undo->undo, &a->sci_undo->undo_head, &a->sci_undo->undo_count);
+    ring_clear(a->sci_undo->redo, &a->sci_undo->redo_head, &a->sci_undo->redo_count);
+    calc_free(a->sci_undo);
+    a->sci_undo = NULL;
+}
+
+bool scientific_can_undo(const Calculator *a) {
+    return a && a->sci_undo && a->sci_undo->undo_count > 0;
+}
+
+bool scientific_can_redo(const Calculator *a) {
+    return a && a->sci_undo && a->sci_undo->redo_count > 0;
+}
+
+const SciUndo *scientific_undo_top(const Calculator *a) {
+    if (!a || !a->sci_undo) return NULL;
+    return ring_peek(a->sci_undo->undo, a->sci_undo->undo_head, a->sci_undo->undo_count);
+}
+
+const SciUndo *scientific_redo_top(const Calculator *a) {
+    if (!a || !a->sci_undo) return NULL;
+    return ring_peek(a->sci_undo->redo, a->sci_undo->redo_head, a->sci_undo->redo_count);
+}
+
+size_t scientific_undo_count(const Calculator *a) {
+    return (a && a->sci_undo) ? a->sci_undo->undo_count : 0;
+}
+
+size_t scientific_redo_count(const Calculator *a) {
+    return (a && a->sci_undo) ? a->sci_undo->redo_count : 0;
+}
+
+void scientific_free_snapshot(Calculator *a, SciUndo *snap) {
+    if (snap) free_undo_entry(snap);
+    maybe_free_empty_stack(a);
+}
+
+bool scientific_capture_undo(Calculator *a, SciUndo *out) {
+    if (!a || !out) return false;
+    memset(out, 0, sizeof *out);
+    if (!a->sci_undo) {
+        a->sci_undo = calc_alloc(sizeof *a->sci_undo);
+        if (!a->sci_undo) return false;
+    }
     Num ans_copy = num_copy(&a->sci.ans);
     if (num_err(&ans_copy)) {
         num_free(&ans_copy);
+        maybe_free_empty_stack(a);
         return false;
     }
     Num prev_copy = (Num){0};
@@ -84,59 +191,122 @@ bool scientific_save_undo(Calculator *a) {
         if (num_err(&prev_copy)) {
             num_free(&ans_copy);
             num_free(&prev_copy);
+            maybe_free_empty_stack(a);
             return false;
         }
     }
-    scientific_free_undo(a);
-    SciUndo *u = &a->sci_undo;
-    u->valid = true;
-    memcpy(u->text, a->sci.text, a->sci.length + 1);
-    u->length = a->sci.length;
-    u->caret = a->sci.caret;
-    u->angle = a->sci.angle;
-    u->ans = ans_copy;
-    u->prev_ans = prev_copy;
-    u->has_prev_ans = a->sci.has_prev_ans;
-    u->prev_angle = a->sci.prev_angle;
-    u->error = a->sci.error;
-    u->finished = a->sci.finished;
-    txt_set(u->display, sizeof u->display, a->sci.display);
+    out->valid = true;
+    memcpy(out->text, a->sci.text, a->sci.length + 1);
+    out->length = a->sci.length;
+    out->caret = a->sci.caret;
+    out->error_pos = a->sci.error_pos;
+    out->has_error_pos = a->sci.has_error_pos;
+    out->angle = a->sci.angle;
+    out->ans = ans_copy;
+    out->prev_ans = prev_copy;
+    out->has_prev_ans = a->sci.has_prev_ans;
+    out->prev_angle = a->sci.prev_angle;
+    out->error = a->sci.error;
+    out->finished = a->sci.finished;
+    txt_set(out->display, sizeof out->display, a->sci.display);
+    return true;
+}
+
+void scientific_commit_undo(Calculator *a, SciUndo *snap) {
+    if (!a || !snap || !snap->valid || !a->sci_undo) {
+        scientific_free_snapshot(a, snap);
+        return;
+    }
+    ring_clear(a->sci_undo->redo, &a->sci_undo->redo_head, &a->sci_undo->redo_count);
+    ring_push(a->sci_undo->undo, &a->sci_undo->undo_head, &a->sci_undo->undo_count, snap);
+}
+
+bool scientific_commit_if_changed(Calculator *a, SciUndo *snap) {
+    if (!a || !snap || !snap->valid) {
+        scientific_free_snapshot(a, snap);
+        return false;
+    }
+    if (scientific_state_equal(&a->sci, snap)) {
+        scientific_free_snapshot(a, snap);
+        return false;
+    }
+    scientific_commit_undo(a, snap);
+    return true;
+}
+
+static void move_snapshot_to_sci(Scientific *s, SciUndo *u) {
+    num_free(&s->ans);
+    num_free(&s->prev_ans);
+    memcpy(s->text, u->text, u->length + 1);
+    s->length = u->length;
+    s->caret = u->caret;
+    s->error_pos = u->error_pos;
+    s->has_error_pos = u->has_error_pos;
+    s->angle = u->angle;
+    s->ans = u->ans;
+    s->prev_ans = u->prev_ans;
+    s->has_prev_ans = u->has_prev_ans;
+    s->prev_angle = u->prev_angle;
+    s->error = u->error;
+    s->finished = u->finished;
+    txt_set(s->display, sizeof s->display, u->display);
+    memset(u, 0, sizeof *u);
+}
+
+void scientific_restore_snapshot_direct(Calculator *a, SciUndo *snap) {
+    if (!a || !snap || !snap->valid) {
+        scientific_free_snapshot(a, snap);
+        return;
+    }
+    move_snapshot_to_sci(&a->sci, snap);
+    maybe_free_empty_stack(a);
+}
+
+static bool scientific_apply_stack_step(im_window *window, bool is_redo) {
+    Calculator *a = window->user;
+    if (a->page != SCIENTIFIC_PAGE || !a->sci_undo) return false;
+    SciUndo *src_ring = is_redo ? a->sci_undo->redo : a->sci_undo->undo;
+    uint8_t *src_head = is_redo ? &a->sci_undo->redo_head : &a->sci_undo->undo_head;
+    uint8_t *src_count = is_redo ? &a->sci_undo->redo_count : &a->sci_undo->undo_count;
+    SciUndo *dst_ring = is_redo ? a->sci_undo->undo : a->sci_undo->redo;
+    uint8_t *dst_head = is_redo ? &a->sci_undo->undo_head : &a->sci_undo->redo_head;
+    uint8_t *dst_count = is_redo ? &a->sci_undo->undo_count : &a->sci_undo->redo_count;
+    if (!*src_count) return false;
+
+    SciUndo cur = {0};
+    if (!scientific_capture_undo(a, &cur)) {
+        calculator_notify(window, calc_error_text(CALC_MEMORY));
+        return true;
+    }
+    SciUndo *peek = ring_peek(src_ring, *src_head, *src_count);
+    FirstRow row = a->row;
+    bool angle_changed = peek->angle != a->sci.angle;
+    if (angle_changed) {
+        Angle prev_angle = a->sci.angle;
+        a->sci.angle = peek->angle;
+        if (!calculator_row(a, a->page, calculator_main_width_dip(a), a->row.text_scale, &row)) {
+            a->sci.angle = prev_angle;
+            scientific_free_snapshot(a, &cur);
+            calculator_notify(window, calc_error_text(CALC_MEMORY));
+            return true;
+        }
+    }
+    SciUndo target = {0};
+    ring_pop(src_ring, *src_head, src_count, &target);
+    ring_push(dst_ring, dst_head, dst_count, &cur);
+    move_snapshot_to_sci(&a->sci, &target);
+    if (angle_changed) a->row = row;
+    a->notice = NULL;
+    scientific_present(a);
     return true;
 }
 
 bool scientific_restore_undo(im_window *window) {
-    Calculator *a = window->user;
-    SciUndo *u = &a->sci_undo;
-    if (!u->valid || a->page != SCIENTIFIC_PAGE) return false;
-    num_free(&a->sci.ans);
-    num_free(&a->sci.prev_ans);
-    memcpy(a->sci.text, u->text, u->length + 1);
-    a->sci.length = u->length;
-    a->sci.caret = u->caret;
-    a->sci.angle = u->angle;
-    a->sci.ans = u->ans;
-    a->sci.prev_ans = u->prev_ans;
-    a->sci.has_prev_ans = u->has_prev_ans;
-    a->sci.prev_angle = u->prev_angle;
-    a->sci.error = u->error;
-    a->sci.finished = u->finished;
-    txt_set(a->sci.display, sizeof a->sci.display, u->display);
-    if (a->sci.error && !a->sci.finished && a->sci.length && sci_diagnose_error(&a->sci, &a->sci.error_pos))
-        a->sci.has_error_pos = true;
-    else {
-        a->sci.error_pos = 0;
-        a->sci.has_error_pos = false;
-    }
-    u->ans = (Num){0};
-    u->prev_ans = (Num){0};
-    u->has_prev_ans = false;
-    u->valid = false;
-    FirstRow row;
-    if (calculator_row(a, a->page, calculator_main_width_dip(a), a->row.text_scale, &row))
-        a->row = row;
-    a->notice = NULL;
-    scientific_present(a);
-    return true;
+    return scientific_apply_stack_step(window, false);
+}
+
+bool scientific_restore_redo(im_window *window) {
+    return scientific_apply_stack_step(window, true);
 }
 
 void scientific_format_expr(const im_number_format *fmt, const char *eng, size_t eng_len, char *disp, size_t disp_cap,
@@ -358,42 +528,24 @@ void scientific_press(im_window *window, int control) {
     const HistoryEntry *prev_hist = history_get(&a->history, 0);
     int prev_mem = a->sci.memory ? a->sci.memory->count : 0;
     uint64_t prev_mem_gen = a->sci.memory ? a->sci.memory->gen : 0;
-    if (k->action == SCI_CLEAR && a->sci.length) {
-        if (!scientific_save_undo(a)) {
-            calculator_notify(window, calc_error_text(CALC_MEMORY));
-            return;
-        }
+    bool track_undo = (k->action != SCI_MEMORY) ||
+                      (control == MEM_RECALL && memory_enabled(a->sci.memory, MEM_RECALL) && !a->sci.error);
+    SciUndo snap = {0};
+    if (track_undo && !scientific_capture_undo(a, &snap)) {
+        calculator_notify(window, calc_error_text(CALC_MEMORY));
+        return;
     }
     if (k->action == SCI_MEMORY) {
-        bool recalling = control == MEM_RECALL && memory_enabled(a->sci.memory, MEM_RECALL) && !a->sci.error;
-        SciUndo saved_undo = {0};
-        bool had_undo = false;
-        if (recalling) {
-            saved_undo = a->sci_undo;
-            had_undo = saved_undo.valid;
-            a->sci_undo = (SciUndo){0};
-            if (!scientific_save_undo(a)) {
-                if (had_undo) a->sci_undo = saved_undo;
-                calculator_notify(window, calc_error_text(CALC_MEMORY));
-                return;
-            }
-        }
         int err = sci_memory(&a->sci, (MemoryKey)control, 0);
         if (err != CALC_OK) {
-            if (recalling) {
-                scientific_free_undo(a);
-                if (had_undo) a->sci_undo = saved_undo;
-            }
+            if (track_undo) scientific_free_snapshot(a, &snap);
             if (err != CALC_INVALID) calculator_notify(window, calc_error_text(err));
             return;
-        }
-        if (recalling && had_undo) {
-            num_free(&saved_undo.ans);
-            num_free(&saved_undo.prev_ans);
         }
     } else {
         bool ok = pad_scientific(&a->sci, control);
         if (!ok) {
+            if (track_undo) scientific_free_snapshot(a, &snap);
             if (k->action == SCI_EQUAL)
                 calculator_notify(window, calc_error_text(CALC_MEMORY));
             else if (k->action == SCI_TEXT)
@@ -401,6 +553,7 @@ void scientific_press(im_window *window, int control) {
             return;
         }
     }
+    if (track_undo) scientific_commit_if_changed(a, &snap);
     if (history_get(&a->history, 0) != prev_hist ||
         (a->sci.memory && (a->sci.memory->count != prev_mem || a->sci.memory->gen != prev_mem_gen))) {
         calculator_bump_list(a);
@@ -448,12 +601,22 @@ bool scientific_text(im_window *window, uint32_t cp, uint32_t mods) {
             if ((is_alpha || (k && k->action == SCI_TEXT)) && !(pad_mods & ~(uint32_t)PAD_SHIFT_MOD)) {
                 char buf[2] = {(char)mapped, 0};
                 const char *tok = is_alpha ? buf : k->token;
+                SciUndo snap = {0};
+                if (!scientific_capture_undo(a, &snap)) {
+                    calculator_notify(window, calc_error_text(CALC_MEMORY));
+                    return true;
+                }
                 int err = sci_try_insert_at(&a->sci, tok);
                 if (err == CALC_OVERFLOW) {
+                    scientific_free_snapshot(a, &snap);
                     calculator_notify(window, calc_error_text(CALC_OVERFLOW));
                     return true;
                 }
-                if (err != CALC_OK) return false;
+                if (err != CALC_OK) {
+                    scientific_free_snapshot(a, &snap);
+                    return false;
+                }
+                scientific_commit_if_changed(a, &snap);
                 a->focus = NO_CONTROL;
                 a->notice = NULL;
                 scientific_present(a);
@@ -461,7 +624,17 @@ bool scientific_text(im_window *window, uint32_t cp, uint32_t mods) {
             }
         }
     }
-    if (!pad_scientific_text(&a->sci, mapped, pad_mods)) return false;
+    if (pad_input(PAD_SCI, true, mapped, pad_mods) < 0) return false;
+    SciUndo snap = {0};
+    if (!scientific_capture_undo(a, &snap)) {
+        calculator_notify(window, calc_error_text(CALC_MEMORY));
+        return true;
+    }
+    if (!pad_scientific_text(&a->sci, mapped, pad_mods)) {
+        scientific_free_snapshot(a, &snap);
+        return false;
+    }
+    scientific_commit_if_changed(a, &snap);
     if (history_get(&a->history, 0) != prev_hist ||
         (a->sci.memory && a->sci.memory->gen != prev_mem_gen)) {
         calculator_bump_list(a);
@@ -480,6 +653,11 @@ bool scientific_nav_key(im_window *window, const im_event *e) {
     if (e->key != 37 && e->key != 39 && e->key != 36 && e->key != 35) return false;
     if (a->sci.finished) {
         if (!a->sci.length) return false;
+        SciUndo snap = {0};
+        if (!scientific_capture_undo(a, &snap)) {
+            calculator_notify(window, calc_error_text(CALC_MEMORY));
+            return true;
+        }
         sci_reopen(&a->sci);
         if (e->key == 37) {
             sci_set_caret(&a->sci, a->sci.length);
@@ -489,10 +667,16 @@ bool scientific_nav_key(im_window *window, const im_event *e) {
         } else {
             sci_set_caret(&a->sci, a->sci.length);
         }
+        scientific_commit_if_changed(a, &snap);
         scientific_present(a);
         return true;
     }
     if (a->sci.error) {
+        SciUndo snap = {0};
+        if (!scientific_capture_undo(a, &snap)) {
+            calculator_notify(window, calc_error_text(CALC_MEMORY));
+            return true;
+        }
         a->sci.error = CALC_OK;
         a->sci.error_pos = 0;
         a->sci.has_error_pos = false;
@@ -500,6 +684,7 @@ bool scientific_nav_key(im_window *window, const im_event *e) {
         else if (e->key == 39) sci_move_caret(&a->sci, 1);
         else if (e->key == 36) sci_move_caret(&a->sci, -2);
         else if (e->key == 35) sci_move_caret(&a->sci, 2);
+        scientific_commit_if_changed(a, &snap);
         scientific_present(a);
         return true;
     }
@@ -516,7 +701,14 @@ bool scientific_key(im_window *window, const im_event *e) {
     Calculator *a = window->user;
     if (e->kind != IM_KEY_DOWN) return false;
     if (e->mods == IM_MOD_CTRL && e->key == 'Z' && (!a->pane.open || !a->pane.has_focus)) {
+        a->skip_text = true;
         return scientific_restore_undo(window);
+    }
+    if ((e->mods == IM_MOD_CTRL && e->key == 'Y') ||
+        (e->mods == (IM_MOD_CTRL | IM_MOD_SHIFT) && e->key == 'Z')) {
+        a->skip_text = true;
+        if (!a->pane.open || !a->pane.has_focus) (void)scientific_restore_redo(window);
+        return true;
     }
     uint32_t pad_mods = (e->mods & IM_MOD_SHIFT ? PAD_SHIFT_MOD : 0) |
                         (e->mods & IM_MOD_CTRL ? PAD_CTRL_MOD : 0) |
@@ -567,9 +759,15 @@ bool scientific_click_result(im_window *window, int x_px) {
         return true;
     }
     if (a->sci.error) {
+        SciUndo snap = {0};
+        if (!scientific_capture_undo(a, &snap)) {
+            calculator_notify(window, calc_error_text(CALC_MEMORY));
+            return true;
+        }
         a->sci.error = CALC_OK;
         a->sci.error_pos = 0;
         a->sci.has_error_pos = false;
+        scientific_commit_if_changed(a, &snap);
         a->focus = RESULT;
         scientific_present(a);
         return true;
@@ -742,6 +940,12 @@ bool scientific_click_expr_row(im_window *window, int x_px) {
             }
         }
     }
+    bool track_undo = a->sci.finished || a->sci.error;
+    SciUndo snap = {0};
+    if (track_undo && !scientific_capture_undo(a, &snap)) {
+        calculator_notify(window, calc_error_text(CALC_MEMORY));
+        return true;
+    }
     if (a->sci.finished) sci_reopen(&a->sci);
     else {
         a->sci.error = CALC_OK;
@@ -749,6 +953,7 @@ bool scientific_click_expr_row(im_window *window, int x_px) {
         a->sci.has_error_pos = false;
     }
     sci_set_caret(&a->sci, eng_pos);
+    if (track_undo) scientific_commit_if_changed(a, &snap);
     a->focus = RESULT;
     a->notice = NULL;
     scientific_present(a);

@@ -1544,6 +1544,19 @@ static void guide_window_keys(void) {
                 if (named[i].key == code && named[i].mods == mods) window = true;
             bool button = pad_input(PAD_STD, false, (uint32_t)code, mods) >= 0;
             bool does = acts(&w, (im_event){.kind = IM_KEY_DOWN, .key = code, .mods = mods});
+            if ((code == 'Y' && mods == IM_MOD_CTRL) || (code == 'Z' && mods == (IM_MOD_CTRL | IM_MOD_SHIFT))) {
+                TEST(window && !does);
+                TEST(calculator_switch(&w, SCIENTIFIC_PAGE));
+                type(&w, "1");
+                key(&w, 'Z', IM_MOD_CTRL);
+                TEST(!txt_eq(a.sci.text, "1") && scientific_can_redo(&a));
+                key(&w, code, mods);
+                TEST(txt_eq(a.sci.text, "1") && !scientific_can_redo(&a));
+                key(&w, 27, 0);
+                scientific_free_undo(&a);
+                TEST(calculator_switch(&w, STANDARD_PAGE));
+                continue;
+            }
             if (does != (window || button)) {
                 im_text out = {0};
                 im_add(&out, does ? "a key that the guide does not name: " : "a key of the guide that does nothing: ");
@@ -5202,6 +5215,298 @@ static void clipboard_isolated_tests(const char *sync_dir) {
     TEST(calc_live_bytes() == 0 && im_window_open_count() == 0);
 }
 
+static void scientific_undo_redo_tests(void) {
+    Calculator a;
+    im_window w;
+    if (!calculator_init(&a, &w)) {
+        TEST(false);
+        return;
+    }
+    a.host.now_ms = test_time;
+    a.host.appearance = appearance;
+    im_appearance_defaults(&system_style);
+    a.schedule = schedule;
+    a.host.clipboard_set_utf8 = write_text;
+    a.host.clipboard_get_utf8 = read_text;
+    a.clipboard_error = test_clipboard_error;
+    a.set_minimum = a.set_client = take_size;
+    TEST(calculator_switch(&w, SCIENTIFIC_PAGE));
+
+    /* 1. Leak baseline: freeing empty/populated undo stack returns to pre-stack live bytes. */
+    scientific_free_undo(&a);
+    size_t pre_stack_bytes = calc_live_bytes();
+    type(&w, "12+34");
+    TEST(a.sci_undo != NULL && calc_live_bytes() > pre_stack_bytes && scientific_undo_count(&a) == 5);
+    key(&w, 27, 0);
+    scientific_free_undo(&a);
+    TEST(a.sci_undo == NULL && calc_live_bytes() == pre_stack_bytes);
+
+    /* 2. Mixed 24+ step sequence: typing, regional input, keypad functions, Ctrl+K pi, multibyte caret,
+     *    Backspace/Delete/CE/Clear, Equals (no duplicate History), paste, and Memory recall. */
+    history_clear(&a.history);
+    type(&w, "9");
+    click(&w, 4); /* MS: does not push undo */
+    TEST(scientific_undo_count(&a) == 1);
+    key(&w, 27, 0);
+    im_number_format saved_fmt = a.format;
+    static const char *const ar_d[10] = {"٠", "١", "٢", "٣", "٤", "٥", "٦", "٧", "٨", "٩"};
+    for (int d = 0; d < 10; d++) txt_set(a.format.digits[d], sizeof a.format.digits[d], ar_d[d]);
+    w.event(&w, &(im_event){.kind = IM_TEXT_INPUT, .codepoint = 0x0662}); /* '٢' -> '2' */
+    a.format = saved_fmt;
+    type(&w, "+");
+    click(&w, 15); /* √( compound insertion (1 undo step) */
+    type(&w, "16)");
+    TEST(txt_eq(a.sci.text, "2+√(16)"));
+    key(&w, 'Z', IM_MOD_CTRL); /* undo ')' */
+    key(&w, 'Z', IM_MOD_CTRL); /* undo '6' */
+    key(&w, 'Z', IM_MOD_CTRL); /* undo '1' */
+    key(&w, 'Z', IM_MOD_CTRL); /* undo '√(' in ONE step (Qalculate! parity) */
+    TEST(txt_eq(a.sci.text, "2+"));
+    key(&w, 'Y', IM_MOD_CTRL); /* redo '√(' in ONE step */
+    TEST(txt_eq(a.sci.text, "2+√("));
+    key(&w, 'Z', IM_MOD_CTRL | IM_MOD_SHIFT); /* Ctrl+Shift+Z redo '1' */
+    TEST(txt_eq(a.sci.text, "2+√(1"));
+    key(&w, 'Z', IM_MOD_CTRL); /* undo '1' */
+    key(&w, 'Z', IM_MOD_CTRL); /* undo '√(' */
+    TEST(txt_eq(a.sci.text, "2+"));
+    size_t c_before_pi = scientific_undo_count(&a);
+    w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 'K', .mods = IM_MOD_CTRL}); /* pi */
+    w.event(&w, &(im_event){.kind = IM_KEY_UP, .key = 'K'});
+    TEST(txt_eq(a.sci.text, "2+π") && scientific_undo_count(&a) == c_before_pi + 1);
+    /* Ordinary caret movement does NOT push undo. */
+    size_t c_nav = scientific_undo_count(&a);
+    key(&w, 37, 0);
+    TEST(scientific_undo_count(&a) == c_nav && a.sci.caret == 2);
+    key(&w, 'Z', IM_MOD_CTRL); /* undo Ctrl+K pi in ONE step */
+    TEST(txt_eq(a.sci.text, "2+"));
+    key(&w, 'Y', IM_MOD_CTRL); /* redo Ctrl+K pi in ONE step, restoring caret=2 */
+    TEST(txt_eq(a.sci.text, "2+π") && a.sci.caret == 2);
+    key(&w, 35, 0); /* End */
+    TEST(a.sci.caret == a.sci.length);
+    /* Backspace on multibyte pi is 1 undo step. */
+    key(&w, 8, 0);
+    TEST(txt_eq(a.sci.text, "2+"));
+    key(&w, 'Z', IM_MOD_CTRL);
+    TEST(txt_eq(a.sci.text, "2+π"));
+    /* Paste is 1 undo step. */
+    key(&w, 27, 0);
+    txt_set(clipboard, sizeof clipboard, "sin(30)+4");
+    key(&w, 'V', IM_MOD_CTRL);
+    TEST(txt_eq(a.sci.text, "sin(30)+4"));
+    key(&w, 'Z', IM_MOD_CTRL);
+    TEST(txt_eq(a.sci.text, ""));
+    key(&w, 'Z', IM_MOD_CTRL | IM_MOD_SHIFT);
+    TEST(txt_eq(a.sci.text, "sin(30)+4"));
+    /* Equals + undo/redo does NOT duplicate shared History entry. */
+    size_t hc = history_count(&a.history);
+    key(&w, 13, 0);
+    TEST(a.sci.finished && txt_eq(a.shown, "4.5") && history_count(&a.history) == hc + 1);
+    key(&w, 'Z', IM_MOD_CTRL);
+    TEST(!a.sci.finished && txt_eq(a.sci.text, "sin(30)+4") && history_count(&a.history) == hc + 1);
+    key(&w, 'Y', IM_MOD_CTRL);
+    TEST(a.sci.finished && txt_eq(a.shown, "4.5") && history_count(&a.history) == hc + 1);
+
+    /* 3. Keyboard and pointer reopen of finished expression preserve undo/redo of prev_ans. */
+    key(&w, 37, 0); /* Left reopens finished expression */
+    TEST(!a.sci.finished && txt_eq(a.sci.text, "sin(30)+4"));
+    key(&w, 'Z', IM_MOD_CTRL);
+    TEST(a.sci.finished && txt_eq(a.shown, "4.5"));
+    key(&w, 'Y', IM_MOD_CTRL);
+    TEST(!a.sci.finished && txt_eq(a.sci.text, "sin(30)+4"));
+    key(&w, 13, 0);
+    TEST(a.sci.finished);
+    PadRect er;
+    TEST(calculator_bounds(&a, EXPR_ROW, &er));
+    w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_PRIMARY,
+                            .pointer_id = 1, .x = er.x + 20, .y = er.y + er.h / 2});
+    w.event(&w, &(im_event){.kind = IM_POINTER_UP, .mouse_button = IM_MOUSE_BUTTON_PRIMARY,
+                            .pointer_id = 1, .x = er.x + 20, .y = er.y + er.h / 2});
+    TEST(!a.sci.finished);
+    key(&w, 'Z', IM_MOD_CTRL);
+    TEST(a.sci.finished && txt_eq(a.shown, "4.5"));
+    /* Subsequent expression using ans after reopen/undo agrees with restored ans = 4.5. */
+    type(&w, "+1");
+    key(&w, 13, 0);
+    TEST(a.sci.finished && txt_eq(a.shown, "5.5"));
+
+    /* 4. DEG/RAD toggle via header button is reversible and updates trig results in both directions. */
+    key(&w, 27, 0);
+    TEST(a.sci.angle == ANGLE_DEG);
+    click(&w, PAGE_ACTION); /* DEG -> RAD */
+    TEST(a.sci.angle == ANGLE_RAD);
+    key(&w, 'Z', IM_MOD_CTRL);
+    TEST(a.sci.angle == ANGLE_DEG);
+    key(&w, 'Y', IM_MOD_CTRL);
+    TEST(a.sci.angle == ANGLE_RAD);
+    key(&w, 'Z', IM_MOD_CTRL);
+    type(&w, "sin(90)");
+    key(&w, 13, 0);
+    TEST(a.sci.finished && txt_eq(a.shown, "1"));
+
+    /* 5. Clicking error result clears error reversibly with exact error_pos/has_error_pos restoration. */
+    key(&w, 27, 0);
+    type(&w, "1+");
+    key(&w, 13, 0);
+    TEST(a.sci.error == CALC_UNFINISHED && a.sci.has_error_pos && a.sci.error_pos == 2);
+    TEST(scientific_click_result(&w, 100));
+    TEST(!a.sci.error && !a.sci.has_error_pos);
+    key(&w, 'Z', IM_MOD_CTRL);
+    TEST(a.sci.error == CALC_UNFINISHED && a.sci.has_error_pos && a.sci.error_pos == 2);
+    key(&w, 'Y', IM_MOD_CTRL);
+    TEST(!a.sci.error && !a.sci.has_error_pos);
+
+    /* 6. Overflow distinction: insertion CALC_OVERFLOW leaves redo untouched; Equals error commits & clears redo. */
+    key(&w, 27, 0);
+    type(&w, "12");
+    key(&w, 'Z', IM_MOD_CTRL); /* redo has "12", text is "1" */
+    TEST(scientific_redo_count(&a) == 1);
+    a.sci.text[0] = '(';
+    for (size_t i = 1; i < SCI_MAX_EXPRESSION; i++) a.sci.text[i] = '1';
+    a.sci.text[SCI_MAX_EXPRESSION] = 0;
+    a.sci.length = SCI_MAX_EXPRESSION;
+    a.sci.caret = SCI_MAX_EXPRESSION;
+    scientific_present(&a);
+    size_t rc_ov = scientific_redo_count(&a);
+    type(&w, "9"); /* insertion overflow: leaves redo untouched */
+    TEST(a.notice && txt_eq(a.notice, calc_error_text(CALC_OVERFLOW)) && scientific_redo_count(&a) == rc_ov);
+    key(&w, 13, 0); /* Equals on unmatched '(' changes error diagnostic and clears redo */
+    TEST(a.sci.error != CALC_OK && scientific_redo_count(&a) == 0);
+    key(&w, 'Z', IM_MOD_CTRL);
+    TEST(a.sci.error == CALC_OK && a.sci.length == SCI_MAX_EXPRESSION);
+
+    /* 7. Branching invalidates redo & exact FIFO eviction at SCI_UNDO_CAP (32). */
+    scientific_free_undo(&a);
+    key(&w, 27, 0);
+    for (int i = 0; i < 35; i++) {
+        char ch = (char)('0' + (i % 10));
+        w.event(&w, &(im_event){.kind = IM_TEXT_INPUT, .codepoint = (uint32_t)ch});
+    }
+    TEST(scientific_undo_count(&a) == SCI_UNDO_CAP);
+    int undone = 0;
+    while (scientific_can_undo(&a)) {
+        key(&w, 'Z', IM_MOD_CTRL);
+        undone++;
+    }
+    TEST(undone == SCI_UNDO_CAP && a.sci.length == 3); /* oldest 3 evicted */
+    TEST(scientific_redo_count(&a) == SCI_UNDO_CAP);
+    type(&w, "9"); /* branching clears redo */
+    TEST(scientific_redo_count(&a) == 0);
+
+    /* 8. Page switch: unchanged transfer preserves redo; changed transfer invalidates redo; rejected switch preserves stacks. */
+    scientific_free_undo(&a);
+    key(&w, 27, 0);
+    type(&w, "42");
+    key(&w, 13, 0);
+    TEST(calculator_switch(&w, STANDARD_PAGE));
+    TEST(calculator_switch(&w, SCIENTIFIC_PAGE)); /* recalled "ans" = 42 */
+    type(&w, "7");
+    key(&w, 'Z', IM_MOD_CTRL); /* undo "7", back to recalled "ans" = 42 with redo="7" */
+    TEST(a.sci.finished && txt_eq(a.shown, "42") && scientific_redo_count(&a) == 1);
+    TEST(calculator_switch(&w, STANDARD_PAGE));
+    TEST(calculator_switch(&w, SCIENTIFIC_PAGE)); /* unchanged value 42 -> "ans" == "ans" */
+    TEST(scientific_redo_count(&a) == 1);
+    TEST(calculator_switch(&w, STANDARD_PAGE));
+    type(&w, "99");
+    size_t uc_sw = scientific_undo_count(&a);
+    if (im_window_open(&w, false)) {
+        a.set_minimum = refuse_size;
+        TEST(!calculator_switch(&w, SCIENTIFIC_PAGE));
+        a.set_minimum = take_size;
+        TEST(scientific_undo_count(&a) == uc_sw && scientific_redo_count(&a) == 1);
+        TEST(im_window_close(&w));
+    }
+    TEST(calculator_switch(&w, SCIENTIFIC_PAGE)); /* changed value 99 */
+    TEST(scientific_redo_count(&a) == 0 && txt_eq(a.shown, "99"));
+    key(&w, 'Z', IM_MOD_CTRL);
+    TEST(a.sci.finished && txt_eq(a.shown, "42"));
+
+    /* 9. OOM failure injection on both ans and prev_ans copies during undo/redo with populated stacks. */
+    key(&w, 27, 0);
+    type(&w, "2+3");
+    key(&w, 13, 0);
+    type(&w, "+4");
+    key(&w, 13, 0); /* sets has_prev_ans = true */
+    type(&w, "+");
+    key(&w, 'Z', IM_MOD_CTRL); /* restore finished state with has_prev_ans = true and populate redo */
+    TEST(scientific_undo_count(&a) > 0 && scientific_redo_count(&a) > 0 && a.sci.has_prev_ans);
+    size_t uc_oom = scientific_undo_count(&a), rc_oom = scientific_redo_count(&a);
+    calc_fail_allocation(1, true); /* ans copy */
+    key(&w, 'Z', IM_MOD_CTRL);
+    calc_fail_allocation(0, false);
+    TEST(scientific_undo_count(&a) == uc_oom && scientific_redo_count(&a) == rc_oom &&
+         a.notice && txt_eq(a.notice, calc_error_text(CALC_MEMORY)));
+    calc_fail_allocation(2, true); /* prev_ans copy */
+    key(&w, 'Y', IM_MOD_CTRL);
+    calc_fail_allocation(0, false);
+    TEST(scientific_undo_count(&a) == uc_oom && scientific_redo_count(&a) == rc_oom &&
+         a.notice && txt_eq(a.notice, calc_error_text(CALC_MEMORY)));
+
+    /* 10. Shortcut focus and failure matrix: pane-focused Ctrl+Z/Ctrl+Y/Ctrl+Shift+Z, empty-stack fallback,
+     *     failed restore (no pane fallback), empty redo, held/repeat guards, and text suppression. */
+    key(&w, 27, 0);
+    type(&w, "6+7");
+    key(&w, 13, 0);
+    if (!a.pane.open) key(&w, 'H', IM_MOD_ALT);
+    a.pane.tab = PANE_TAB_HISTORY;
+    TEST(paint_at(&w, 100));
+    TEST(history_count(&a.history) > 0);
+    size_t h_before_rm = history_count(&a.history);
+    a.pane.has_focus = true;
+    a.pane.focus_part = PANE_PART_ENTRY;
+    a.pane.focus_index = 0;
+    key(&w, 46, 0); /* Delete removes top history entry; enables pane undo */
+    TEST(history_count(&a.history) == h_before_rm - 1);
+    /* Populate Scientific undo & redo while pane is open. */
+    a.pane.has_focus = false;
+    type(&w, "12");
+    key(&w, 'Z', IM_MOD_CTRL); /* redo has "12", undo has "1" */
+    TEST(scientific_undo_count(&a) > 0 && scientific_redo_count(&a) > 0);
+    /* Pane focused: Ctrl+Y and Ctrl+Shift+Z are suppressed; Ctrl+Z undoes pane removal! */
+    a.pane.has_focus = true;
+    size_t rc_pf = scientific_redo_count(&a);
+    a.skip_text = false;
+    w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 'Y', .mods = IM_MOD_CTRL});
+    TEST(a.skip_text && scientific_redo_count(&a) == rc_pf);
+    w.event(&w, &(im_event){.kind = IM_KEY_UP, .key = 'Y'});
+    a.skip_text = false;
+    w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 'Z', .mods = IM_MOD_CTRL | IM_MOD_SHIFT});
+    TEST(a.skip_text && scientific_redo_count(&a) == rc_pf);
+    w.event(&w, &(im_event){.kind = IM_KEY_UP, .key = 'Z'});
+    key(&w, 'Z', IM_MOD_CTRL);
+    TEST(history_count(&a.history) == h_before_rm && scientific_redo_count(&a) == rc_pf);
+    /* Unfocused Scientific: failed OOM restore does NOT fall back to pane! */
+    a.pane.has_focus = true;
+    key(&w, 46, 0); /* remove again so pane undo is live */
+    TEST(history_count(&a.history) == h_before_rm - 1);
+    a.pane.has_focus = false;
+    calc_fail_allocation(1, true);
+    key(&w, 'Z', IM_MOD_CTRL);
+    calc_fail_allocation(0, false);
+    TEST(history_count(&a.history) == h_before_rm - 1 && a.notice && txt_eq(a.notice, calc_error_text(CALC_MEMORY)));
+    /* Unfocused Scientific with empty stack DOES fall back to pane undo! */
+    scientific_free_undo(&a);
+    key(&w, 'Z', IM_MOD_CTRL);
+    TEST(history_count(&a.history) == h_before_rm);
+    /* Empty redo is a clean no-op with text suppression. */
+    a.skip_text = false;
+    w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 'Y', .mods = IM_MOD_CTRL});
+    TEST(a.skip_text && !scientific_can_redo(&a));
+    w.event(&w, &(im_event){.kind = IM_KEY_UP, .key = 'Y'});
+    if (a.pane.open) key(&w, 'H', IM_MOD_ALT);
+
+    /* 11. Long expression visible caret recovery on undo/redo. */
+    key(&w, 27, 0);
+    for (int i = 0; i < 40; i++) type(&w, "1");
+    key(&w, 'Z', IM_MOD_CTRL);
+    key(&w, 36, 0); /* Home: scroll to start */
+    TEST(a.sci.caret == 0);
+    key(&w, 'Y', IM_MOD_CTRL); /* redo restores end caret and fits scroll */
+    TEST(a.sci.caret == 40 && a.scroll == 0);
+
+    calculator_free(&a);
+    TEST(calc_live_bytes() == 0 && im_window_open_count() == 0);
+}
+
 static void scientific_tests(void) {
     Calculator a;
     im_window w;
@@ -5511,15 +5816,25 @@ static void scientific_tests(void) {
     /* Completion gap 1: Scientific clipboard paste rejects control chars (including tab, LF, DEL). */
     key(&w, 27, 0);
     type(&w, "9+9");
-    key(&w, 27, 0); /* seed valid sci_undo = "9+9" */
-    TEST(a.sci_undo.valid && txt_eq(a.sci_undo.text, "9+9"));
+    key(&w, 27, 0); /* seed valid undo = "9+9" */
+    TEST(scientific_undo_top(&a) && txt_eq(scientific_undo_top(&a)->text, "9+9"));
     type(&w, "2+");
-    static const char *const bad_ctrl[] = {"1\t+\t2", "1\n+2", "1\x7f+2"};
-    for (int bi = 0; bi < 3; bi++) {
-        txt_set(clipboard, sizeof clipboard, bad_ctrl[bi]);
-        key(&w, 'V', IM_MOD_CTRL);
-        TEST(txt_eq(a.sci.text, "2+") && a.sci.caret == 2 && a.notice && txt_eq(a.notice, "Syntax error") &&
-             a.sci_undo.valid && txt_eq(a.sci_undo.text, "9+9"));
+    {
+        size_t uc = scientific_undo_count(&a), rc = scientific_redo_count(&a);
+        char top_txt[SCI_MAX_EXPRESSION + 1];
+        TEST(scientific_undo_top(&a) != NULL);
+        txt_set(top_txt, sizeof top_txt, scientific_undo_top(&a)->text);
+        static const char *const bad_ctrl[] = {"1\t+\t2", "1\n+2", "1\x7f+2"};
+        for (int bi = 0; bi < 3; bi++) {
+            txt_set(clipboard, sizeof clipboard, bad_ctrl[bi]);
+            key(&w, 'V', IM_MOD_CTRL);
+            TEST(txt_eq(a.sci.text, "2+") && a.sci.caret == 2 && a.notice && txt_eq(a.notice, "Syntax error") &&
+                 scientific_undo_count(&a) == uc && scientific_redo_count(&a) == rc &&
+                 scientific_undo_top(&a) && txt_eq(scientific_undo_top(&a)->text, top_txt));
+        }
+        /* Undo through intervening edits ("2", "+") and Clear to recover "9+9". */
+        for (int ui = 0; ui < 3; ui++) key(&w, 'Z', IM_MOD_CTRL);
+        TEST(txt_eq(a.sci.text, "9+9"));
     }
 
     /* Round 1 #2: pasting +3+4 after finished 5 replaces instead of continuing ans. */
@@ -5611,37 +5926,50 @@ static void scientific_tests(void) {
     /* Round 1 #10: allocation failure while saving undo aborts mutation and preserves prior undo. */
     key(&w, 27, 0);
     type(&w, "9+9");
-    key(&w, 27, 0); /* saves valid sci_undo="9+9" */
-    TEST(a.sci_undo.valid && txt_eq(a.sci_undo.text, "9+9"));
+    key(&w, 27, 0); /* saves valid undo="9+9" */
+    TEST(scientific_undo_top(&a) && txt_eq(scientific_undo_top(&a)->text, "9+9"));
     type(&w, "4+4");
-    calc_fail_allocation(1, true);
-    scientific_press(&w, 9); /* C */
-    calc_fail_allocation(0, false);
-    TEST(txt_eq(a.sci.text, "4+4") && a.sci_undo.valid && txt_eq(a.sci_undo.text, "9+9") &&
-         a.notice && txt_eq(a.notice, "Out of memory"));
-    calc_fail_allocation(1, true);
-    scientific_press(&w, 1); /* MR */
-    calc_fail_allocation(0, false);
-    TEST(txt_eq(a.sci.text, "4+4") && a.sci_undo.valid && txt_eq(a.sci_undo.text, "9+9") &&
-         a.notice && txt_eq(a.notice, "Out of memory"));
-    txt_set(clipboard, sizeof clipboard, "1+2");
-    calc_fail_allocation(2, true); /* alloc 1 is clipboard buffer; alloc 2 is sci_undo copy */
-    calculator_clipboard(&w, true);
-    calc_fail_allocation(0, false);
-    TEST(txt_eq(a.sci.text, "4+4") && a.sci_undo.valid && txt_eq(a.sci_undo.text, "9+9") &&
-         a.notice && txt_eq(a.notice, "Out of memory"));
-    if (!a.pane.open) key(&w, 'H', IM_MOD_ALT);
-    a.pane.tab = PANE_TAB_MEMORY;
-    TEST(paint_at(&w, 100));
-    a.pane.has_focus = true;
-    a.pane.focus_part = PANE_PART_ENTRY;
-    a.pane.focus_index = 0;
-    calc_fail_allocation(1, true);
-    key(&w, 13, 0); /* Enter recalls memory item 0 via side_pane recall_entry */
-    calc_fail_allocation(0, false);
-    TEST(txt_eq(a.sci.text, "4+4") && a.sci_undo.valid && txt_eq(a.sci_undo.text, "9+9") &&
-         a.notice && txt_eq(a.notice, "Out of memory"));
-    if (a.pane.open) key(&w, 'H', IM_MOD_ALT);
+    {
+        size_t uc = scientific_undo_count(&a), rc = scientific_redo_count(&a);
+        char top_txt[SCI_MAX_EXPRESSION + 1];
+        TEST(scientific_undo_top(&a) != NULL);
+        txt_set(top_txt, sizeof top_txt, scientific_undo_top(&a)->text);
+        calc_fail_allocation(1, true);
+        scientific_press(&w, 9); /* C */
+        calc_fail_allocation(0, false);
+        TEST(txt_eq(a.sci.text, "4+4") && scientific_undo_count(&a) == uc && scientific_redo_count(&a) == rc &&
+             scientific_undo_top(&a) && txt_eq(scientific_undo_top(&a)->text, top_txt) &&
+             a.notice && txt_eq(a.notice, "Out of memory"));
+        calc_fail_allocation(1, true);
+        scientific_press(&w, 1); /* MR */
+        calc_fail_allocation(0, false);
+        TEST(txt_eq(a.sci.text, "4+4") && scientific_undo_count(&a) == uc && scientific_redo_count(&a) == rc &&
+             scientific_undo_top(&a) && txt_eq(scientific_undo_top(&a)->text, top_txt) &&
+             a.notice && txt_eq(a.notice, "Out of memory"));
+        txt_set(clipboard, sizeof clipboard, "1+2");
+        calc_fail_allocation(2, true); /* alloc 1 is clipboard buffer; alloc 2 is ans copy */
+        calculator_clipboard(&w, true);
+        calc_fail_allocation(0, false);
+        TEST(txt_eq(a.sci.text, "4+4") && scientific_undo_count(&a) == uc && scientific_redo_count(&a) == rc &&
+             scientific_undo_top(&a) && txt_eq(scientific_undo_top(&a)->text, top_txt) &&
+             a.notice && txt_eq(a.notice, "Out of memory"));
+        if (!a.pane.open) key(&w, 'H', IM_MOD_ALT);
+        a.pane.tab = PANE_TAB_MEMORY;
+        TEST(paint_at(&w, 100));
+        a.pane.has_focus = true;
+        a.pane.focus_part = PANE_PART_ENTRY;
+        a.pane.focus_index = 0;
+        calc_fail_allocation(1, true);
+        key(&w, 13, 0); /* Enter recalls memory item 0 via side_pane recall_entry */
+        calc_fail_allocation(0, false);
+        TEST(txt_eq(a.sci.text, "4+4") && scientific_undo_count(&a) == uc && scientific_redo_count(&a) == rc &&
+             scientific_undo_top(&a) && txt_eq(scientific_undo_top(&a)->text, top_txt) &&
+             a.notice && txt_eq(a.notice, "Out of memory"));
+        if (a.pane.open) key(&w, 'H', IM_MOD_ALT);
+        /* Undo through intervening edits ("4", "+", "4") and Clear to recover "9+9". */
+        for (int ui = 0; ui < 4; ui++) key(&w, 'Z', IM_MOD_CTRL);
+        TEST(txt_eq(a.sci.text, "9+9"));
+    }
 
     /* Round 1 #12 & #16: regional History expression formatting and exact regional click-to-caret byte offsets. */
     im_number_format saved_fmt = a.format;
@@ -6907,6 +7235,7 @@ int im_main(void) {
     pane_small_tests();
     pane_round1_tests();
     scientific_tests();
+    scientific_undo_redo_tests();
     guide_window_keys();
     if (!controls) {
         fitting(false);

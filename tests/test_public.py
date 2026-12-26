@@ -59,17 +59,19 @@ WINDOW = {  # keys of docs/guide/keys.md, what they do, and the words of src/ th
                                 'activate(window, PAGE_ACTION)'),
     'Alt+H': ('Opens or closes the history and memory pane',
               "if (e->key != 'H' || !calculator_enabled(a, HISTORY)) return false"),
-    'Ctrl+Z': ('Undoes history or memory removal in the pane, or a Programmer narrowing change when the pane lacks focus',
-               "e->key == 'Z'")}
+    'Ctrl+Z': ('Undoes in the focused pane, the last Scientific edit, or Programmer narrowing when the pane lacks focus',
+               "e->key == 'Z'"),
+    'Ctrl+Y, Ctrl+Shift+Z': ('Redoes Scientific edits when the history and memory pane does not have focus',
+                             "e->key == 'Y'")}
 HEADS = {'docs/guide/standard.md': [('You press', 'It shows')],
          'docs/guide/keys.md': [('Keyboard', 'Button'), ('Keyboard', 'What it does')],
          'docs/guide/files.md': [], 'docs/guide/accessibility.md': []}
-READ = {'docs/guide/standard.md': '4da07a56591b955d', 'docs/guide/keys.md': '6662665bf668dbf8',
+READ = {'docs/guide/standard.md': '4da07a56591b955d', 'docs/guide/keys.md': 'a8eb9d743eb0c2db',
         'docs/guide/files.md': '41b510a1596b80c3', 'docs/guide/accessibility.md': 'a56da86ac5427690'}
-TAKES = {'dispatch': '5602d56a05602ce3', 'calculator_event': '369803dc00264324',
+TAKES = {'dispatch': '5602d56a05602ce3', 'calculator_event': 'f8f090ca4c6475df',
          'handle_pane_key': '80722090dbcb130a', 'side_pane_event': '6fbba7050732eb39',
          'page_input': 'aca3a6d2158222f5', 'result_menu_input': '559ff08232fe7116',
-         'scientific_key': 'fe7c18b77610b391', 'scientific_nav_key': 'b9188e352b408524',
+         'scientific_key': '0015190324a7f564', 'scientific_nav_key': '51f712d399982b5e',
          'programmer_key': 'ccca22be73028623', 'programmer_nav_key': '69ef793f5407545a',
          'programmer_menu_input': 'bc828e6908058881'}
 # All that build.yml asks GitHub for.

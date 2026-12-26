@@ -170,6 +170,12 @@ bool calculator_switch(im_window *w, Page page) {
     Scientific *sci = &a->sci;
     bool valid = !s->error && !sci->error;
     if (valid && a->page == STANDARD_PAGE && page == SCIENTIFIC_PAGE && (!sci->length || sci->finished)) {
+        SciUndo snap = {0};
+        if (!scientific_capture_undo(a, &snap)) {
+            side_pane_rollback_page_switch(w, prev_page, prev_open, prev_requested, prev_docked, prev_auto_grown,
+                                           prev_width_dip);
+            return false;
+        }
         Scientific staged = *sci;
         staged.ans = (Num){0};
         staged.prev_ans = (Num){0};
@@ -182,6 +188,7 @@ bool calculator_switch(im_window *w, Page page) {
         if (err || !resize_page(w, spec)) {
             num_free(&staged.ans);
             num_free(&staged.prev_ans);
+            scientific_free_snapshot(a, &snap);
             side_pane_rollback_page_switch(w, prev_page, prev_open, prev_requested, prev_docked, prev_auto_grown,
                                            prev_width_dip);
             return false;
@@ -189,6 +196,7 @@ bool calculator_switch(im_window *w, Page page) {
         num_free(&sci->ans);
         num_free(&sci->prev_ans);
         *sci = staged;
+        scientific_commit_if_changed(a, &snap);
     } else if (valid && a->page == SCIENTIFIC_PAGE && page == STANDARD_PAGE && sci->finished &&
                s->pending == STD_OP_NONE) {
         Standard staged = *s;

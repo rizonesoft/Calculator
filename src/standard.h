@@ -25,18 +25,27 @@ typedef struct {
 
 typedef enum { INFO, COPIED, COPY_FAILED } NoticeKind;
 
+#define SCI_UNDO_CAP 32
+
 typedef struct {
     bool valid;
     char text[SCI_MAX_EXPRESSION + 1];
-    size_t length, caret;
+    size_t length, caret, error_pos;
     Angle angle;
     Num ans, prev_ans;
-    bool has_prev_ans;
+    bool has_prev_ans, has_error_pos;
     Angle prev_angle;
     int error;
     bool finished;
     char display[NUM_TEXT_MAX];
 } SciUndo;
+
+typedef struct {
+    SciUndo undo[SCI_UNDO_CAP];
+    SciUndo redo[SCI_UNDO_CAP];
+    uint8_t undo_head, undo_count;
+    uint8_t redo_head, redo_count;
+} SciUndoStack;
 
 typedef enum {
     PROG_EXPR_NONE,
@@ -119,7 +128,7 @@ typedef struct {
     im_number_format format;
     im_win_font_fallback_store regional_fonts;
     Scientific sci;
-    SciUndo sci_undo;
+    SciUndoStack *sci_undo;
     Prog prog;
     ProgUi prog_ui;
     bool grouping;
@@ -250,8 +259,19 @@ bool scientific_click_result(im_window *window, int x_px);
 bool scientific_click_expr_row(im_window *window, int x_px);
 void scientific_format_expr(const im_number_format *fmt, const char *eng, size_t eng_len, char *disp, size_t disp_cap,
                             size_t *eng_to_disp);
-bool scientific_save_undo(Calculator *a);
+bool scientific_capture_undo(Calculator *a, SciUndo *out);
+void scientific_commit_undo(Calculator *a, SciUndo *snap);
+bool scientific_commit_if_changed(Calculator *a, SciUndo *snap);
+void scientific_free_snapshot(Calculator *a, SciUndo *snap);
+void scientific_restore_snapshot_direct(Calculator *a, SciUndo *snap);
 bool scientific_restore_undo(im_window *window);
+bool scientific_restore_redo(im_window *window);
+bool scientific_can_undo(const Calculator *a);
+bool scientific_can_redo(const Calculator *a);
+const SciUndo *scientific_undo_top(const Calculator *a);
+const SciUndo *scientific_redo_top(const Calculator *a);
+size_t scientific_undo_count(const Calculator *a);
+size_t scientific_redo_count(const Calculator *a);
 void scientific_free_undo(Calculator *a);
 void scientific_paint_expression(Calculator *a, im_surface *surface, const Colors *c, im_allocator alloc,
                                  int dpi, PadRect r, bool contrast);

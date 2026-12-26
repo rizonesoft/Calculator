@@ -249,11 +249,8 @@ void calculator_clipboard(im_window *window, bool paste) {
         if (err == CALC_SYNTAX) err = display_read_exchange(text, len, &value);
     }
     if (sci) {
-        SciUndo saved_undo = a->sci_undo;
-        bool had_undo = saved_undo.valid;
-        a->sci_undo = (SciUndo){0};
-        if (!scientific_save_undo(a)) {
-            if (had_undo) a->sci_undo = saved_undo;
+        SciUndo snap = {0};
+        if (!scientific_capture_undo(a, &snap)) {
             calc_free(text);
             num_free(&value);
             calculator_notify(window, calc_error_text(CALC_MEMORY));
@@ -269,15 +266,11 @@ void calculator_clipboard(im_window *window, bool paste) {
         calc_free(text);
         num_free(&value);
         if (err) {
-            scientific_free_undo(a);
-            if (had_undo) a->sci_undo = saved_undo;
+            scientific_free_snapshot(a, &snap);
             calculator_notify(window, calc_error_text(err));
             return;
         }
-        if (had_undo) {
-            num_free(&saved_undo.ans);
-            num_free(&saved_undo.prev_ans);
-        }
+        scientific_commit_if_changed(a, &snap);
         a->notice = NULL;
         scientific_present(a);
         return;

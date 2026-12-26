@@ -48,6 +48,7 @@ Hold Backspace to repeat it.
 | Menu key, Shift+F10 | Opens the menu of the result once it is chosen; Esc closes it |
 | Esc in the small window | Clears a sum as `C` does, and goes back to the full window once nothing is there |
 | Alt+H | Opens or closes the history and memory pane |
-| Ctrl+Z | Undoes history or memory removal in the pane, or a Programmer narrowing change when the pane lacks focus |
+| Ctrl+Z | Undoes in the focused pane, the last Scientific edit, or Programmer narrowing when the pane lacks focus |
+| Ctrl+Y, Ctrl+Shift+Z | Redoes Scientific edits when the history and memory pane does not have focus |
 
-Standard, Scientific, and Programmer have their buttons so far. In Programmer, `A` to `F` type hex digits, `& | ^ ~ < > % N O L R` trigger bitwise and shift operations, `F5` to `F8` switch bases, `F2` cycles word size, and `Ctrl+Z` undoes the last word-size narrowing (while History or Memory pane focus keeps `Ctrl+Z` on pane undo). The other pages open, and are [being built](../../README.md).
+Standard, Scientific, and Programmer have their buttons so far. In Scientific, `Ctrl+Z` undoes and `Ctrl+Y` or `Ctrl+Shift+Z` redoes multi-step edits (while History or Memory pane focus keeps `Ctrl+Z` on pane undo and suppresses Scientific redo; when Scientific has no undo entries, `Ctrl+Z` falls back to pane undo). In Programmer, `A` to `F` type hex digits, `& | ^ ~ < > % N O L R` trigger bitwise and shift operations, `F5` to `F8` switch bases, `F2` cycles word size, and `Ctrl+Z` undoes the last word-size narrowing (while History or Memory pane focus keeps `Ctrl+Z` on pane undo). The other pages open, and are [being built](../../README.md).
