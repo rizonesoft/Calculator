@@ -863,6 +863,8 @@ Twelve categories, one page.
 
 The difference between two dates, and a date some time away.
 
+**Noted 2026-12-26:** SDK commit `ade85f1f7` (already included in pinned `7ef83b594bc9`) ships `ui/controls/calendar_view.h` (example in `samples/gallery/calendar_view.c`); wire `im_calendar_view_focus_peer` and `im_calendar_view_activate` into window automation for screen-reader day focus and activation, and allocate 7 runs of chosen-days memory per selectable range. Still waits on the SDK date picker (D05 T01 §53) and D01 T02 §14.
+
 **Phase:** 2
 **Needs:** display-session, dates, menus
 **Surface:** yes
