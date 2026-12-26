@@ -89,13 +89,13 @@ Sections: 9 | Checklist items: 33
 | [ ]    | D01 T02 §28 | The operator's look                 | operator                  | 3     |
 | [ ]    | D01 T02 §32 | Per-entry memory arithmetic         | operator, display-session | 5     |
 | [ ]    | D01 T02 §33 | Scientific live preview             | operator, display-session | 5     |
-| [ ]    | D01 T02 §34 | Scientific multilevel undo and redo | display-session           | 3     |
+| [x]    | D01 T02 §34 | Scientific multilevel undo and redo | display-session           | 3     |
 | [ ]    | D01 T02 §35 | Busy clipboard async retry          | display-session           | 3     |
 | [ ]    | D01 T02 §36 | Scientific diagnostic error hints   | operator, display-session | 4     |
 | [ ]    | D01 T02 §37 | Programmer carry indicator          | operator, display-session | 3     |
 | [ ]    | D01 T02 §38 | Programmer persistent shift mode    | operator, display-session | 3     |
 | [ ]    | D01 T02 §39 | Scientific undo and redo commands   | operator, display-session | 4     |
 
-Progress: 28/55 verified sections, 8 withdrawn, 3 ready to run now.
+Progress: 29/55 verified sections, 8 withdrawn, 2 ready to run now.
 
-Checklist: 195/324 items completed (includes Commit items).
+Checklist: 196/324 items completed (includes Commit items).

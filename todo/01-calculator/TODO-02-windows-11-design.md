@@ -67,7 +67,7 @@ title: "TODO-02 -- Calculator on Windows 11"
 | 31 | §31 | The SDK's shared limits | §10, §11 | [x] |
 | 32 | §32 | Per-entry memory arithmetic | §15 | [ ] |
 | 33 | §33 | Scientific live preview | §16 | [ ] |
-| 34 | §34 | Scientific multilevel undo and redo | §16 | [ ] |
+| 34 | §34 | Scientific multilevel undo and redo | §16 | [x] |
 | 35 | §35 | Busy clipboard async retry | §13 | [ ] |
 | 36 | §36 | Scientific diagnostic error hints | §16 | [ ] |
 | 37 | §37 | Programmer carry indicator | §17 | [ ] |
@@ -1343,9 +1343,12 @@ Scientific currently stores one-step undo snapshots for clear, paste, and recall
 
 - [x] Replace the single `SciUndo` slot in `src/standard.h` and `src/scientific.c` with a bounded ring holding at least 20 snapshots, aborting cleanly on `CALC_MEMORY` without discarding existing history. Done when: `standard-tests` proves 20 reversible edits, redo invalidation on new input, and zero live bytes at exit. Cheaper substitute: keeping one-step undo only. Source: `docs/reviews/01-calculator/D01-T02-s16.md` gap 5.
 - [x] Wire `Ctrl+Z` and `Ctrl+Y` in `scientific_key` in `src/scientific.c` so History/Memory pane focus keeps ownership of pane `Ctrl+Z`. Done when: `standard-tests` verifies pane undo wins when the pane has focus and Scientific undo/redo wins otherwise. Cheaper substitute: omitting `Ctrl+Y` redo.
-- [ ] Commit: `calculator: scientific multilevel undo`
+- [x] Commit: `calculator: scientific multilevel undo`
 
 **Test checkpoint:** Build fresh binaries with `cmake --build build/linux --target Calculator Calculator-capture engine-tests store-tests standard-tests`, run `IMPOSSIBLE_BUILD=build/linux PATH="$PATH:/mnt/c/Python314:/mnt/c/Windows/System32" bosun run -- python3 -m unittest tests.test_engine.Engine.test_standard -v` on Windows/WSL with mandatory non-skipped `OK`, run `python3 -m unittest tests.test_public -v` (all tests `OK`), and run `python3 scripts/todo-graph.py validate`.
+
+> **Verified:** 2026-12-26 | §34 | a60001539119bb4ac40426ee1c3621a5cc21d13b
+> **Review:** `docs/reviews/d01-t02-s34.json`
 
 ## 35. Busy clipboard async retry
 
