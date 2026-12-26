@@ -65,7 +65,7 @@ title: "TODO-02 -- Calculator on Windows 11"
 | 29 | §29 | Speed and resource limits | §10, §11, §31 | [x] |
 | 30 | §30 | Build and test on GitHub | §31 | [x] |
 | 31 | §31 | The SDK's shared limits | §10, §11 | [x] |
-| 32 | §32 | Per-entry memory arithmetic | §15 | [ ] |
+| 32 | §32 | Per-entry memory arithmetic | §15 | [x] |
 | 33 | §33 | Scientific live preview | §16 | [ ] |
 | 34 | §34 | Scientific multilevel undo and redo | §16 | [x] |
 | 35 | §35 | Busy clipboard async retry | §13 | [x] |
@@ -1295,9 +1295,12 @@ Windows Calculator offers direct `M+` and `M−` actions on each saved memory en
 - [x] Extend `engine/memory.h` and `engine/memory.c` (`memory_update_at`, `memory_replace_at`), `engine/standard.h`/`.c` (`std_memory_at`), and `engine/expr.h`/`.c` (`sci_memory_at`) to support exact per-entry `MEM_ADD` and `MEM_SUBTRACT` operations at any valid index while preserving list order, per-entry decimal precision (`places`), and monotonic generation updates, refusing overflow or allocation failure atomically. Done when: `engine-tests` proves add, subtract, duplicate indices, overflow, and allocation failure leave other entries untouched. Cheaper substitute: modifying only index 0 via `MR`/`M+`.
 - [x] Add per-entry `M+` and `M−` controls and keyboard actions in `src/side_pane.c` using the existing hover, focus, and touch long-press action strip, guarded by the monotonic list-mutation generation counter, and extending `PaneUndo` so `Ctrl+Z` restores the prior value and precision. Done when: `standard-tests` proves live click, keyboard, long-press, stale-release cancellation, error-state refusal, and `Ctrl+Z` rollback on targeted memory rows. Cheaper substitute: omitting undo or mutation-generation guards.
 - [x] Capture and verify `Memory pane` and `Memory actions` frames and behavioral checks across 100 to 300 percent scaling and Light, Dark, and High Contrast themes. Done when: `python3 tools/check_native.py "Memory pane" "Memory actions" --below-title` exits 0, the Claude Opus visual judge returns `DESIGN: clean` on the native PNGs, and `standard-tests` verifies values remain unobscured and targets stay at least 32 DIP high. Cheaper substitute: checking 100 percent Light only.
-- [ ] Commit: `calculator: per-entry memory arithmetic`
+- [x] Commit: `calculator: per-entry memory arithmetic`
 
 **Test checkpoint:** Build fresh binaries with `bosun run -- python3 ../SDK/tools/app_build.py . --no-test`, run `python3 design/check_design.py`, `python3 scripts/design-lint.py`, and `python3 tools/check_native.py "Memory pane" "Memory actions" --below-title`, run `IMPOSSIBLE_BUILD=build/linux PATH="$PATH:/mnt/c/Python314:/mnt/c/Windows/System32" bosun run -- python3 -m unittest tests.test_engine.Engine.test_engine tests.test_engine.Engine.test_standard tests.test_surface tests.test_check_design tests.test_public -v`, run `IMPOSSIBLE_BUILD=build/linux PATH="$PATH:/mnt/c/Python314:/mnt/c/Windows/System32" bosun run -- python3 -m unittest tests.test_engine.Engine.test_redraw -v`, and run `python3 scripts/todo-graph.py validate`.
+
+> **Verified:** 2026-12-26 | §32 | 24c3d79b2ba0fd7c6bf78cec39b50248dc1b6e09
+> **Review:** `docs/reviews/d01-t02-s32.json`
 
 ## 33. Scientific live preview
 

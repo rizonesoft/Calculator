@@ -1,0 +1,118 @@
+{
+  "ref": "D01 T02 \u00a732",
+  "title": "Per-entry memory arithmetic",
+  "implementation_sha": "24c3d79b2ba0fd7c6bf78cec39b50248dc1b6e09",
+  "date": "2026-12-26",
+  "reviews": [
+    {
+      "round": 1,
+      "report": "docs/reviews/01-calculator/D01-T02-s32.md",
+      "verdict": "fixed",
+      "writer_model": "gemini-pro-orchestrator-neon"
+    }
+  ],
+  "checks": [
+    "bosun run -- python3 ../SDK/tools/app_build.py . --no-test -> exit 0 (SDK pin 7ef83b594bc9); design/check_design.py -> 32 frames and 16 layouts match; scripts/design-lint.py -> exit 0",
+    "tools/check_native.py \"Memory pane\" \"Memory actions\" --below-title -> 4 frames and 2 layouts match; Claude Opus visual judge Round 2 -> DESIGN: clean (9/9 INPUTS)",
+    "test_engine -> 1448416 checks, 0 failed; test_standard -> OK (10/10 pane_perf_tests + unified DPI/HC/focus-ring matrix); test_redraw -> OK (418s, 6 subtests); test_check_native/test_public -> 32/32 OK (3e2b61ab5f13 derives len(LAYOUT)*2 frames); todo-graph.py validate -> valid: 57 sections; GH build.yml https://github.com/rizonesoft/Calculator/actions/runs/51954763412 (3e2b61ab5f13) -> success"
+  ],
+  "completion": {
+    "report": "docs/reviews/01-calculator/D01-T02-s32.md",
+    "verdict": "filed",
+    "candidate": "24c3d79b2ba0fd7c6bf78cec39b50248dc1b6e09",
+    "reviewer": "astra",
+    "model": "gpt-6.3-astra",
+    "filed": [
+      "D01 T02 \u00a728",
+      "D01 T02 \u00a727"
+    ],
+    "writer_model": "gemini-pro-orchestrator-neon"
+  },
+  "rounds_spent": 1,
+  "round_cap": 33,
+  "plan": {
+    "report": "docs/reviews/01-calculator/D01-T02-s32.md",
+    "candidate": "3f5e4dc418b218767812fe0ba5300ed34cb802e1",
+    "reviewer": "astra",
+    "model": "gpt-6.3-astra",
+    "effort": "medium",
+    "lenses": [
+      "plan"
+    ],
+    "writer_model": "gemini-pro-orchestrator-neon"
+  },
+  "schedule_sha": "3f5e4dc418b218767812fe0ba5300ed34cb802e1",
+  "schedule": {
+    "policy": "three-pass",
+    "pass_cap": 33,
+    "blocking": [
+      "P1",
+      "P2"
+    ],
+    "finding_classes": true,
+    "recurrence_cap": 3,
+    "replan_cap": 2,
+    "threat_model": true,
+    "plan": {
+      "effort": "medium",
+      "lenses": [
+        "plan"
+      ]
+    },
+    "rounds": [
+      {
+        "effort": "medium",
+        "lenses": [
+          "adversarial",
+          "integration",
+          "source-defect",
+          "consistency",
+          "quality",
+          "optimization",
+          "design"
+        ]
+      }
+    ],
+    "completion": {
+      "effort": "low",
+      "lenses": [
+        "plan-delivery",
+        "record",
+        "excellence"
+      ]
+    },
+    "reconciliation": {
+      "effort": "low",
+      "lenses": [
+        "adversarial",
+        "integration",
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "lenses": {
+      "thread-safety": "Which state is reached from two threads (UI, worker, callback, timer) without one lock or atomic owning it, and which lock order, wait, cancellation or teardown can deadlock or run after its owner is gone?",
+      "memory-safety": "Which pointer, reference, view, handle or iterator can outlive what it refers to, and which size, index or cast is trusted unchecked?"
+    }
+  },
+  "passes_spent": 6,
+  "pass_cap": 33,
+  "writer_model": "gemini-pro-orchestrator-neon",
+  "reconciliations": [
+    {
+      "run": "2026-12-26T13:01:31Z",
+      "candidate": "72546dcc8189d4f41b435046cc60f6c4e64a06a2",
+      "writer_model": "gemini-pro-orchestrator-neon"
+    },
+    {
+      "run": "2026-12-26T13:07:40Z",
+      "candidate": "4776eafc0673a90e2a08ef25352275012818817e",
+      "writer_model": "gemini-pro-orchestrator-neon"
+    },
+    {
+      "run": "2026-12-26T13:12:29Z",
+      "candidate": "24c3d79b2ba0fd7c6bf78cec39b50248dc1b6e09",
+      "writer_model": "gemini-pro-orchestrator-neon"
+    }
+  ]
+}
