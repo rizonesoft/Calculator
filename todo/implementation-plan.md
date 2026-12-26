@@ -82,7 +82,7 @@ Sections: 2 | Checklist items: 11
 
 ### Phase 99: Manual, operator only
 
-Sections: 9 | Checklist items: 33
+Sections: 9 | Checklist items: 34
 
 | Status | Reference   | Deliverable                         | Needs                     | Items |
 | ------ | ----------- | ----------------------------------- | ------------------------- | ----- |
@@ -90,7 +90,7 @@ Sections: 9 | Checklist items: 33
 | [ ]    | D01 T02 §32 | Per-entry memory arithmetic         | operator, display-session | 5     |
 | [ ]    | D01 T02 §33 | Scientific live preview             | operator, display-session | 5     |
 | [x]    | D01 T02 §34 | Scientific multilevel undo and redo | display-session           | 3     |
-| [ ]    | D01 T02 §35 | Busy clipboard async retry          | display-session           | 3     |
+| [ ]    | D01 T02 §35 | Busy clipboard async retry          | display-session           | 4     |
 | [ ]    | D01 T02 §36 | Scientific diagnostic error hints   | operator, display-session | 4     |
 | [ ]    | D01 T02 §37 | Programmer carry indicator          | operator, display-session | 3     |
 | [ ]    | D01 T02 §38 | Programmer persistent shift mode    | operator, display-session | 3     |
@@ -98,4 +98,4 @@ Sections: 9 | Checklist items: 33
 
 Progress: 29/55 verified sections, 8 withdrawn, 2 ready to run now.
 
-Checklist: 196/324 items completed (includes Commit items).
+Checklist: 196/325 items completed (includes Commit items).
