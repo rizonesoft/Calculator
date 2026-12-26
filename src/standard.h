@@ -176,6 +176,10 @@ typedef struct {
     bool glyphs_ready;
     im_fixed scroll, overflow, expression_overflow;
     bool show_leading;
+    bool live_preview, preview_show_leading, preview_dragging;
+    int preview_drag_start_x;
+    im_fixed preview_scroll, preview_overflow, preview_drag_start_scroll;
+    uint32_t sci_preview_evals;
     im_allocator key_alloc;
     bool key_failed, unfinished;
     bool (*schedule)(im_window *, uint32_t);
@@ -318,9 +322,16 @@ void scientific_paint_expression(Calculator *a, im_surface *surface, const Color
                                  int dpi, PadRect r, bool contrast);
 void scientific_paint_error_expr(Calculator *a, im_surface *surface, const Colors *c, im_allocator alloc,
                                  int dpi, PadRect r, bool contrast);
+void scientific_to_store(const Calculator *a, Store *s);
+void scientific_from_store(Calculator *a, const Store *s);
+bool scientific_preview_nav_key(Calculator *a, const im_event *e);
+bool scientific_preview_click(Calculator *a, int x_px);
 
 im_text_style calculator_style(const Calculator *a, int weight, bool readout);
 void calculator_system_numbers(Calculator *app);
+void calculator_set_live_preview(im_window *window, bool enabled);
+void calculator_set_grouping(im_window *window, bool grouping);
+im_number_format calculator_effective_format(const Calculator *a);
 void calculator_number_fonts(Calculator *app);
 bool calculator_faces(Calculator *app);
 bool calculator_init(Calculator *app, im_window *window);

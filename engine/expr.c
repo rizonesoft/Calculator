@@ -12,7 +12,15 @@ typedef struct {
     bool has_err;
     bool distinguish_unfinished;
     bool syntax_only;
+    uint32_t ops;
+    uint32_t max_ops;
 } Parser;
+
+static bool parser_step(Parser *P) {
+    if (P->max_ops && P->ops >= P->max_ops) return false;
+    P->ops++;
+    return !calc_should_abort();
+}
 
 typedef Num (*Binary)(const Num *, const Num *);
 
@@ -84,6 +92,11 @@ static Num eval_binary(Parser *P, Binary fn, Num a, Num b) {
         num_free(&b);
         return ea ? num_error(ea) : eb ? num_error(eb) : num_zero();
     }
+    if (!parser_step(P)) {
+        num_free(&a);
+        num_free(&b);
+        return num_error(CALC_ABORTED);
+    }
     Num r = fn(&a, &b);
     num_free(&a);
     num_free(&b);
@@ -96,6 +109,10 @@ static Num eval_unary(Parser *P, Num (*fn)(const Num *), Num a) {
         num_free(&a);
         return ea ? num_error(ea) : num_zero();
     }
+    if (!parser_step(P)) {
+        num_free(&a);
+        return num_error(CALC_ABORTED);
+    }
     Num r = fn(&a);
     num_free(&a);
     return r;
@@ -106,6 +123,10 @@ static Num eval_percent(Parser *P, Num a) {
         int ea = num_err(&a);
         num_free(&a);
         return ea ? num_error(ea) : num_zero();
+    }
+    if (!parser_step(P)) {
+        num_free(&a);
+        return num_error(CALC_ABORTED);
     }
     Num hundred = num_from_i64(100);
     Num r = num_div(&a, &hundred);
@@ -119,6 +140,10 @@ static Num with_angle(Num (*fn)(const Num *, Angle), Parser *P, Num a) {
         int ea = num_err(&a);
         num_free(&a);
         return ea ? num_error(ea) : num_zero();
+    }
+    if (!parser_step(P)) {
+        num_free(&a);
+        return num_error(CALC_ABORTED);
     }
     Num r = fn(&a, P->angle);
     num_free(&a);
@@ -275,6 +300,7 @@ static Num parse_word(Parser *P) {
 }
 
 static Num parse_primary(Parser *P) {
+    if (calc_should_abort()) return fail_at(P, CALC_ABORTED, P->p);
     skip_space(P);
     if (P->p >= P->end) return eof_err(P);
     char c = *P->p;
@@ -317,6 +343,10 @@ static Num parse_postfix(Parser *P) {
                 num_free(&v);
                 v = ev ? num_error(ev) : num_zero();
             } else {
+                if (!parser_step(P)) {
+                    num_free(&v);
+                    return num_error(CALC_ABORTED);
+                }
                 Num square = num_mul(&v, &v);
                 num_free(&v);
                 v = square;
@@ -395,13 +425,16 @@ static Num parse_expr(Parser *P) {
     return left;
 }
 
-static Num eval_internal(const char *text, size_t length, Angle angle, const Num *ans,
-                         bool distinguish_unfinished, bool syntax_only, size_t *out_error_pos) {
+static Num eval_internal_budget(const char *text, size_t length, Angle angle, const Num *ans,
+                                bool distinguish_unfinished, bool syntax_only, uint32_t max_ops,
+                                size_t *out_error_pos, bool *out_ops_aborted) {
+    if (out_ops_aborted) *out_ops_aborted = false;
     if (length > SCI_MAX_EXPRESSION) {
         if (out_error_pos) *out_error_pos = length;
         return num_error(CALC_OVERFLOW);
     }
-    Parser P = {text, text, text + length, 0, NULL, angle, ans, 0, false, distinguish_unfinished, syntax_only};
+    Parser P = {text, text, text + length, 0, NULL, angle, ans, 0, false, distinguish_unfinished, syntax_only, 0,
+                max_ops};
     Num r = parse_expr(&P);
     skip_space(&P);
     if (!num_err(&r) && P.p != P.end) {
@@ -409,7 +442,13 @@ static Num eval_internal(const char *text, size_t length, Angle angle, const Num
         r = fail_at(&P, CALC_SYNTAX, P.p);
     }
     if (out_error_pos) *out_error_pos = P.has_err ? P.err_pos : length;
+    if (out_ops_aborted && num_err(&r) == CALC_ABORTED) *out_ops_aborted = true;
     return r;
+}
+
+static Num eval_internal(const char *text, size_t length, Angle angle, const Num *ans,
+                         bool distinguish_unfinished, bool syntax_only, size_t *out_error_pos) {
+    return eval_internal_budget(text, length, angle, ans, distinguish_unfinished, syntax_only, 0, out_error_pos, NULL);
 }
 
 Num expr_eval(const char *text, size_t length, Angle angle, const Num *ans) {
@@ -854,6 +893,92 @@ int sci_equals(Scientific *s) {
     s->caret = s->length;
     s->finished = true;
     return CALC_OK;
+}
+
+static bool is_bare_literal(const char *text, size_t len) {
+    size_t i = 0, end = len;
+    while (i < end && (text[i] == ' ' || text[i] == '\t')) i++;
+    while (end > i && (text[end - 1] == ' ' || text[end - 1] == '\t')) end--;
+    if (i == end) return false;
+    if (text[i] == '-') i++;
+    else if (end - i >= 3 && memcmp(text + i, "\xE2\x88\x92", 3) == 0) i += 3;
+    if (i == end) return false;
+    size_t digits = 0;
+    bool dot = false;
+    for (; i < end; i++) {
+        if (is_digit(text[i])) digits++;
+        else if (text[i] == '.' && !dot) dot = true;
+        else return false;
+    }
+    return digits > 0;
+}
+
+SciPreviewStatus sci_preview(const Scientific *s, const SciPreviewBudget *budget, char *out, size_t cap,
+                             Num *out_val) {
+    if (out && cap) out[0] = 0;
+    if (out_val) *out_val = (Num){0};
+    if (!s || s->length == 0 || s->length > SCI_MAX_EXPRESSION) return PREVIEW_EMPTY;
+    size_t start = 0, end = s->length;
+    while (start < end && (s->text[start] == ' ' || s->text[start] == '\t')) start++;
+    while (end > start && (s->text[end - 1] == ' ' || s->text[end - 1] == '\t')) end--;
+    if (start == end) return PREVIEW_EMPTY;
+    if (is_bare_literal(s->text, s->length)) return PREVIEW_SUPPRESSED;
+    int depth = 0;
+    for (size_t i = 0; i < s->length; i++) {
+        if (s->text[i] == '(') depth++;
+        if (s->text[i] == ')') depth--;
+        if (depth < 0) return PREVIEW_ERROR;
+    }
+    char closed[SCI_MAX_EXPRESSION + 1];
+    const char *eval_text = s->text;
+    size_t eval_len = s->length;
+    if (depth > 0) {
+        if ((size_t)depth > SCI_MAX_EXPRESSION - s->length) return PREVIEW_INCOMPLETE;
+        memcpy(closed, s->text, s->length);
+        for (int i = 0; i < depth; i++) closed[s->length + (size_t)i] = ')';
+        eval_len = s->length + (size_t)depth;
+        closed[eval_len] = 0;
+        eval_text = closed;
+    }
+    uint32_t max_ops = budget ? budget->max_ops : (uint32_t)SCI_PREVIEW_MAX_OPS;
+    CalcAbort ab = {
+        .max_allocs = budget ? budget->max_allocs : (uint32_t)SCI_PREVIEW_MAX_ALLOCS,
+        .max_steps = budget ? budget->max_steps : (uint32_t)SCI_PREVIEW_MAX_STEPS,
+        .should_abort = budget ? budget->should_abort : NULL,
+        .ctx = budget ? budget->ctx : NULL,
+    };
+    CalcAbort *prev = calc_set_abort(&ab);
+    size_t ep = eval_len;
+    bool ops_aborted = false;
+    Num r = eval_internal_budget(eval_text, eval_len, s->angle, &s->ans, true, false, max_ops, &ep, &ops_aborted);
+    int err = num_err(&r);
+    if (!err && !ab.aborted && out && cap) {
+        if (calc_should_abort()) err = CALC_ABORTED;
+        else err = num_to_text(&r, out, cap);
+    }
+    bool aborted = ab.aborted || ops_aborted || err == CALC_ABORTED;
+    calc_set_abort(prev);
+    if (aborted) {
+        num_free(&r);
+        if (out && cap) out[0] = 0;
+        return PREVIEW_BUDGET;
+    }
+    if (err == CALC_MEMORY) {
+        num_free(&r);
+        if (out && cap) out[0] = 0;
+        return PREVIEW_MEMORY;
+    }
+    if (err) {
+        num_free(&r);
+        if (out && cap) out[0] = 0;
+        if (err == CALC_UNFINISHED ||
+            (depth > 0 && err == CALC_SYNTAX && ep == s->length && needs_operand_at(s->text, s->length, true)))
+            return PREVIEW_INCOMPLETE;
+        return PREVIEW_ERROR;
+    }
+    if (out_val) *out_val = r;
+    else num_free(&r);
+    return PREVIEW_OK;
 }
 
 /* Insert an independent exact operand. Later list edits and ans changes must

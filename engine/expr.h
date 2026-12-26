@@ -69,3 +69,36 @@ void sci_clear(Scientific *s);
  * in the history. Returns the error. Auto-closes valid open brackets on success only; preserves original
  * text on error, and when memory runs out (CALC_MEMORY) nothing at all is changed. */
 int sci_equals(Scientific *s);
+
+/* Status returned by sci_preview. */
+typedef enum {
+    PREVIEW_EMPTY = 0,
+    PREVIEW_SUPPRESSED,
+    PREVIEW_INCOMPLETE,
+    PREVIEW_ERROR,
+    PREVIEW_BUDGET,
+    PREVIEW_MEMORY,
+    PREVIEW_OK
+} SciPreviewStatus;
+
+enum {
+    SCI_PREVIEW_MAX_OPS = 128,
+    SCI_PREVIEW_MAX_ALLOCS = 8000,
+    SCI_PREVIEW_MAX_STEPS = 4000
+};
+
+/* Budget for sci_preview. max_ops is enforced by Parser.ops/Parser.max_ops in engine/expr.c;
+ * max_allocs, max_steps, and should_abort/ctx are enforced by CalcAbort in engine/big.c. */
+typedef struct {
+    uint32_t max_ops;
+    uint32_t max_allocs;
+    uint32_t max_steps;
+    bool (*should_abort)(void *ctx);
+    void *ctx;
+} SciPreviewBudget;
+
+/* Evaluates a live preview of s without mutating s, its history, or its memory.
+ * On every non-PREVIEW_OK exit, out is emptied and *out_val (if non-NULL) is zeroed.
+ * On PREVIEW_OK, *out_val (if non-NULL) transfers ownership to the caller, who calls num_free(). */
+SciPreviewStatus sci_preview(const Scientific *s, const SciPreviewBudget *budget, char *out, size_t cap,
+                             Num *out_val);

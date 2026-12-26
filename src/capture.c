@@ -47,6 +47,9 @@ static const char *state_name(const Calculator *a) {
     if (a->notice && a->notice_kind == COPIED) return "copied";
     if (a->notice && a->notice_kind == COPY_FAILED) return "copy-failed";
     if (a->page == SCIENTIFIC_PAGE && !a->sci.finished && a->sci.error) return "scientific-error";
+    if (a->page == SCIENTIFIC_PAGE && !a->sci.finished && a->sci.angle == ANGLE_DEG && a->live_preview &&
+        a->expression[0])
+        return "scientific-preview";
     if (a->page == SCIENTIFIC_PAGE && !a->sci.finished) return "scientific-edit";
     if (a->page == PROGRAMMER_PAGE && a->prog_ui.bits_view) return "programmer-bits";
     return a->caption.options.inactive ? "inactive-window" : pages[a->page].state;
@@ -305,6 +308,18 @@ static bool scientific_example(im_window *w) {
     return a->sci.finished && !a->sci.error;
 }
 
+static bool scientific_preview_example(im_window *w) {
+    Calculator *a = w->user;
+    capture_click_key(w, 5); /* sin( */
+    if (!capture_type(w, "30)+")) return false;
+    capture_click_key(w, 15); /* √( */
+    if (!capture_type(w, "16)")) return false;
+    capture_click_key(w, 22); /* × */
+    if (!capture_type(w, "2^3")) return false;
+    return !a->sci.finished && !a->sci.error && a->sci.angle == ANGLE_DEG && a->live_preview &&
+           im_equal(a->expression, "= 32.5");
+}
+
 static bool scientific_edit_example(im_window *w) {
     Calculator *a = w->user;
     capture_click_key(w, PAGE_ACTION); /* RAD */
@@ -363,10 +378,11 @@ static bool capture(int count, char **args) {
     bool narrow_hist = im_equal(args[2], "narrow-history");
     bool sci_edit = im_equal(args[2], "scientific-edit");
     bool sci_error = im_equal(args[2], "scientific-error");
+    bool sci_preview = im_equal(args[2], "scientific-preview");
     bool prog_bits = im_equal(args[2], "programmer-bits");
     bool prog_word_menu = im_equal(args[2], "programmer-word-menu");
     bool prog_shift_menu = im_equal(args[2], "programmer-shift-menu");
-    if (sci_edit || sci_error)
+    if (sci_edit || sci_error || sci_preview)
         page = SCIENTIFIC_PAGE;
     else if (prog_bits || prog_word_menu || prog_shift_menu)
         page = PROGRAMMER_PAGE;
@@ -394,6 +410,7 @@ static bool capture(int count, char **args) {
     if (calculator_switch(&w, page) &&
         (sci_edit                  ? scientific_edit_example(&w)
          : sci_error               ? scientific_error_example(&w)
+         : sci_preview             ? scientific_preview_example(&w)
          : page == SCIENTIFIC_PAGE ? scientific_example(&w)
          : prog_bits               ? programmer_bits_example(&w)
          : page == PROGRAMMER_PAGE ? programmer_example(&w)
@@ -439,6 +456,22 @@ static bool capture(int count, char **args) {
             ok = !a.failed && !a.key_failed &&
                  (im_equal(state_name(&a), args[2]) || (hist_alias && im_equal(state_name(&a), "history-pane"))) &&
                  save(&a, &canvas, out, alone, hist_alias ? "history" : NULL);
+            if (ok && sci_preview) {
+                /* Verify the accent caret is actually painted inside RESULT right of the expression. */
+                Colors cols = calculator_colours(&a.caption.options.palette, a.theme);
+                PadRect rb;
+                int caret_px = 0;
+                if (calculator_bounds(&a, RESULT, &rb)) {
+                    for (int y = rb.y; y < rb.y + rb.h && y < canvas.height; y++) {
+                        for (int x = rb.x + rb.w - 16; x < rb.x + rb.w && x < canvas.width; x++) {
+                            if (x >= 0 && (canvas.pixels[y * canvas.width + x] & 0x00ffffffu) ==
+                                              (cols.accent & 0x00ffffffu))
+                                caret_px++;
+                        }
+                    }
+                }
+                if (caret_px < 40) ok = false;
+            }
             im_free(canvas.pixels);
         }
     }

@@ -20,11 +20,20 @@ int calculator_main_width_dip(const Calculator *app) {
     return dip > 0 ? dip : 1;
 }
 
+static bool preview_hit_active(const Calculator *app) {
+    return app->page == SCIENTIFIC_PAGE && !app->sci.finished && !app->sci.error && app->preview_overflow > 0;
+}
+
 bool calculator_bounds(const Calculator *app, int control, PadRect *r) {
     int extra = scale(app, app->row.extra);
     int x = scale(app, 9);
     int width = calculator_main_width_px(app);
     if (control == EXPR_ROW) {
+        if (preview_hit_active(app)) {
+            int top = scale(app, standard_top(app));
+            *r = (PadRect){0, top, width, scale(app, 32)};
+            return r->h > 0;
+        }
         if (app->page != SCIENTIFIC_PAGE || (!app->sci.finished && !app->sci.error) || !app->sci.length)
             return false;
         PadRect rb;
@@ -97,7 +106,8 @@ static bool key_enabled(const Calculator *app, StdKey key) {
 bool calculator_enabled(const Calculator *app, int control) {
     PadRect box;
     if (control == EXPR_ROW)
-        return app->page == SCIENTIFIC_PAGE && (app->sci.finished || app->sci.error) && app->sci.length > 0;
+        return app->page == SCIENTIFIC_PAGE &&
+               (((app->sci.finished || app->sci.error) && app->sci.length > 0) || preview_hit_active(app));
     if (control >= MODE && control <= HISTORY) return calculator_bounds(app, control, &box);
     if (app->page == PROGRAMMER_PAGE) return programmer_enabled(app, control);
     if (app->page == SCIENTIFIC_PAGE) return scientific_enabled(app, control);
@@ -114,6 +124,14 @@ bool calculator_target(const Calculator *app, int control, PadRect *r) {
     if (app->page == SMALL_PAGE && control == PAGE_ACTION) {
         r->y = 0;
         r->h = scale(app, 32);
+    } else if (control == RESULT && preview_hit_active(app)) {
+        /* Keep EXPR_ROW's 32 DIP editing target non-overlapping with RESULT. */
+        int split_y = scale(app, standard_top(app) + 32);
+        int bottom = r->y + r->h;
+        if (split_y > r->y && split_y < bottom) {
+            r->y = split_y;
+            r->h = bottom - split_y;
+        }
     }
     return true;
 }
@@ -206,11 +224,18 @@ void calculator_present_value(Calculator *app) {
                 txt_cat_char(raw, sizeof raw, '0');
         }
     }
+    im_number_format fmt = calculator_effective_format(app);
     if (s->error)
         txt_set(app->shown, sizeof app->shown, s->display);
     else
-        calculator_format_text(&app->format, raw, app->shown, sizeof app->shown);
-    calculator_format_text(&app->format, s->expression, app->expression, sizeof app->expression);
+        calculator_format_text(&fmt, raw, app->shown, sizeof app->shown);
+    calculator_format_text(&fmt, s->expression, app->expression, sizeof app->expression);
+}
+
+im_number_format calculator_effective_format(const Calculator *a) {
+    im_number_format fmt = a->format;
+    if (!a->grouping) fmt.primary_group = fmt.secondary_group = 0;
+    return fmt;
 }
 
 void calculator_system_numbers(Calculator *a) {
@@ -218,10 +243,13 @@ void calculator_system_numbers(Calculator *a) {
     im_host_number_format(&a->host, &a->format);
     calculator_number_fonts(a);
     a->revision++;
-    if (a->unfinished)
-        calculator_format_text(&a->format, a->calc.expression, a->expression, sizeof a->expression);
-    else if (a->page == PROGRAMMER_PAGE)
+    if (a->unfinished) {
+        im_number_format fmt = calculator_effective_format(a);
+        calculator_format_text(&fmt, a->calc.expression, a->expression, sizeof a->expression);
+    } else if (a->page == PROGRAMMER_PAGE)
         programmer_present(a);
+    else if (a->page == SCIENTIFIC_PAGE)
+        scientific_present(a);
     else
         calculator_present_value(a);
 }
@@ -276,6 +304,7 @@ static void activate(im_window *window, int control) {
             }
             app->row = row;
             scientific_commit_if_changed(app, &snap);
+            scientific_present(app);
         } else if (control == HISTORY) {
             side_pane_toggle(window);
         } else if (control == PAGE_ACTION && standard_page(app)) {
@@ -361,6 +390,7 @@ static void cancel(Calculator *app) {
     app->pointer = 0;
     app->repeated = false;
     app->repeat_at = 0;
+    app->preview_dragging = false;
 }
 
 void calculator_cancel(Calculator *a) {
@@ -472,7 +502,9 @@ typedef struct {
     im_fixed scroll;
     const char *notice;
     NoticeKind kind;
-    bool menu, pmenu, leading, pane_open, pane_docked, pane_focus, pane_disabled, pane_arith_disabled;
+    bool menu, pmenu, leading, live_preview, preview_show_leading;
+    im_fixed preview_scroll, preview_overflow;
+    bool pane_open, pane_docked, pane_focus, pane_disabled, pane_arith_disabled;
     bool prog_bits_view, prog_signed, grouping;
     int prog_base, prog_bits, prog_hover, prog_down, prog_focus;
     uint8_t pmenu_state;
@@ -489,6 +521,8 @@ typedef struct {
 static Look look(const Calculator *a) {
     Look seen = {.page = a->page, .angle = a->sci.angle, .revision = a->revision, .scroll = a->scroll, .notice = a->notice,
                  .kind = a->notice_kind, .leading = a->show_leading,
+                 .live_preview = a->live_preview, .preview_show_leading = a->preview_show_leading,
+                 .preview_scroll = a->preview_scroll, .preview_overflow = a->preview_overflow,
                  .menu = a->result_menu && a->result_menu->menu.depth,
                  .pmenu = programmer_menu_box(a, NULL),
                  .prog_bits_view = a->prog_ui.bits_view, .prog_signed = a->prog.is_signed, .grouping = a->grouping,
@@ -538,7 +572,11 @@ static Change ask(im_window *w, const Look *old) {
     Calculator *a = w->user;
     Look now = look(a);
     bool readout = now.revision != old->revision || now.scroll != old->scroll || now.notice != old->notice ||
-                   now.kind != old->kind || now.leading != old->leading;
+                   now.kind != old->kind || now.leading != old->leading ||
+                   now.live_preview != old->live_preview ||
+                   now.preview_show_leading != old->preview_show_leading ||
+                   now.preview_scroll != old->preview_scroll ||
+                   now.preview_overflow != old->preview_overflow;
     if (now.page != old->page || now.angle != old->angle || now.menu != old->menu ||
         now.pmenu != old->pmenu || now.pmenu_state != old->pmenu_state ||
         now.pane_open != old->pane_open || now.pane_docked != old->pane_docked ||
@@ -677,6 +715,18 @@ static bool dispatch(im_window *window, const im_event *e) {
         return true;
     case IM_TOUCH_DOWN:
     case IM_POINTER_DOWN:
+        if (target == EXPR_ROW && preview_hit_active(a)) {
+            if (a->down != NO_CONTROL) {
+                cancel(a);
+                return true;
+            }
+            a->down = target;
+            a->pointer = e->pointer_id;
+            a->preview_dragging = true;
+            a->preview_drag_start_x = e->x;
+            a->preview_drag_start_scroll = a->preview_scroll;
+            return true;
+        }
         if (a->held[8]) a->blocked[8] = true;
         a->focus = NO_CONTROL;
         if (a->down != NO_CONTROL) {
@@ -690,12 +740,28 @@ static bool dispatch(im_window *window, const im_event *e) {
         return true;
     case IM_TOUCH_MOVE:
     case IM_POINTER_MOVE:
+        if (a->preview_dragging && a->pointer == e->pointer_id && preview_hit_active(a)) {
+            im_fixed delta = (im_fixed)(e->x - a->preview_drag_start_x) * IM_ONE;
+            im_fixed next = a->preview_drag_start_scroll + delta;
+            if (next < 0) next = 0;
+            if (next > a->preview_overflow) next = a->preview_overflow;
+            a->preview_scroll = next;
+            a->preview_show_leading = false;
+            return true;
+        }
         a->hover = (e->kind == IM_TOUCH_MOVE || target == EXPR_ROW) ? NO_CONTROL : target; /* a finger or pen on the glass does not hover */
         if (a->pointer == e->pointer_id && target != a->down) cancel(a);
         return true;
     case IM_TOUCH_UP:
     case IM_POINTER_UP:
         if (a->pointer != e->pointer_id) return false;
+        if (a->preview_dragging && preview_hit_active(a)) {
+            int dx = e->x - a->preview_drag_start_x;
+            if (dx < 0) dx = -dx;
+            if (dx < scale(a, 6) && target == EXPR_ROW) scientific_preview_click(a, e->x);
+            cancel(a);
+            return true;
+        }
         if (target != NO_CONTROL && a->down == target && !a->repeated) {
             if (target == RESULT && a->page == SCIENTIFIC_PAGE)
                 scientific_click_result(window, e->x);
@@ -783,6 +849,7 @@ static bool dispatch(im_window *window, const im_event *e) {
             return side_pane_traverse(window, e->mods != 0);
         if (e->key == 9 && !(e->mods & ~IM_MOD_SHIFT)) return traverse(a, e->mods != 0, false);
         if (a->page == PROGRAMMER_PAGE && programmer_nav_key(window, e)) return true;
+        if (a->page == SCIENTIFIC_PAGE && scientific_preview_nav_key(a, e)) return true;
         if (a->page == SCIENTIFIC_PAGE && scientific_nav_key(window, e)) return true;
         if (standard_page(a) && !e->mods && a->overflow &&
             (a->focus == NO_CONTROL || a->focus == RESULT) && (e->key == 37 || e->key == 39)) {
@@ -855,7 +922,7 @@ bool calculator_event(im_window *window, const im_event *e) {
     uint32_t clip_gen = a->clip.gen;
     if (e->kind == IM_KEY_UP && (unsigned)e->key < 256)
         a->held[e->key] = a->blocked[e->key] = false;
-    if (a->down != NO_CONTROL && e->pointer_id == a->pointer &&
+    if (a->down != NO_CONTROL && e->pointer_id == a->pointer && !a->preview_dragging &&
         (e->kind == IM_POINTER_MOVE || e->kind == IM_TOUCH_MOVE ||
          e->kind == IM_POINTER_UP || e->kind == IM_TOUCH_UP)) {
         if (hit(a, e->x, e->y) != a->down) cancel(a);
@@ -943,6 +1010,29 @@ bool calculator_event(im_window *window, const im_event *e) {
     return handled;
 }
 
+void calculator_set_live_preview(im_window *window, bool enabled) {
+    if (!window || !window->user) return;
+    Calculator *a = window->user;
+    Look old = look(a);
+    a->live_preview = enabled;
+    if (a->page == SCIENTIFIC_PAGE) scientific_present(a);
+    if (a->invalidate && ask(window, &old) == ALL)
+        a->invalidate(window, 0, 0, a->width, a->height);
+}
+
+void calculator_set_grouping(im_window *window, bool grouping) {
+    if (!window || !window->user) return;
+    Calculator *a = window->user;
+    Look old = look(a);
+    a->grouping = grouping;
+    if (a->page == PROGRAMMER_PAGE) programmer_present(a);
+    else if (a->page == SCIENTIFIC_PAGE) scientific_present(a);
+    else if (standard_page(a)) calculator_present_value(a);
+    side_pane_on_list_mutation(window);
+    if (a->invalidate && ask(window, &old) == ALL)
+        a->invalidate(window, 0, 0, a->width, a->height);
+}
+
 bool calculator_init(Calculator *a, im_window *window) {
     const PageSpec *initial = &pages[STANDARD_PAGE];
     *a = (Calculator){.width = initial->width,
@@ -950,7 +1040,8 @@ bool calculator_init(Calculator *a, im_window *window) {
                       .dpi = 96,
                       .focus = NO_CONTROL,
                       .hover = NO_CONTROL,
-                      .down = NO_CONTROL};
+                      .down = NO_CONTROL,
+                      .live_preview = true};
     *window = (im_window){.title = L"Calculator",
                           .width = initial->width,
                           .height = initial->height,

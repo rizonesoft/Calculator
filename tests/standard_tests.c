@@ -1378,6 +1378,140 @@ static bool mem_redraw_mon(unsigned index, im_monitor *out) {
     return true;
 }
 
+static bool s33_sched_fail(im_window *w, uint32_t delay) {
+    (void)w;
+    (void)delay;
+    return false;
+}
+
+static uint32_t s33_now_ms(void *ctx) {
+    (void)ctx;
+    return clock_ms;
+}
+
+/* Redraw check for Scientific live preview across appearance, change, suppression, scroll,
+ * toggle, DEG/RAD, regional format, grouping, notice expiry, and Equals commit. */
+static void scientific_live_preview_redraw_check(int theme, int scale) {
+    Calculator a;
+    im_window w;
+    if (!calculator_init(&a, &w)) {
+        TEST(false);
+        return;
+    }
+    a.host.appearance = appearance;
+    a.host.now_ms = s33_now_ms;
+    a.schedule = schedule;
+    a.invalidate = collect;
+    dress(&w, theme);
+    a.dpi = 96 * scale / 100;
+    a.width = (pages[SCIENTIFIC_PAGE].width * scale + 50) / 100;
+    a.height = (pages[SCIENTIFIC_PAGE].height * scale + 50) / 100;
+    im_canvas kept = {.width = a.width, .height = a.height, .scale = (float)scale / 100};
+    size_t sz = (size_t)kept.width * kept.height * sizeof(uint32_t);
+    kept.pixels = im_alloc(sz);
+    im_canvas fresh = kept;
+    fresh.pixels = im_alloc(sz);
+    TEST(kept.pixels && fresh.pixels);
+    if (kept.pixels && fresh.pixels) {
+        TEST(calculator_switch(&w, SCIENTIFIC_PAGE));
+        part_count = 0;
+        kept.full_redraw = true;
+        w.paint(&w, &kept);
+        kept.full_redraw = false;
+        /* Appearance */
+        part_count = 0;
+        type(&w, "2+3");
+        TEST(txt_eq(a.expression, "= 5"));
+        redraw(&w, &kept, &fresh, true);
+        /* Equal-length value change */
+        part_count = 0;
+        key(&w, 8, 0);
+        type(&w, "4");
+        TEST(txt_eq(a.expression, "= 6"));
+        redraw(&w, &kept, &fresh, true);
+        /* Incomplete disappearance */
+        part_count = 0;
+        key(&w, 8, 0);
+        TEST(a.expression[0] == 0);
+        redraw(&w, &kept, &fresh, true);
+        /* Correction recovery */
+        part_count = 0;
+        type(&w, "5");
+        TEST(txt_eq(a.expression, "= 7"));
+        redraw(&w, &kept, &fresh, true);
+        /* Clipped long preview scroll */
+        system_style.text_scale_percent = 225;
+        key(&w, 27, 0);
+        type(&w, "-12345678901234567890123456789012-1");
+        part_count = 0;
+        kept.full_redraw = true;
+        w.paint(&w, &kept);
+        kept.full_redraw = false;
+        TEST(a.preview_overflow > 0);
+        part_count = 0;
+        key(&w, 39, IM_MOD_CTRL | IM_MOD_SHIFT);
+        redraw(&w, &kept, &fresh, true);
+        part_count = 0;
+        key(&w, 37, IM_MOD_CTRL | IM_MOD_SHIFT);
+        redraw(&w, &kept, &fresh, true);
+        system_style.text_scale_percent = 100;
+        part_count = 0;
+        kept.full_redraw = true;
+        w.paint(&w, &kept);
+        kept.full_redraw = false;
+        /* Grouping toggle */
+        part_count = 0;
+        calculator_set_grouping(&w, false);
+        redraw(&w, &kept, &fresh, true);
+        part_count = 0;
+        calculator_set_grouping(&w, true);
+        redraw(&w, &kept, &fresh, true);
+        /* Disable and re-enable */
+        part_count = 0;
+        calculator_set_live_preview(&w, false);
+        TEST(a.expression[0] == 0);
+        redraw(&w, &kept, &fresh, true);
+        part_count = 0;
+        calculator_set_live_preview(&w, true);
+        TEST(a.expression[0] != 0);
+        redraw(&w, &kept, &fresh, true);
+        /* DEG/RAD flip */
+        part_count = 0;
+        key(&w, 27, 0);
+        type(&w, "sin(30)");
+        TEST(txt_eq(a.expression, "= 0.5"));
+        redraw(&w, &kept, &fresh, true);
+        PadRect ar;
+        TEST(calculator_bounds(&a, PAGE_ACTION, &ar));
+        part_count = 0;
+        w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_PRIMARY,
+                                .pointer_id = 1, .x = ar.x + ar.w / 2, .y = ar.y + ar.h / 2});
+        redraw(&w, &kept, &fresh, true);
+        part_count = 0;
+        w.event(&w, &(im_event){.kind = IM_POINTER_UP, .mouse_button = IM_MOUSE_BUTTON_PRIMARY,
+                                .pointer_id = 1, .x = ar.x + ar.w / 2, .y = ar.y + ar.h / 2});
+        TEST(a.sci.angle == ANGLE_RAD && !txt_eq(a.expression, "= 0.5"));
+        redraw(&w, &kept, &fresh, true);
+        /* Notice show and expiry */
+        part_count = 0;
+        calculator_message(&w, COPIED, "Copied");
+        redraw(&w, &kept, &fresh, true);
+        part_count = 0;
+        clock_ms += 1000;
+        w.tick(&w);
+        TEST(!a.notice && a.expression[0] != 0);
+        redraw(&w, &kept, &fresh, true);
+        /* Equals commit */
+        part_count = 0;
+        type(&w, "=");
+        TEST(a.sci.finished);
+        redraw(&w, &kept, &fresh, true);
+    }
+    im_free(kept.pixels);
+    im_free(fresh.pixels);
+    calculator_free(&a);
+}
+
 /* Redraw check for docked Memory pane per-entry arithmetic reveal, focus, update, undo, and error disable. */
 static void memory_arith_redraw_check(int theme, int scale) {
     Calculator a;
@@ -1512,6 +1646,8 @@ static void partial_redraw(int theme) {
     calculator_free(&a);
     memory_arith_redraw_check(theme, 100);
     memory_arith_redraw_check(theme, 200);
+    scientific_live_preview_redraw_check(theme, 100);
+    scientific_live_preview_redraw_check(theme, 200);
     reads = writes = 0;
     clock_ms = 0;
     TEST(calc_live_bytes() == 0);
@@ -1627,6 +1763,8 @@ static bool acts(im_window *w, im_event e) {
 /* Every key there is with each of Shift, Ctrl and Alt, and every character. The Windows key is Windows'
    own. What does something is a key of a button, which engine_tests.c holds to docs/guide/keys.md, or one that this
    page names for the window, and all of those do. */
+static bool paint_at(im_window *w, int percent);
+
 static void guide_window_keys(void) {
     static const struct { int key; uint32_t mods; } named[] = {GUIDE_WINDOW};
     Calculator a;
@@ -1661,6 +1799,30 @@ static void guide_window_keys(void) {
                 key(&w, 27, 0);
                 scientific_free_undo(&a);
                 TEST(calculator_switch(&w, STANDARD_PAGE));
+                continue;
+            }
+            if (mods == (IM_MOD_CTRL | IM_MOD_SHIFT) && (code == 35 || code == 36 || code == 37 || code == 39)) {
+                TEST(window && !does);
+                im_appearance saved_style = system_style;
+                Calculator pa;
+                im_window pw;
+                TEST(calculator_init(&pa, &pw));
+                pa.host.appearance = appearance;
+                pa.host.now_ms = test_time;
+                pa.schedule = schedule;
+                pa.invalidate = collect;
+                im_appearance_defaults(&system_style);
+                system_style.text_scale_percent = 225;
+                TEST(calculator_switch(&pw, SCIENTIFIC_PAGE));
+                type(&pw, "-12345678901234567890123456789012-1");
+                TEST(paint_at(&pw, 100) && pa.preview_overflow > 0);
+                if (code == 36 || code == 39) pa.preview_scroll = (code == 36) ? 0 : pa.preview_overflow;
+                else pa.preview_scroll = (code == 35) ? pa.preview_overflow : 0;
+                im_fixed before = pa.preview_scroll;
+                key(&pw, code, mods);
+                TEST(pa.preview_scroll != before);
+                calculator_free(&pa);
+                system_style = saved_style;
                 continue;
             }
             if (does != (window || button)) {
@@ -8961,6 +9123,240 @@ static void pane_release_item(im_window *w, const RowItem *it) {
     w->event(w, &(im_event){.kind = IM_POINTER_UP, .x = cx, .y = cy, .mouse_button = IM_MOUSE_BUTTON_PRIMARY});
 }
 
+static void s33_click_angle(im_window *w) {
+    Calculator *a = w->user;
+    PadRect ar;
+    TEST(calculator_bounds(a, PAGE_ACTION, &ar));
+    w->event(w, &(im_event){.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_PRIMARY,
+                            .pointer_id = 7, .x = ar.x + ar.w / 2, .y = ar.y + ar.h / 2});
+    w->event(w, &(im_event){.kind = IM_POINTER_UP, .mouse_button = IM_MOUSE_BUTTON_PRIMARY,
+                            .pointer_id = 7, .x = ar.x + ar.w / 2, .y = ar.y + ar.h / 2});
+}
+
+static void scientific_live_preview_tests(void) {
+    Calculator a;
+    im_window w;
+    TEST(calculator_init(&a, &w));
+    a.host.appearance = appearance;
+    a.host.now_ms = test_time;
+    a.host.number_format = read_region;
+    a.schedule = schedule;
+    a.invalidate = collect;
+    a.set_minimum = a.set_client = take_size;
+    im_number_format_default(&regional);
+    im_appearance_defaults(&system_style);
+    TEST(calculator_switch(&w, SCIENTIFIC_PAGE));
+    TEST(a.live_preview);
+
+    /* Consecutive transitions, equal-length edits, bare literal suppression, and single Equals commit. */
+    type(&w, "42");
+    TEST(a.expression[0] == 0);
+    type(&w, "+3");
+    TEST(txt_eq(a.expression, "= 45"));
+    key(&w, 8, 0);
+    TEST(a.expression[0] == 0);
+    type(&w, "4");
+    TEST(txt_eq(a.expression, "= 46"));
+    key(&w, 8, 0);
+    type(&w, "5");
+    TEST(txt_eq(a.expression, "= 47"));
+    TEST(history_count(&a.history) == 0 && scientific_can_undo(&a));
+    size_t undo_before = scientific_undo_count(&a);
+    size_t hist_before = history_count(&a.history);
+    uint32_t evals_before_nav = a.sci_preview_evals;
+    key(&w, 37, 0); /* Left */
+    key(&w, 39, 0); /* Right */
+    key(&w, 36, 0); /* Home */
+    key(&w, 35, 0); /* End */
+    TEST(a.sci_preview_evals == evals_before_nav);
+    TEST(scientific_undo_count(&a) == undo_before && history_count(&a.history) == hist_before);
+    type(&w, "=");
+    TEST(a.sci.finished && txt_eq(a.shown, "47") && history_count(&a.history) == hist_before + 1);
+
+    /* Calculator -> scientific_to_store -> store_encode -> store_decode -> fresh Calculator -> scientific_from_store. */
+    key(&w, 27, 0);
+    type(&w, "sin(30)+sqrt(16)*2^3");
+    TEST(txt_eq(a.expression, "= 32.5"));
+    size_t kept_caret = a.sci.caret;
+    calculator_set_live_preview(&w, false);
+    TEST(a.expression[0] == 0 && txt_eq(a.sci.text, "sin(30)+sqrt(16)\xC3\x97" "2^3") && a.sci.caret == kept_caret);
+    TEST(calculator_switch(&w, STANDARD_PAGE));
+    TEST(txt_eq(a.shown, "0"));
+    Store *st = store_new();
+    TEST(st);
+    scientific_to_store(&a, st);
+    TEST(!st->live_preview);
+    uint8_t *bytes = NULL;
+    size_t blen = 0;
+    TEST(store_encode(st, &bytes, &blen) == STORE_OK);
+    store_free(st);
+    st = NULL;
+    TEST(store_decode(bytes, blen, &st) == STORE_OK && !st->live_preview);
+    calc_free(bytes);
+    Calculator fresh_a;
+    im_window fresh_w;
+    TEST(calculator_init(&fresh_a, &fresh_w));
+    fresh_a.host.appearance = appearance;
+    fresh_a.host.now_ms = test_time;
+    fresh_a.schedule = schedule;
+    fresh_a.invalidate = collect;
+    scientific_from_store(&fresh_a, st);
+    TEST(!fresh_a.live_preview);
+    TEST(calculator_switch(&fresh_w, SCIENTIFIC_PAGE));
+    type(&fresh_w, "2+3");
+    TEST(fresh_a.expression[0] == 0);
+    calculator_set_live_preview(&fresh_w, true);
+    TEST(txt_eq(fresh_a.expression, "= 5"));
+    store_free(st);
+    calculator_free(&fresh_a);
+
+    /* Re-enable live preview and verify grouping on-off-on with regional digits. */
+    TEST(calculator_switch(&w, SCIENTIFIC_PAGE));
+    calculator_set_live_preview(&w, true);
+    TEST(txt_eq(a.expression, "= 32.5"));
+    key(&w, 27, 0);
+    type(&w, "1000*2345");
+    TEST(txt_eq(a.expression, "= 2,345,000"));
+    calculator_set_grouping(&w, false);
+    TEST(txt_eq(a.expression, "= 2345000") && txt_eq(a.sci.text, "1000\xC3\x97" "2345"));
+    calculator_set_grouping(&w, true);
+    TEST(txt_eq(a.expression, "= 2,345,000"));
+    type(&w, "=");
+    TEST(txt_eq(a.shown, "2,345,000"));
+    calculator_set_grouping(&w, false);
+    TEST(txt_eq(a.shown, "2345000"));
+    calculator_set_grouping(&w, true);
+    TEST(txt_eq(a.shown, "2,345,000"));
+
+    /* Notice preservation across COPIED and COPY_FAILED, angle, regional format, disable, expiry, cancel, and both schedule-failure paths. */
+    key(&w, 27, 0);
+    type(&w, "sin(30)");
+    TEST(txt_eq(a.expression, "= 0.5"));
+    calculator_message(&w, COPIED, "Copied");
+    s33_click_angle(&w);
+    TEST(a.notice && !txt_eq(a.expression, "= 0.5"));
+    clock_ms += 1000;
+    w.tick(&w);
+    TEST(!a.notice && !txt_eq(a.expression, "= 0.5") && a.expression[0] == '=');
+    s33_click_angle(&w); /* back to DEG */
+    TEST(txt_eq(a.expression, "= 0.5"));
+
+    calculator_message(&w, COPY_FAILED, "Copy failed");
+    calculator_set_live_preview(&w, false);
+    TEST(a.notice && a.expression[0] == 0);
+    clock_ms += 1500;
+    w.tick(&w);
+    TEST(!a.notice && a.expression[0] == 0);
+    calculator_set_live_preview(&w, true);
+    TEST(txt_eq(a.expression, "= 0.5"));
+
+    /* Ordinary schedule failure clears notice and reveals updated preview immediately. */
+    a.schedule = s33_sched_fail;
+    calculator_message(&w, COPIED, "Copied");
+    calculator_schedule_next(&w);
+    TEST(!a.notice && txt_eq(a.expression, "= 0.5"));
+
+    /* Pending clipboard failure retains COPY_FAILED via clip_notice_keep while updating underlying preview. */
+    a.clip.active = true;
+    a.notice = "Copy failed";
+    a.notice_kind = COPY_FAILED;
+    a.clip_notice_keep = a.notice;
+    a.notice_until = im_host_now_ms(&a.host) + 1200;
+    calculator_schedule_next(&w);
+    s33_click_angle(&w);
+    TEST(a.notice == a.clip_notice_keep && a.expression[0] == '=' && !txt_eq(a.expression, "= 0.5"));
+    a.clip.active = false;
+    a.clip_notice_keep = NULL;
+    a.notice = NULL;
+    a.schedule = schedule;
+    s33_click_angle(&w); /* back to DEG */
+    TEST(txt_eq(a.expression, "= 0.5"));
+
+    /* Independent 32 DIP clipped preview hit target (mouse/touch/pen tap + drag, Ctrl+Shift+arrows) at text_scale=225. */
+    key(&w, 27, 0);
+    type(&w, "-12345678901234567890123456789012-1");
+    system_style.text_scale_percent = 225;
+    TEST(paint_at(&w, 100));
+    TEST(a.preview_overflow > 0);
+    PadRect er, rr, rt;
+    TEST(calculator_bounds(&a, EXPR_ROW, &er));
+    TEST(calculator_bounds(&a, RESULT, &rr));
+    TEST(calculator_target(&a, RESULT, &rt));
+    TEST(er.h == 32 && er.y + er.h <= rt.y);
+    size_t caret_before = a.sci.caret;
+    im_fixed expr_scroll_before = a.scroll;
+    uint32_t evals_before = a.sci_preview_evals;
+    /* Ctrl+Shift+End/Home/Left/Right */
+    key(&w, 35, IM_MOD_CTRL | IM_MOD_SHIFT);
+    TEST(a.preview_scroll == 0 && a.sci.caret == caret_before && a.scroll == expr_scroll_before);
+    key(&w, 36, IM_MOD_CTRL | IM_MOD_SHIFT);
+    TEST(a.preview_scroll == a.preview_overflow && a.sci.caret == caret_before);
+    key(&w, 39, IM_MOD_CTRL | IM_MOD_SHIFT);
+    TEST(a.preview_scroll < a.preview_overflow && a.sci.caret == caret_before);
+    key(&w, 37, IM_MOD_CTRL | IM_MOD_SHIFT);
+    TEST(a.sci.caret == caret_before && a.sci_preview_evals == evals_before);
+    /* Pen tap on right half scrolls toward trailing without moving caret. */
+    int pen_y = er.y + er.h / 2;
+    w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .pointer_kind = IM_POINTER_KIND_PEN,
+                            .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .pointer_id = 33, .x = er.x + er.w - 20, .y = pen_y});
+    w.event(&w, &(im_event){.kind = IM_POINTER_UP, .pointer_kind = IM_POINTER_KIND_PEN,
+                            .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .pointer_id = 33, .x = er.x + er.w - 20, .y = pen_y});
+    TEST(a.sci.caret == caret_before && a.sci_preview_evals == evals_before && a.preview_scroll < a.preview_overflow);
+    /* Touch drag left/right pans within [0, preview_overflow]. */
+    w.event(&w, &(im_event){.kind = IM_TOUCH_DOWN, .pointer_id = 34, .x = er.x + 200, .y = pen_y});
+    w.event(&w, &(im_event){.kind = IM_TOUCH_MOVE, .pointer_id = 34, .x = er.x + 120, .y = pen_y});
+    w.event(&w, &(im_event){.kind = IM_TOUCH_UP, .pointer_id = 34, .x = er.x + 120, .y = pen_y});
+    TEST(a.sci.caret == caret_before && a.sci_preview_evals == evals_before);
+
+    /* Four High Contrast palettes + live DPI 96..288 + text_scale 100/200/225 independent assertions. */
+    static const uint32_t hc_bg[4] = {0xff202020, 0xfffffaef, 0xff2d323e, 0xff000000};
+    static const uint32_t hc_fg[4] = {0xffffffff, 0xff3d3d3d, 0xffb6f6f0, 0xffffffff};
+    static const uint32_t hc_hi[4] = {0xff8ee3f0, 0xff903909, 0xffa1bfde, 0xff1aebff};
+    static const int ts_vals[3] = {100, 200, 225};
+    static const int dpi_vals[4] = {100, 150, 200, 300};
+    for (int hi = 0; hi < 4; hi++) {
+        im_appearance_defaults(&system_style);
+        system_style.palette.theme = IM_CONTRAST;
+        system_style.palette.slot[IM_SLOT_COLOR_WINDOW] = hc_bg[hi];
+        system_style.palette.slot[IM_SLOT_COLOR_WINDOW_TEXT] = hc_fg[hi];
+        system_style.palette.slot[IM_SLOT_COLOR_BUTTON_TEXT] = hc_fg[hi];
+        system_style.palette.slot[IM_SLOT_COLOR_HIGHLIGHT] = hc_hi[hi];
+        system_style.text_scale_percent = (uint32_t)ts_vals[hi % 3];
+        TEST(paint_at(&w, dpi_vals[hi]) && !a.failed && a.expression[0] == '=');
+    }
+    im_appearance_defaults(&system_style);
+
+    /* Repeatable 10-expression corpus verifying event-to-painted latency < 100 ms per expression. */
+    static const char *const corpus[10] = {
+        "2+3", "10*20+5", "sin(30)+cos(60)", "sqrt(144)+2^8", "50%+1.5",
+        "6!/120", "log(1000)+ln(1)", "3.14159*2", "(12+8)*(9-4)", "1000/8",
+    };
+    a.host.now_ms = NULL; /* use real wall clock for latency measurement */
+    uint32_t max_ms = 0;
+    for (int ci = 0; ci < 10; ci++) {
+        key(&w, 27, 0);
+        uint32_t t0 = im_host_now_ms(&a.host);
+        type(&w, corpus[ci]);
+        TEST(a.expression[0] == '=' && paint_at(&w, 100) && !a.failed);
+        uint32_t dt = im_host_now_ms(&a.host) - t0;
+        if (dt > max_ms) max_ms = dt;
+        TEST(dt < 100u);
+    }
+    /* Expensive expressions stay responsive and allow subsequent editing and Equals. */
+    key(&w, 27, 0);
+    type(&w, "1000!");
+    TEST(paint_at(&w, 100) && !a.failed);
+    key(&w, 27, 0);
+    type(&w, "9^9999");
+    TEST(paint_at(&w, 100) && !a.failed);
+    key(&w, 27, 0);
+    type(&w, "2+2");
+    TEST(txt_eq(a.expression, "= 4"));
+    type(&w, "=");
+    TEST(a.sci.finished && txt_eq(a.shown, "4"));
+    calculator_free(&a);
+}
+
 static void memory_entry_arith_tests(void) {
     Calculator a;
     im_window w;
@@ -9796,6 +10192,7 @@ int im_main(void) {
     pages_test(&w);
     calculator_free(&a);
     memory_entry_arith_tests();
+    scientific_live_preview_tests();
     programmer_tests();
     TEST(calc_live_bytes() == 0 && im_window_open_count() == 0);
     return failures ? 1 : 0;

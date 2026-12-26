@@ -4674,9 +4674,289 @@ static void test_per_entry_memory_arith(void) {
     num_free(&p12); num_free(&one); num_free(&five); num_free(&ten); num_free(&dup);
 }
 
+static bool abort_after_calls(void *ctx) {
+    int *left = ctx;
+    if (*left <= 0) return true;
+    (*left)--;
+    return false;
+}
+
+static bool sci_snapshot_equal(const Scientific *a, const Scientific *b) {
+    if (a->length != b->length || a->caret != b->caret || a->error_pos != b->error_pos ||
+        a->has_error_pos != b->has_error_pos || a->angle != b->angle || a->has_prev_ans != b->has_prev_ans ||
+        a->prev_angle != b->prev_angle || a->error != b->error || a->finished != b->finished)
+        return false;
+    if (!txt_eq(a->text, b->text) || !txt_eq(a->display, b->display)) return false;
+    int ord = 1;
+    if (num_cmp(&a->ans, &b->ans, &ord) != CALC_OK || ord != 0) return false;
+    if (a->has_prev_ans && (num_cmp(&a->prev_ans, &b->prev_ans, &ord) != CALC_OK || ord != 0)) return false;
+    return a->history == b->history && a->memory == b->memory;
+}
+
+static void test_s33_scientific_live_preview(void) {
+    History h;
+    history_init(&h);
+    Memory mem = {0};
+    Scientific sc;
+    CHECK(sci_init(&sc, &h, &mem));
+    Num seed = parse("10");
+    CHECK(memory_write_places(&mem, MEM_STORE, 0, &seed, 0) == CALC_OK);
+    num_free(&seed);
+
+    /* Table-driven Equals compatibility with independent expected values and statuses. */
+    static const struct {
+        const char *expr;
+        Angle angle;
+        SciPreviewStatus want_st;
+        const char *want_text;
+    } cases[] = {
+        {"", ANGLE_DEG, PREVIEW_EMPTY, ""},
+        {"   \t  ", ANGLE_DEG, PREVIEW_EMPTY, ""},
+        {"0", ANGLE_DEG, PREVIEW_SUPPRESSED, ""},
+        {"42", ANGLE_DEG, PREVIEW_SUPPRESSED, ""},
+        {"-42", ANGLE_DEG, PREVIEW_SUPPRESSED, ""},
+        {"\xE2\x88\x92""3.14", ANGLE_DEG, PREVIEW_SUPPRESSED, ""},
+        {".5", ANGLE_DEG, PREVIEW_SUPPRESSED, ""},
+        {"42.", ANGLE_DEG, PREVIEW_SUPPRESSED, ""},
+        {"2+3", ANGLE_DEG, PREVIEW_OK, "5"},
+        {"sin(30)+√(16)×2^3", ANGLE_DEG, PREVIEW_OK, "32.5"},
+        {"sin(30", ANGLE_DEG, PREVIEW_OK, "0.5"},
+        {"2*(3+4", ANGLE_DEG, PREVIEW_OK, "14"},
+        {"root(8,3", ANGLE_DEG, PREVIEW_OK, "2"},
+        {"-2^2", ANGLE_DEG, PREVIEW_OK, "-4"},
+        {"2^3^2", ANGLE_DEG, PREVIEW_OK, "512"},
+        {"2(3+4)", ANGLE_DEG, PREVIEW_OK, "14"},
+        {"50%", ANGLE_DEG, PREVIEW_OK, "0.5"},
+        {"5!", ANGLE_DEG, PREVIEW_OK, "120"},
+        {"3²", ANGLE_DEG, PREVIEW_OK, "9"},
+        {"2+", ANGLE_DEG, PREVIEW_INCOMPLETE, ""},
+        {"sin(30+", ANGLE_DEG, PREVIEW_INCOMPLETE, ""},
+        {"sin(", ANGLE_DEG, PREVIEW_INCOMPLETE, ""},
+        {"1/0", ANGLE_DEG, PREVIEW_ERROR, ""},
+        {"√(-1)", ANGLE_DEG, PREVIEW_ERROR, ""},
+        {"ln(0)", ANGLE_DEG, PREVIEW_ERROR, ""},
+        {"tan(90)", ANGLE_DEG, PREVIEW_ERROR, ""},
+        {"asin(2)", ANGLE_DEG, PREVIEW_ERROR, ""},
+        {"10^10000", ANGLE_DEG, PREVIEW_ERROR, ""},
+        {"2))", ANGLE_DEG, PREVIEW_ERROR, ""},
+        {"2**3", ANGLE_DEG, PREVIEW_ERROR, ""},
+    };
+    char out[NUM_TEXT_MAX];
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        sci_clear(&sc);
+        sci_set_angle(&sc, cases[i].angle);
+        if (cases[i].expr[0]) sci_insert_at(&sc, cases[i].expr);
+        Scientific before = sc;
+        before.ans = num_copy(&sc.ans);
+        before.prev_ans = sc.has_prev_ans ? num_copy(&sc.prev_ans) : (Num){0};
+        size_t hist_before = history_count(&h);
+        uint64_t mem_gen = mem.gen;
+        size_t live_before = calc_live_bytes();
+
+        Num val = {0};
+        SciPreviewStatus st = sci_preview(&sc, NULL, out, sizeof out, &val);
+        CHECK(st == cases[i].want_st);
+        CHECK_TEXT(out, cases[i].want_text);
+        if (st == PREVIEW_OK) {
+            /* Verify exact match with sci_equals on an independent copy. */
+            Scientific eqc;
+            CHECK(sci_init(&eqc, NULL, NULL));
+            sci_set_angle(&eqc, cases[i].angle);
+            sci_insert_at(&eqc, cases[i].expr);
+            CHECK(sci_equals(&eqc) == CALC_OK);
+            CHECK_TEXT(out, eqc.display);
+            int ord = 1;
+            CHECK(num_cmp(&val, &eqc.ans, &ord) == CALC_OK && ord == 0);
+            sci_free(&eqc);
+            num_free(&val);
+        } else {
+            CHECK(num_err(&val) == CALC_OK && val.n.m.n == 0 && val.d.n == 0);
+        }
+        CHECK(sci_snapshot_equal(&sc, &before));
+        CHECK(history_count(&h) == hist_before && mem.gen == mem_gen);
+        CHECK(calc_live_bytes() == live_before);
+        num_free(&before.ans);
+        num_free(&before.prev_ans);
+    }
+
+    /* ans sensitivity and angle flip. */
+    sci_clear(&sc);
+    sci_insert_at(&sc, "40+2");
+    CHECK(sci_equals(&sc) == CALC_OK);
+    sci_clear(&sc);
+    sci_set_angle(&sc, ANGLE_DEG);
+    sci_insert_at(&sc, "ans+8");
+    CHECK(sci_preview(&sc, NULL, out, sizeof out, NULL) == PREVIEW_OK);
+    CHECK_TEXT(out, "50");
+    sci_insert_at(&sc, "+sin(30)");
+    CHECK(sci_preview(&sc, NULL, out, sizeof out, NULL) == PREVIEW_OK);
+    CHECK_TEXT(out, "50.5");
+    sci_set_angle(&sc, ANGLE_RAD);
+    CHECK(sci_preview(&sc, NULL, out, sizeof out, NULL) == PREVIEW_OK);
+    CHECK(!txt_eq(out, "50.5"));
+
+    /* Insufficient closing space at SCI_MAX_EXPRESSION -> PREVIEW_INCOMPLETE. */
+    sci_clear(&sc);
+    for (int i = 0; i < SCI_MAX_EXPRESSION; i++) CHECK(sci_try_insert_at(&sc, "(") == CALC_OK);
+    CHECK(sci_preview(&sc, NULL, out, sizeof out, NULL) == PREVIEW_INCOMPLETE && !out[0]);
+
+    /* Depth boundary past SCI_MAX_DEPTH -> PREVIEW_ERROR. */
+    sci_clear(&sc);
+    for (int i = 0; i < 60; i++) CHECK(sci_try_insert_at(&sc, "(") == CALC_OK);
+    CHECK(sci_try_insert_at(&sc, "1") == CALC_OK);
+    CHECK(sci_preview(&sc, NULL, out, sizeof out, NULL) == PREVIEW_ERROR && !out[0]);
+
+    /* Deterministic budget aborts (Parser.max_ops, max_allocs, max_steps, should_abort) + nested restore. */
+    sci_clear(&sc);
+    sci_insert_at(&sc, "1+2+3+4+5");
+    SciPreviewBudget b_ops = {.max_ops = 2};
+    CalcAbort outer = {.max_allocs = 99999};
+    CalcAbort *saved = calc_set_abort(&outer);
+    CHECK(sci_preview(&sc, &b_ops, out, sizeof out, NULL) == PREVIEW_BUDGET && !out[0]);
+    CHECK(calc_set_abort(saved) == &outer && !outer.aborted);
+
+    sci_clear(&sc);
+    sci_insert_at(&sc, "9^9999");
+    SciPreviewBudget b_allocs = {.max_allocs = 50};
+    CHECK(sci_preview(&sc, &b_allocs, out, sizeof out, NULL) == PREVIEW_BUDGET && !out[0]);
+
+    sci_clear(&sc);
+    sci_insert_at(&sc, "9^9999");
+    SciPreviewBudget b_steps = {.max_steps = 5};
+    CHECK(sci_preview(&sc, &b_steps, out, sizeof out, NULL) == PREVIEW_BUDGET && !out[0]);
+
+    int calls_left = 0;
+    SciPreviewBudget b_cb = {.should_abort = abort_after_calls, .ctx = &calls_left};
+    sci_clear(&sc);
+    sci_insert_at(&sc, "sin(12345.6789)+cos(98765.4321)");
+    CHECK(sci_preview(&sc, &b_cb, out, sizeof out, NULL) == PREVIEW_BUDGET && !out[0]);
+
+    /* OOM sweep across evaluation and formatting against pre-preview baseline with active state. */
+    sci_clear(&sc);
+    sci_set_angle(&sc, ANGLE_DEG);
+    sci_insert_at(&sc, "sin(30)+√(16)×2^3");
+    size_t baseline = calc_live_bytes();
+    CHECK(baseline > 0);
+    calc_fail_allocation(0, false);
+    Num probe = {0};
+    CHECK(sci_preview(&sc, NULL, out, sizeof out, &probe) == PREVIEW_OK);
+    long total_allocs = calc_allocation_count();
+    num_free(&probe);
+    CHECK(calc_live_bytes() == baseline && total_allocs > 0);
+    for (long k = 1; k <= total_allocs; k++) {
+        Num v = {0};
+        out[0] = 'X';
+        out[1] = 0;
+        calc_fail_allocation(k, true);
+        SciPreviewStatus st = sci_preview(&sc, NULL, out, sizeof out, &v);
+        calc_fail_allocation(0, false);
+        CHECK(st == PREVIEW_MEMORY && !out[0]);
+        CHECK(num_err(&v) == CALC_OK && v.n.m.n == 0 && v.d.n == 0);
+        CHECK(calc_live_bytes() == baseline);
+    }
+
+    sci_free(&sc);
+    memory_clear(&mem);
+    history_clear(&h);
+    CHECK(calc_live_bytes() == 0);
+
+    /* EXT_LIVE_PREVIEW store compatibility, canonicalization, corruption, and unknown-extension preservation. */
+    Store *st0 = store_new();
+    CHECK(st0 && st0->live_preview);
+    uint8_t *b_def = NULL, *b_off = NULL;
+    size_t n_def = 0, n_off = 0;
+    CHECK(store_encode(st0, &b_def, &n_def) == STORE_OK);
+    st0->live_preview = false;
+    CHECK(store_encode(st0, &b_off, &n_off) == STORE_OK && n_off == n_def + 9);
+    Store *dec_def = NULL, *dec_off = NULL;
+    CHECK(store_decode(b_def, n_def, &dec_def) == STORE_OK && dec_def->live_preview && !dec_def->extension_size);
+    CHECK(store_decode(b_off, n_off, &dec_off) == STORE_OK && !dec_off->live_preview && !dec_off->extension_size);
+
+    /* Explicit encoded true ({1}) canonicalizes back to absent-tag default on re-encode. */
+    uint8_t *b_true = calc_alloc(n_off);
+    CHECK(b_true);
+    memcpy(b_true, b_off, n_off);
+    b_true[n_off - 1] = 1;
+    seal_store(b_true, n_off);
+    Store *dec_true = NULL;
+    CHECK(store_decode(b_true, n_off, &dec_true) == STORE_OK && dec_true->live_preview);
+    uint8_t *b_canon = NULL;
+    size_t n_canon = 0;
+    CHECK(store_encode(dec_true, &b_canon, &n_canon) == STORE_OK && n_canon == n_def && !memcmp(b_canon, b_def, n_def));
+    calc_free(b_true);
+    calc_free(b_canon);
+    store_free(dec_true);
+
+    /* Resealed malformed length (0, 2), out-of-range Boolean (2, 255), duplicate tag, and truncated record. */
+    Store *bad = NULL;
+    b_off[n_off - 5] = 0;
+    seal_store(b_off, n_off);
+    CHECK(store_decode(b_off, n_off, &bad) == STORE_DAMAGED && !bad);
+    b_off[n_off - 5] = 2;
+    seal_store(b_off, n_off);
+    CHECK(store_decode(b_off, n_off, &bad) == STORE_DAMAGED && !bad);
+    b_off[n_off - 5] = 1;
+    b_off[n_off - 1] = 2;
+    seal_store(b_off, n_off);
+    CHECK(store_decode(b_off, n_off, &bad) == STORE_DAMAGED && !bad);
+    b_off[n_off - 1] = 255;
+    seal_store(b_off, n_off);
+    CHECK(store_decode(b_off, n_off, &bad) == STORE_DAMAGED && !bad);
+    b_off[n_off - 1] = 0;
+    seal_store(b_off, n_off);
+    /* Truncated file. */
+    CHECK(store_decode(b_off, n_off - 2, &bad) == STORE_DAMAGED && !bad);
+    /* Duplicate tag. */
+    uint8_t *b_dup = calc_alloc(n_off + 9);
+    CHECK(b_dup);
+    memcpy(b_dup, b_off, n_off);
+    memcpy(b_dup + n_off, b_off + n_off - 9, 9);
+    seal_store(b_dup, n_off + 9);
+    CHECK(store_decode(b_dup, n_off + 9, &bad) == STORE_DAMAGED && !bad);
+    calc_free(b_dup);
+
+    /* Encode-side rejection when EXT_LIVE_PREVIEW is placed in s->extensions. */
+    Store *bad_enc = store_new();
+    CHECK(bad_enc);
+    bad_enc->extensions = calc_alloc(9);
+    CHECK(bad_enc->extensions);
+    memcpy(bad_enc->extensions, b_off + n_off - 9, 9);
+    bad_enc->extension_size = 9;
+    uint8_t *dummy = NULL;
+    size_t dlen = 0;
+    CHECK(store_encode(bad_enc, &dummy, &dlen) == STORE_DAMAGED && !dummy);
+    store_free(bad_enc);
+
+    /* Repeated round-trip preserving unrelated unknown extension bytes byte-for-byte. */
+    static const uint8_t unk[] = {91, 0, 0, 0, 3, 0, 0, 0, 7, 8, 9};
+    dec_off->extensions = calc_alloc(sizeof unk);
+    CHECK(dec_off->extensions);
+    memcpy(dec_off->extensions, unk, sizeof unk);
+    dec_off->extension_size = sizeof unk;
+    for (int cycle = 0; cycle < 3; cycle++) {
+        uint8_t *bx = NULL;
+        size_t nx = 0;
+        CHECK(store_encode(dec_off, &bx, &nx) == STORE_OK);
+        Store *dx = NULL;
+        CHECK(store_decode(bx, nx, &dx) == STORE_OK && !dx->live_preview);
+        CHECK(dx->extension_size == sizeof unk && !memcmp(dx->extensions, unk, sizeof unk));
+        calc_free(bx);
+        store_free(dec_off);
+        dec_off = dx;
+    }
+
+    calc_free(b_def);
+    calc_free(b_off);
+    store_free(dec_def);
+    store_free(dec_off);
+    store_free(st0);
+    CHECK(calc_live_bytes() == 0);
+}
+
 int im_main(void) {
     test_s15_foundation();
     test_s16_scientific_engine();
+    test_s33_scientific_live_preview();
     test_converter();
     test_converter_pairs();
     test_dates();

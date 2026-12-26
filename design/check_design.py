@@ -161,6 +161,30 @@ def part(frame, layout, below_title, within):
     return frame[top:bottom, left:right], {"size": [right - left, bottom - top], "items": inside}
 
 
+def caret_fault(want, got, layout):
+    """Detect an erased or displaced vertical editing caret inside the Scientific readout."""
+    for item in layout["items"]:
+        if not item.get("text") or item.get("covered") or not has_box(item):
+            continue
+        x, y, w, h = item["box"]
+        if h < 50 or w < 200:
+            continue
+        left, top, right, bottom = max(0, int(round(x + w - 12))), max(0, int(round(y + 6))), min(want.shape[1], int(round(x + w))), min(want.shape[0], int(round(y + h - 4)))
+        if right <= left or bottom <= top:
+            continue
+        ground = np.median(want[top:bottom, max(0, int(round(x))):max(1, int(round(x + 8)))].reshape(-1, 3), axis=0)
+        strip = np.abs(want[top:bottom, left:right].astype(int) - ground).max(axis=2)
+        col_hits = (strip > 48).sum(axis=0)
+        if col_hits.max(initial=0) < 25:
+            continue
+        at = strip > 48
+        diff = np.abs(want[top:bottom, left:right].astype(int) - got[top:bottom, left:right].astype(int)).max(axis=2)
+        share = float(diff[at].mean() / strip[at].mean()) if at.any() else 0.0
+        if share > LIMITS["drawn"]:
+            return f"missing or displaced caret: {share:.3f} over {LIMITS['drawn']}"
+    return None
+
+
 def compare_frame(want, got, layout, system=SYSTEM):
     if want.shape != got.shape:
         return f"is {got.shape[1]}x{got.shape[0]}, not {want.shape[1]}x{want.shape[0]}"
@@ -172,7 +196,11 @@ def compare_frame(want, got, layout, system=SYSTEM):
                 (*(float((off > level).mean() * 100) for level in (16, 48, 96)), float(off.mean())), LIMITS["whole"])
     name, share = undrawn(want, got, layout)
     seen.append((f"missing or other ink in {name!r}:", share, LIMITS["drawn"]))
-    return ", ".join(f"{what} {value:.3f} over {limit}" for what, value, limit in seen if value > limit) or None
+    faults = [f"{what} {value:.3f} over {limit}" for what, value, limit in seen if value > limit]
+    caret = caret_fault(want, got, layout)
+    if caret:
+        faults.append(caret)
+    return ", ".join(faults) or None
 
 
 def compare_layout(want, got):

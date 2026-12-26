@@ -354,6 +354,7 @@ void scientific_format_expr(const im_number_format *fmt, const char *eng, size_t
 static bool sci_fit_layout(Calculator *a, const char *text, int space_px, im_text_style *style_out,
                            im_text_layout *layout_out) {
     *style_out = calculator_style(a, 600, true);
+    style_out->letter_spacing = -(im_fixed)((int64_t)a->dpi * IM_ONE / 96);
     int fit_space = space_px < 1 ? 1 : space_px;
     size_t bytes = txt_len(text);
     int high = 43, low = 15;
@@ -472,7 +473,8 @@ void scientific_fit_scroll(Calculator *a) {
     if (!sci_fit_layout(a, disp, space, &style, &full)) return;
     im_fixed extra = 0, opt = 0;
     caret_gap_info(&style, disp, disp_len, d_caret, sci_px(a, 2) * IM_ONE, a->dpi, &extra, &opt);
-    im_fixed total_w = full.width + extra;
+    im_fixed end_pad = d_caret == disp_len ? sci_px(a, 4) * IM_ONE : 0;
+    im_fixed total_w = full.width + extra + end_pad;
     im_text_layout_destroy(&full);
     im_fixed spare = space * IM_ONE - total_w;
     if (spare >= 0) {
@@ -494,15 +496,70 @@ void scientific_fit_scroll(Calculator *a) {
     if (a->scroll > extent) a->scroll = extent;
 }
 
+typedef struct {
+    im_host *host;
+    uint32_t deadline_ms;
+} SciPreviewDeadline;
+
+static bool sci_preview_past_deadline(void *ctx) {
+    const SciPreviewDeadline *d = ctx;
+    return (int32_t)(im_host_now_ms(d->host) - d->deadline_ms) >= 0;
+}
+
+void scientific_to_store(const Calculator *a, Store *s) {
+    if (!a || !s) return;
+    s->live_preview = a->live_preview;
+}
+
+void scientific_from_store(Calculator *a, const Store *s) {
+    if (!a || !s) return;
+    a->live_preview = s->live_preview;
+    if (a->page == SCIENTIFIC_PAGE) scientific_present(a);
+}
+
+bool scientific_preview_nav_key(Calculator *a, const im_event *e) {
+    if (!a || !e || e->kind != IM_KEY_DOWN || e->mods != (IM_MOD_CTRL | IM_MOD_SHIFT)) return false;
+    if (a->page != SCIENTIFIC_PAGE || a->sci.finished || a->sci.error || a->preview_overflow <= 0) return false;
+    if (e->key != 37 && e->key != 39 && e->key != 36 && e->key != 35) return false;
+    im_fixed step = sci_px(a, 32) * IM_ONE;
+    if (e->key == 36) a->preview_scroll = a->preview_overflow;
+    else if (e->key == 35) a->preview_scroll = 0;
+    else if (e->key == 37)
+        a->preview_scroll = a->preview_overflow - a->preview_scroll < step ? a->preview_overflow
+                                                                           : a->preview_scroll + step;
+    else
+        a->preview_scroll = a->preview_scroll < step ? 0 : a->preview_scroll - step;
+    a->preview_show_leading = false;
+    return true;
+}
+
+bool scientific_preview_click(Calculator *a, int x_px) {
+    if (!a || a->page != SCIENTIFIC_PAGE || a->sci.finished || a->sci.error || a->preview_overflow <= 0) return false;
+    int mid = calculator_main_width_px(a) / 2;
+    im_fixed step = sci_px(a, 48) * IM_ONE;
+    if (x_px < mid)
+        a->preview_scroll = a->preview_overflow - a->preview_scroll < step ? a->preview_overflow
+                                                                           : a->preview_scroll + step;
+    else
+        a->preview_scroll = a->preview_scroll < step ? 0 : a->preview_scroll - step;
+    a->preview_show_leading = false;
+    return true;
+}
+
 void scientific_present(Calculator *a) {
+    im_number_format fmt = calculator_effective_format(a);
     if (a->sci.finished) {
         scientific_format_expr(&a->format, a->sci.text, a->sci.length, a->expression, sizeof a->expression, NULL);
         txt_cat(a->expression, sizeof a->expression, " =");
-        calculator_format_value(&a->format, &a->sci.ans, 0, a->shown, sizeof a->shown);
+        calculator_format_value(&fmt, &a->sci.ans, 0, a->shown, sizeof a->shown);
         if (!a->shown[0] && a->sci.display[0])
-            calculator_format_text(&a->format, a->sci.display, a->shown, sizeof a->shown);
+            calculator_format_text(&fmt, a->sci.display, a->shown, sizeof a->shown);
         a->scroll = 0;
         a->overflow = 0;
+        a->preview_scroll = 0;
+        a->preview_overflow = 0;
+        a->preview_show_leading = false;
+        a->preview_dragging = false;
     } else if (a->sci.error) {
         scientific_format_expr(&a->format, a->sci.text, a->sci.length, a->expression, sizeof a->expression, NULL);
         if (a->sci.error == CALC_SYNTAX)
@@ -511,12 +568,43 @@ void scientific_present(Calculator *a) {
             txt_set(a->shown, sizeof a->shown, calc_error_text(a->sci.error));
         a->scroll = 0;
         a->overflow = 0;
+        a->preview_scroll = 0;
+        a->preview_overflow = 0;
+        a->preview_show_leading = false;
+        a->preview_dragging = false;
     } else {
+        /* Unconditionally clear preview state before evaluating so no stale answer survives. */
         a->expression[0] = 0;
+        a->preview_scroll = 0;
+        a->preview_overflow = 0;
+        a->preview_show_leading = false;
+        a->preview_dragging = false;
         if (a->sci.length)
             scientific_format_expr(&a->format, a->sci.text, a->sci.length, a->shown, sizeof a->shown, NULL);
         else
             txt_set(a->shown, sizeof a->shown, "0");
+        /* Always compute the preview behind any active notice so dismissal restores the latest value. */
+        if (a->live_preview && a->sci.length) {
+            SciPreviewDeadline dl = {&a->host, im_host_now_ms(&a->host) + 80u};
+            SciPreviewBudget budget = {
+                .max_ops = SCI_PREVIEW_MAX_OPS,
+                .max_allocs = SCI_PREVIEW_MAX_ALLOCS,
+                .max_steps = SCI_PREVIEW_MAX_STEPS,
+                .should_abort = sci_preview_past_deadline,
+                .ctx = &dl,
+            };
+            char raw[NUM_TEXT_MAX];
+            a->sci_preview_evals++;
+            if (sci_preview(&a->sci, &budget, raw, sizeof raw, NULL) == PREVIEW_OK && raw[0]) {
+                char formatted[sizeof a->expression - 2];
+                calculator_format_text(&fmt, raw, formatted, sizeof formatted);
+                if (formatted[0]) {
+                    txt_set(a->expression, sizeof a->expression, "= ");
+                    txt_cat(a->expression, sizeof a->expression, formatted);
+                    a->preview_show_leading = true;
+                }
+            }
+        }
     }
     a->unfinished = false;
     a->revision++;
@@ -793,7 +881,8 @@ bool scientific_click_result(im_window *window, int x_px) {
     if (!sci_fit_layout(a, disp, space, &style, &full)) return false;
     im_fixed extra = 0, opt = 0;
     caret_gap_info(&style, disp, disp_len, d_caret, sci_px(a, 2) * IM_ONE, a->dpi, &extra, &opt);
-    im_fixed total_w = full.width + extra;
+    im_fixed end_pad = d_caret == disp_len ? sci_px(a, 4) * IM_ONE : 0;
+    im_fixed total_w = full.width + extra + end_pad;
     im_fixed spare = space * IM_ONE - total_w;
     im_fixed offset = spare < 0 ? (a->scroll > -spare ? -spare : a->scroll) : 0;
     im_fixed base_x = (r.x + inset) * IM_ONE + spare + offset;
@@ -1082,7 +1171,8 @@ void scientific_paint_expression(Calculator *a, im_surface *surface, const Color
     im_fixed bar = sci_px(a, 2) * IM_ONE;
     im_fixed extra = 0, opt = 0;
     if (a->sci.length) caret_gap_info(&style, text, disp_len, caret, bar, dpi, &extra, &opt);
-    im_fixed total_w = full.width + extra;
+    im_fixed end_pad = (a->sci.length && caret == disp_len) ? sci_px(a, 4) * IM_ONE : 0;
+    im_fixed total_w = full.width + extra + end_pad;
     im_fixed spare = space * IM_ONE - total_w;
     im_fixed extent = spare < 0 ? -spare : 0;
     a->overflow = extent > a->expression_overflow ? extent : a->expression_overflow;
@@ -1096,23 +1186,25 @@ void scientific_paint_expression(Calculator *a, im_surface *surface, const Color
                       .radius = 4, .ink = c->ink};
 
     im_surface viewport = *surface;
-    int clip_x = r.x + inset;
+    int clip_inset = sci_px(a, 5);
+    int clip_x = r.x + clip_inset;
+    int clip_w = r.w - 2 * clip_inset;
     im_fixed min_x = clip_x * IM_ONE;
-    im_fixed base_x = clip_x * IM_ONE + spare + offset;
-    bool clipped = clip_x >= 0 && clip_x + space <= viewport.width;
+    im_fixed base_x = (r.x + inset) * IM_ONE + spare + offset;
+    bool clipped = clip_x >= 0 && clip_w > 0 && clip_x + clip_w <= viewport.width;
     if (clipped && viewport.layers) {
-        if (!im_layer_push_clip_irect(viewport.layers, clip_x, 0, clip_x + space, viewport.height)) {
+        if (!im_layer_push_clip_irect(viewport.layers, clip_x, 0, clip_x + clip_w, viewport.height)) {
             im_text_layout_destroy(&full);
             a->failed = true;
             return;
         }
     } else if (clipped) {
         viewport.pixels += clip_x;
-        viewport.width = space;
+        viewport.width = clip_w;
         min_x = 0;
-        base_x = spare + offset;
+        base_x = (inset - clip_inset) * IM_ONE + spare + offset;
     }
-    im_fixed max_x = min_x + space * IM_ONE;
+    im_fixed max_x = min_x + clip_w * IM_ONE;
     if (spare >= 0) base_x -= style.letter_spacing;
 
     im_fixed baseline = full.line_count ? full.lines[0].baseline : (full.height * 3) / 4;
@@ -1146,8 +1238,13 @@ void scientific_paint_expression(Calculator *a, im_surface *surface, const Color
         a->failed = true;
     }
 
-    im_fixed raw_cx = base_x + cw + opt - bar / 2;
-    im_fixed cx = ((raw_cx + IM_ONE / 2) / IM_ONE) * IM_ONE;
+    im_fixed cx;
+    if (a->sci.length && caret == disp_len && spare >= 0) {
+        cx = max_x - bar;
+    } else {
+        im_fixed raw_cx = base_x + cw + opt + end_pad - bar / 2;
+        cx = ((raw_cx + IM_ONE / 2) / IM_ONE) * IM_ONE;
+    }
     if (cx < min_x) cx = min_x;
     if (cx > max_x - bar) cx = max_x - bar;
     im_fixed top_off = (im_fixed)((int64_t)style.font_size * 78 / 100);

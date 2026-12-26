@@ -13,6 +13,7 @@ const char *calc_error_text(int error) {
     case CALC_UNDEFINED: return "Result is undefined";
     case CALC_UNFINISHED: return "Unfinished expression";
     case CALC_SYNTAX: return "Syntax error";
+    case CALC_ABORTED: return "Aborted";
     default: return "Error";
     }
 }
@@ -39,6 +40,29 @@ static void release_budget(void) {
 static long allocations, fail_number;
 static bool fail_onwards;
 static size_t live_bytes, byte_limit;
+static CalcAbort *active_abort;
+
+CalcAbort *calc_set_abort(CalcAbort *abort) {
+    CalcAbort *prev = active_abort;
+    active_abort = abort;
+    return prev;
+}
+
+bool calc_should_abort(void) {
+    CalcAbort *ab = active_abort;
+    if (!ab) return false;
+    if (ab->aborted) return true;
+    if (ab->max_steps && ab->steps >= ab->max_steps) {
+        ab->aborted = true;
+        return true;
+    }
+    ab->steps++;
+    if (ab->should_abort && (ab->steps & 63u) == 0 && ab->should_abort(ab->ctx)) {
+        ab->aborted = true;
+        return true;
+    }
+    return false;
+}
 
 void calc_fail_allocation(long number, bool onwards) {
     acquire_budget();
@@ -75,6 +99,19 @@ static void return_bytes(size_t bytes) {
 }
 
 void *calc_alloc(size_t bytes) {
+    CalcAbort *ab = active_abort;
+    if (ab) {
+        if (ab->aborted) return NULL;
+        if (ab->max_allocs && ab->allocs >= ab->max_allocs) {
+            ab->aborted = true;
+            return NULL;
+        }
+        ab->allocs++;
+        if (ab->should_abort && (ab->allocs & 63u) == 0 && ab->should_abort(ab->ctx)) {
+            ab->aborted = true;
+            return NULL;
+        }
+    }
     acquire_budget();
     if (allocations < LONG_MAX) allocations++;
     size_t limit = byte_limit ? byte_limit : SIZE_MAX;
@@ -107,10 +144,11 @@ Big big_error(int err) {
 
 static Big alloc(uint32_t limbs) {
     Big b = {0};
+    if (active_abort && active_abort->aborted) return fail(CALC_ABORTED);
     if (limbs == 0) return b;
     if (limbs > BIG_MAX_BITS / 16 + 8) return fail(CALC_OVERFLOW);
     b.limbs = calc_alloc((size_t)limbs * sizeof(uint32_t));
-    if (!b.limbs) return fail(CALC_MEMORY);
+    if (!b.limbs) return fail(active_abort && active_abort->aborted ? CALC_ABORTED : CALC_MEMORY);
     b.cap = limbs;
     return b;
 }
@@ -215,6 +253,10 @@ Big big_mul(const Big *a, const Big *b) {
     Big r = alloc(a->n + b->n);
     if (r.err) return r;
     for (uint32_t i = 0; i < a->n; i++) {
+        if ((i & 15u) == 0 && calc_should_abort()) {
+            big_free(&r);
+            return fail(CALC_ABORTED);
+        }
         uint64_t carry = 0;
         for (uint32_t j = 0; j < b->n; j++) {
             uint64_t t = (uint64_t)a->limbs[i] * b->limbs[j] + r.limbs[i + j] + carry;
@@ -314,6 +356,15 @@ static void divmod_knuth(const Big *a, const Big *b, Big *q, Big *r) {
 
     uint64_t top = vn.limbs[n - 1], second = vn.limbs[n - 2];
     for (uint32_t j = m - n + 1; j-- > 0;) {
+        if ((j & 15u) == 0 && calc_should_abort()) {
+            big_free(&un);
+            big_free(&vn);
+            big_free(&qq);
+            big_free(&rr);
+            *q = fail(CALC_ABORTED);
+            *r = fail(CALC_ABORTED);
+            return;
+        }
         uint64_t num = ((uint64_t)un.limbs[j + n] << 32) | un.limbs[j + n - 1];
         uint64_t qhat = num / top, rhat = num % top;
         while ((qhat >> 32) || qhat * second > ((rhat << 32) | un.limbs[j + n - 2])) {
@@ -417,7 +468,14 @@ Big big_pow10(uint32_t digits) {
     if (r.err) return r;
     r.limbs[0] = 1;
     r.n = 1;
-    for (uint32_t k = digits; k >= 9; k -= 9) mul_add_in_place(&r, 1000000000u, 0);
+    uint32_t pow_iter = 0;
+    for (uint32_t k = digits; k >= 9; k -= 9) {
+        if ((pow_iter++ & 63u) == 0 && calc_should_abort()) {
+            big_free(&r);
+            return fail(CALC_ABORTED);
+        }
+        mul_add_in_place(&r, 1000000000u, 0);
+    }
     uint32_t rest = digits % 9, scale = 1;
     while (rest--) scale *= 10;
     mul_add_in_place(&r, scale, 0);
@@ -428,6 +486,11 @@ Big big_pow(const Big *a, uint32_t exponent) {
     if (a->err) return fail(a->err);
     Big result = big_from_u64(1), base = big_copy(a);
     while (exponent && !result.err && !base.err) {
+        if (calc_should_abort()) {
+            big_free(&base);
+            big_free(&result);
+            return fail(CALC_ABORTED);
+        }
         if (exponent & 1) {
             Big t = big_mul(&result, &base);
             big_free(&result);
@@ -453,6 +516,11 @@ Big big_gcd(const Big *a, const Big *b) {
     PROPAGATE(a, b);
     Big x = big_copy(a), y = big_copy(b);
     while (!x.err && !y.err && !big_is_zero(&y)) {
+        if (calc_should_abort()) {
+            big_free(&y);
+            big_free(&x);
+            return fail(CALC_ABORTED);
+        }
         Big r;
         big_divmod(&x, &y, NULL, &r);
         big_free(&x);
@@ -476,6 +544,10 @@ Big big_iroot(const Big *a, uint32_t k) {
     Big x = big_shl(&one, (big_bits(a) + k - 1) / k);   /* at or above the root */
     big_free(&one);
     for (;;) {
+        if (calc_should_abort()) {
+            big_free(&x);
+            return fail(CALC_ABORTED);
+        }
         Big p = big_pow(&x, k - 1);
         Big t = big_div(a, &p);
         Big u = big_mul_small(&x, k - 1);
@@ -525,6 +597,11 @@ char *big_to_decimal(const Big *a, size_t *length) {
     }
     size_t pos = cap - 1;           /* out[cap - 1] stays the terminating zero */
     while (t.n) {
+        if (calc_should_abort()) {
+            calc_free(out);
+            big_free(&t);
+            return NULL;
+        }
         uint32_t chunk = div_small_in_place(&t, 1000000000u);
         for (int i = 0; i < 9; i++) {
             out[--pos] = (char)('0' + chunk % 10);
@@ -546,6 +623,10 @@ Big big_from_decimal(const char *digits, size_t length) {
     if (r.err) return r;
     size_t i = 0;
     while (i < length) {
+        if (calc_should_abort()) {
+            big_free(&r);
+            return fail(CALC_ABORTED);
+        }
         size_t take = length - i < 9 ? length - i : 9;
         uint32_t chunk = 0, scale = 1;
         for (size_t k = 0; k < take; k++) {

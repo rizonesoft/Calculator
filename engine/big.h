@@ -9,7 +9,17 @@
 #include <stddef.h>
 #include <stdint.h>
 
-enum { CALC_OK = 0, CALC_DIV_ZERO, CALC_INVALID, CALC_OVERFLOW, CALC_MEMORY, CALC_SYNTAX, CALC_UNDEFINED, CALC_UNFINISHED };
+enum {
+    CALC_OK = 0,
+    CALC_DIV_ZERO,
+    CALC_INVALID,
+    CALC_OVERFLOW,
+    CALC_MEMORY,
+    CALC_SYNTAX,
+    CALC_UNDEFINED,
+    CALC_UNFINISHED,
+    CALC_ABORTED
+};
 
 /* Text for the display, such as "Cannot divide by zero". */
 const char *calc_error_text(int error);
@@ -37,6 +47,21 @@ void calc_fail_allocation(long number, bool onwards);   /* counts from now; 0 tu
 size_t calc_live_bytes(void);
 long calc_allocation_count(void);                       /* allocations since the last call that armed or reset */
 void calc_set_memory_limit(size_t bytes);               /* 0 for no limit */
+
+/* Cooperative abort context for bounded pure-C evaluation (orthogonal to calc_fail_allocation).
+ * should_abort is always invoked outside the allocation accounting spinlock. */
+typedef struct {
+    uint32_t allocs;
+    uint32_t max_allocs;
+    uint32_t steps;
+    uint32_t max_steps;
+    bool (*should_abort)(void *ctx);
+    void *ctx;
+    bool aborted;
+} CalcAbort;
+
+CalcAbort *calc_set_abort(CalcAbort *abort);            /* returns previous context for scoped restore */
+bool calc_should_abort(void);
 
 void big_free(Big *a);
 Big big_error(int err);                                 /* a poisoned value */

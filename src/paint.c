@@ -149,6 +149,95 @@ static void label(Paint *p, PadRect box, const char *text, int weight, int size,
     im_text_layout_destroy(&layout);
 }
 
+static void scientific_paint_preview(Paint *p, PadRect box, uint32_t color) {
+    Calculator *a = p->app;
+    const char *text = a->expression;
+    if (!*text) return;
+    im_text_style style = calculator_style(a, 400, true);
+    style.color = color;
+    static const im_opentype_feature tabular = {IM_OT_TAG('t', 'n', 'u', 'm'), 1};
+    style.features = &tabular;
+    style.feature_count = 1;
+    size_t bytes = txt_len(text);
+    int inset = px(p, 9);
+    int space = box.w - 2 * inset;
+    if (space <= 0) return;
+    uint32_t ts = a->row.text_scale ? a->row.text_scale : 100;
+    int target = ts <= 100 ? 15 : (int)((im_scale_text_size(15 * IM_ONE, ts) + IM_ONE / 2) / IM_ONE);
+    int minimum = 11;
+    if (ts > 100) {
+        int scaled_min = (int)((im_scale_text_size(11 * IM_ONE, ts) + IM_ONE / 2) / IM_ONE);
+        int cap_h = (box.h * 96 / p->dpi) - 2;
+        minimum = scaled_min < cap_h ? scaled_min : cap_h;
+        if (minimum < 11) minimum = 11;
+    }
+    im_text_layout layout = {0};
+    int size = target;
+    for (; size >= minimum; size--) {
+        style.font_size = px(p, size) * IM_ONE;
+        if (!im_text_layout_build(&layout, p->alloc, text, bytes, &style)) {
+            a->failed = true;
+            return;
+        }
+        bool fits_h = layout.height <= box.h * IM_ONE || size == minimum;
+        if ((layout.width <= space * IM_ONE && fits_h) || size == minimum) break;
+        im_text_layout_destroy(&layout);
+    }
+    im_surface viewport = p->surface;
+    box.x += inset;
+    int left = box.x * IM_ONE;
+    bool clipped = box.x >= 0 && box.x + space <= viewport.width;
+    if (clipped && viewport.layers) {
+        if (!im_layer_push_clip_irect(viewport.layers, box.x, 0, box.x + space, viewport.height)) {
+            im_text_layout_destroy(&layout);
+            a->failed = true;
+            return;
+        }
+    } else if (clipped) {
+        viewport.pixels += box.x;
+        viewport.width = space;
+        left = 0;
+    }
+    int spare = space * IM_ONE - layout.width;
+    im_fixed extent = spare < 0 ? -spare : 0;
+    a->preview_overflow = extent;
+    int x = left + spare;
+    if (extent) {
+        if (a->preview_show_leading || a->preview_scroll > extent) a->preview_scroll = extent;
+        a->preview_show_leading = false;
+        im_fixed offset = a->preview_scroll;
+        x += offset;
+        int track = space * IM_ONE;
+        int thumb = (int)((int64_t)track * track / layout.width);
+        int start = (int)((int64_t)(extent - offset) * (track - thumb) / extent);
+        int rail_y = (box.y + box.h) * IM_ONE;
+        im_rect rail = {box.x * IM_ONE, rail_y - px(p, 2) * IM_ONE, box.x * IM_ONE + track, rail_y};
+        im_fill_argb(&p->surface, rail, corners(0), p->colors.rule);
+        rail.left += start;
+        rail.right = rail.left + thumb;
+        im_fill_argb(&p->surface, rail, corners(0), p->colors.accent);
+    } else {
+        a->preview_scroll = 0;
+        a->preview_show_leading = false;
+    }
+    RowItem *item = &a->body[a->body_count++];
+    *item = (RowItem){.name = text, .text = text, .control = NO_CONTROL,
+                      .x = (box.x - inset) * IM_ONE, .y = box.y * IM_ONE, .width = box.w * IM_ONE,
+                      .height = box.h * IM_ONE, .size = style.font_size / IM_ONE, .weight = 400,
+                      .radius = 0, .ink = color};
+    int y = box.y * IM_ONE + (box.h * IM_ONE - layout.height) / 2;
+    if (layout.line_count) {
+        int baseline = layout.lines[0].baseline;
+        int ascent = (baseline + IM_ONE / 2) / IM_ONE;
+        int descent = (layout.height - baseline + IM_ONE / 2) / IM_ONE;
+        int line = box.y + (box.h + ascent - descent) / 2;
+        y = line * IM_ONE - baseline;
+    }
+    if (!im_text_layout_draw(&viewport, p->alloc, &layout, &style, x, y)) a->failed = true;
+    if (clipped && viewport.layers) im_layer_pop_clip(viewport.layers);
+    im_text_layout_destroy(&layout);
+}
+
 static bool asked(const Paint *p, Area b) {
     return b.left < p->area.right && b.right > p->area.left && b.top < p->area.bottom && b.bottom > p->area.top;
 }
@@ -393,6 +482,9 @@ static void part(im_window *window, Paint *p, const im_appearance *appearance, A
                 PadRect sci_expr_rect = {px(p, 9), top, main_w - 2 * px(p, 9), result.y - top + px(p, 14)};
                 scientific_paint_error_expr(a, &p->surface, c, p->alloc, p->dpi, sci_expr_rect,
                                             p->surface.palette.theme == IM_CONTRAST);
+            } else if (!a->notice && a->page == SCIENTIFIC_PAGE && !a->sci.finished && !a->sci.error &&
+                       a->expression[0]) {
+                scientific_paint_preview(p, expr_rect, message);
             } else
                 label(p, expr_rect, a->notice ? a->notice : a->expression, 400, 15, message, READOUT, false);
             control(p, RESULT);

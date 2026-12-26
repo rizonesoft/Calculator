@@ -5,7 +5,13 @@
 /* ICAL, u32 version, u32 total length, u32 CRC-32 over the body, then v1 fields in
  * transfer order. Append-only extensions are (u32 nonzero tag, u32 length, bytes).
  * All integers are little endian. No pointer, padding or host enum representation is stored. */
-enum { HEADER = 16, VERSION = 1, EXT_PLACES = 0x504C4331u, EXT_SCI_PREV = 0x53435031u };
+enum {
+    HEADER = 16,
+    VERSION = 1,
+    EXT_PLACES = 0x504C4331u,
+    EXT_SCI_PREV = 0x53435031u,
+    EXT_LIVE_PREVIEW = 0x53434C50u
+};
 typedef struct {
     const uint8_t *input;
     uint8_t *output;
@@ -25,6 +31,7 @@ Store *store_new(void) {
     prog_init(&s->programmer, &s->history);
     s->dates[0] = s->dates[1] = (CalcDate){1601, 1, 1};
     s->grouping = true;
+    s->live_preview = true;
     return s;
 }
 
@@ -429,7 +436,7 @@ static void transfer(Stream *r, Store *s) {
             Stream extra = {.input = s->extensions, .size = ext_n};
             while (extra.pos < ext_n && !extra.error) {
                 uint32_t tag = u32(&extra, 0);
-                require(&extra, tag != 0 && tag != EXT_PLACES && tag != EXT_SCI_PREV);
+                require(&extra, tag != 0 && tag != EXT_PLACES && tag != EXT_SCI_PREV && tag != EXT_LIVE_PREVIEW);
                 uint32_t length = u32(&extra, 0);
                 if (room(&extra, length)) extra.pos += length;
             }
@@ -473,7 +480,14 @@ static void transfer(Stream *r, Store *s) {
                 return;
             }
         }
-        if (!room(r, ext_n + places_block + sci_prev_block)) return;
+        size_t lp_block = s->live_preview ? 0 : 9;
+        if (lp_block && (ext_n > STORE_EXTENSIONS - lp_block ||
+                         places_block > STORE_EXTENSIONS - ext_n - lp_block ||
+                         sci_prev_block > STORE_EXTENSIONS - ext_n - places_block - lp_block)) {
+            r->error = STORE_LIMIT;
+            return;
+        }
+        if (!room(r, ext_n + places_block + sci_prev_block + lp_block)) return;
         if (ext_n) {
             if (r->output) memcpy(r->output + r->pos, s->extensions, ext_n);
             r->pos += ext_n;
@@ -501,6 +515,12 @@ static void transfer(Stream *r, Store *s) {
                 r->pos += sci_prev_len;
             }
         }
+        if (lp_block) {
+            u32(r, EXT_LIVE_PREVIEW);
+            u32(r, 1u);
+            if (r->output) r->output[r->pos] = 0;
+            r->pos += 1;
+        }
         return;
     }
     size_t n = r->size - r->pos;
@@ -511,7 +531,7 @@ static void transfer(Stream *r, Store *s) {
     if (!n) return;
     const uint8_t *data = r->input + r->pos;
     Stream extra = {.input = data, .size = n};
-    bool seen_places = false, seen_sci_prev = false;
+    bool seen_places = false, seen_sci_prev = false, seen_live_preview = false, live_preview_val = true;
     size_t places_off = 0, places_len = 0, sci_prev_off = 0, sci_prev_len = 0, unknown_bytes = 0;
     size_t expected_places = (size_t)memory->count + history_count(h);
     while (extra.pos < n && !extra.error) {
@@ -531,6 +551,10 @@ static void transfer(Stream *r, Store *s) {
             seen_sci_prev = true;
             sci_prev_off = extra.pos;
             sci_prev_len = length;
+        } else if (tag == EXT_LIVE_PREVIEW) {
+            require(&extra, !seen_live_preview && length == 1 && data[extra.pos] <= 1);
+            seen_live_preview = true;
+            live_preview_val = data[extra.pos] != 0;
         } else {
             unknown_bytes += 8 + (size_t)length;
         }
@@ -553,7 +577,7 @@ static void transfer(Stream *r, Store *s) {
             uint32_t tag = u32(&copy, 0);
             uint32_t length = u32(&copy, 0);
             copy.pos += length;
-            if (tag != EXT_PLACES && tag != EXT_SCI_PREV) {
+            if (tag != EXT_PLACES && tag != EXT_SCI_PREV && tag != EXT_LIVE_PREVIEW) {
                 size_t block_len = copy.pos - block_start;
                 memcpy(s->extensions + out_pos, data + block_start, block_len);
                 out_pos += block_len;
@@ -577,6 +601,7 @@ static void transfer(Stream *r, Store *s) {
             return;
         }
     }
+    if (seen_live_preview) s->live_preview = live_preview_val;
     r->pos += n;
 }
 

@@ -50,6 +50,87 @@ class Compare(unittest.TestCase):
         extra["items"].append({"name": "planted", "box": [0, 0, 1, 1]})
         self.assertIn("not in the design", self.check.compare_layout(want, extra))
 
+    def test_scientific_preview_negative_mutations(self):
+        state = "scientific-preview"
+        layout = self.layouts[state]
+        frame = np.asarray(self.check.Image.open(self.check.FRAMES / f"{state}-dark.png").convert("RGB"))
+        self.assertIsNone(self.check.compare_frame(frame, frame, layout))
+        preview_item = next(i for i in layout["items"] if i.get("text") == "= 32.5")
+        px, py, pw, ph = (int(round(v)) for v in preview_item["box"])
+        # 1. Erased "= 32.5" preview text must be rejected.
+        erased = frame.copy()
+        bg = tuple(int(c) for c in np.median(erased[py:py + ph, px:px + 40].reshape(-1, 3), axis=0))
+        erased[py:py + ph, px:px + pw] = bg
+        self.assertIsNotNone(self.check.compare_frame(frame, erased, layout))
+        # 2. Displaced "= 32.5" preview text must be rejected.
+        displaced = frame.copy()
+        band = frame[py:py + ph, px:px + pw].copy()
+        displaced[py:py + ph, px:px + pw] = bg
+        shift = 24
+        displaced[py:py + ph, px:px + pw - shift] = band[:, shift:]
+        self.assertIsNotNone(self.check.compare_frame(frame, displaced, layout))
+        # 3. Erased caret must be rejected.
+        res_item = next(i for i in layout["items"] if i.get("text") == "sin(30)+√(16)×2^3")
+        rx, ry, rw, rh = (int(round(v)) for v in res_item["box"])
+        caret_bg = np.median(frame[ry:ry + rh, rx:rx + 8].reshape(-1, 3), axis=0)
+        erased_caret = frame.copy()
+        erased_caret[ry + 8:ry + rh - 4, rx + rw - 9:rx + rw - 2] = caret_bg
+        self.assertIsNotNone(self.check.compare_frame(frame, erased_caret, layout))
+        # 4. Displaced caret must be rejected.
+        moved_caret = erased_caret.copy()
+        strip = frame[ry + 8:ry + rh - 4, rx + rw - 7:rx + rw - 5].copy()
+        moved_caret[ry + 8:ry + rh - 4, rx + rw - 16:rx + rw - 14] = strip
+        self.assertIsNotNone(self.check.compare_frame(frame, moved_caret, layout))
+
+    @unittest.skipUnless(importlib.util.find_spec("playwright"), "needs Playwright")
+    def test_scientific_preview_html_interactive(self):
+        from playwright.sync_api import sync_playwright
+        page_path = (ROOT / "design/calculator.html").as_uri()
+        with sync_playwright() as play:
+            browser = play.chromium.launch(args=["--disable-lcd-text", "--font-render-hinting=none"])
+            page = browser.new_page(viewport={"width": 1000, "height": 1000})
+            page.goto(page_path)
+            # Navigate to Scientific and drive real editing/suppression/angle/Settings transitions.
+            page.evaluate("go('Scientific'); S.sci=''; S.done=false; S.deg=true; S.preview=true; render()")
+            for label in ("4", "2"):
+                page.get_by_role("button", name=label, exact=True).click()
+            self.assertEqual(page.locator(".expr").inner_text().strip(), "")
+            for label in ("+", "3"):
+                page.get_by_role("button", name=label, exact=True).click()
+            self.assertEqual(page.locator(".expr").inner_text().strip(), "= 45")
+            page.get_by_role("button", name="Backspace").click()
+            self.assertEqual(page.locator(".expr").inner_text().strip(), "")
+            page.get_by_role("button", name="5", exact=True).click()
+            self.assertEqual(page.locator(".expr").inner_text().strip(), "= 47")
+            page.get_by_role("button", name="Clear").click()
+            for label in ("sin", "3", "0", ")"):
+                page.get_by_role("button", name=label, exact=True).click()
+            self.assertEqual(page.locator(".expr").inner_text().strip(), "= 0.5")
+            page.get_by_role("button", name="Switch degrees and radians").click()
+            self.assertNotEqual(page.locator(".expr").inner_text().strip(), "= 0.5")
+            self.assertTrue(page.locator(".expr").inner_text().strip().startswith("= "))
+            page.get_by_role("button", name="Switch degrees and radians").click()
+            self.assertEqual(page.locator(".expr").inner_text().strip(), "= 0.5")
+            # Navigate to Settings, verify Live preview switch reachable at 360 px width, toggle off.
+            page.evaluate("go('Settings')")
+            sw = page.get_by_role("switch", name="Live preview")
+            self.assertTrue(sw.is_visible())
+            box = sw.bounding_box()
+            self.assertIsNotNone(box)
+            sw.click()
+            self.assertEqual(sw.get_attribute("aria-checked"), "false")
+            # Return to Scientific: expression preserved, preview hidden.
+            page.evaluate("go('Scientific')")
+            self.assertEqual(page.locator(".res").inner_text().strip(), "sin(30)")
+            self.assertEqual(page.locator(".expr").inner_text().strip(), "")
+            # Toggle back on: expression preserved, preview restored.
+            page.evaluate("go('Settings')")
+            page.get_by_role("switch", name="Live preview").click()
+            page.evaluate("go('Scientific')")
+            self.assertEqual(page.locator(".res").inner_text().strip(), "sin(30)")
+            self.assertEqual(page.locator(".expr").inner_text().strip(), "= 0.5")
+            browser.close()
+
 
 if __name__ == "__main__":
     unittest.main()

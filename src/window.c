@@ -10,7 +10,7 @@ const PageSpec pages[PAGE_COUNT] = {
     [DATE_PAGE] = {"date-calculation", "Date calculation", 360, 352},
     [ADD_DATE_PAGE] = {"add-to-a-date", "Date calculation", 360, 382},
     [CONVERTER_PAGE] = {"converter", NULL, 360, 499},
-    [SETTINGS_PAGE] = {"settings", "Settings", 360, 583},
+    [SETTINGS_PAGE] = {"settings", "Settings", 360, 643},
     [SMALL_PAGE] = {"keep-on-top", NULL, 248, 305},
 };
 
