@@ -78,11 +78,11 @@ Every page starts with a row of 40: menu button, heading, the page's own buttons
 ## Pages
 
 - **Standard.** Expression 15 px in a line of 24, right-aligned, secondary. Result 43/58 Semibold; a long one gets smaller by whole pixels down to 15 and then scrolls. Memory row 34 high with MC, MR, M+, M− and MS; MC and MR are disabled while memory is empty. Then the keypad. A click on the result copies it, and the expression's line says Copied for 900 ms.
-- **Scientific.** The whole expression stands where the result will be, with a caret. Equals closes open brackets, moves the expression up and shows the result. The next digit starts anew, the next operator goes on with the result. DEG or RAD stands beside the heading and switches.
+- **Scientific.** The whole expression stands where the result will be, with a caret. While editing a valid unfinished non-literal expression with Live preview on, the existing 24 px secondary expression line above shows `= ` followed by the formatted preview (right-aligned, 15 px Regular, `TextFillColorSecondary`, tabular numerals, no new row and no moved keys); bare numeric literals, empty input, incomplete expressions, errors, budget aborts and the disabled state leave that line empty, and a copy notice covers it temporarily without losing the preview. A preview wider than the line shrinks by whole pixels down to 11 px and then scrolls independently of the expression caret, showing the leading `=`, sign and most significant digits by default with a 2 px accent rail and a non-overlapping 32 DIP hit band. Equals closes open brackets, moves the expression up and shows the result. The next digit starts anew, the next operator goes on with the result. DEG or RAD stands beside the heading and switches.
 - **Programmer.** Four rows for HEX, DEC, OCT and BIN; the chosen one is bold with a bar of 3 x 16 and is the base of typing. Digits are in groups of four, decimal ones of three. Below: keypad or bits, signed or unsigned, and QWORD, DWORD, WORD or BYTE. The shift keys «, », ROL and ROR are logical shifts and rotations; their menu, by right click, long press or Shift+F10, has the arithmetic shift to the right on », and rotation through carry, RCL on ROL and RCR on ROR. Bits are 16 groups of four, 64 at the upper left, with the number of the lowest bit under each group; bits beyond the word size are disabled.
 - **Converter.** Two values of 40/50, the one that is typed on Semibold and the other Light, each with its unit in a menu. A click on the other value types there. Below, "About equal to" with up to three more units: the first in the table's order whose value lies between 0.01 and 1,000,000. The twelve categories and 101 units are those of `engine/units.c`.
 - **Date calculation.** "Difference between dates" gives years, months, weeks and days, and under it the days alone. "Add or subtract days" adds years first, then months, then days; after each step a day the month does not have becomes its last. The difference is found the same way, so that adding it to the earlier date gives the later. Dates are written and read in the system's form; the calendar starts with the system's first day of the week, marks today by fill and the chosen day by a ring.
-- **Settings.** Theme, Group digits, Angle, Keep history, About. Each acts at once.
+- **Settings.** Theme, Group digits, Angle, Live preview, Keep history, About. Each acts at once.
 - **Small window.** Standard without first row, memory and the row of percent, reciprocal, square and root (these stay on the keyboard); keys 36 high with gaps of 3; result 32/44. Its button in the title bar goes back.
 
 ## Keypads
@@ -158,6 +158,7 @@ Motion, sound, speed, scales, contrast and the screen reader are proved by the t
 | Memory actions | Memory pane with the first saved value showing its M+, M−, Copy and Remove strip |
 | Narrow history | The pane over the keys, on a screen without room beside them |
 | Scientific | sin(30)+√(16)×2^3 = 32.5 in degrees |
+| Scientific preview | sin(30)+√(16)×2^3 in degrees while editing, showing = 32.5 above and the caret |
 | Programmer | FF00 OR 2A in HEX, QWORD, signed |
 | Programmer bits | The same as DWORD, bit by bit |
 | Converter | 26.2 miles in kilometres |
