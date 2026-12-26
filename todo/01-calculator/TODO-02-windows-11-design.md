@@ -76,6 +76,7 @@ title: "TODO-02 -- Calculator on Windows 11"
 | 40 | §40 | Pending clipboard retry indicator | §35 | [ ] |
 | 41 | §41 | Cause-specific clipboard paste refusal notices | §35 | [ ] |
 | 42 | §42 | Scientific combined exact and approximate preview | §33 | [ ] |
+| 43 | §43 | Host comparative benchmark against Qalculate! | §33 | [ ] |
 
 ## 1. Keypads of the approved design
 
@@ -1619,6 +1620,26 @@ Heliograph: 1798278062216699-f9183d
 - [ ] Commit: `calculator: scientific combined exact and approximate preview`
 
 **Test checkpoint:** `python3 design/check_design.py && python3 scripts/design-lint.py && python3 tools/check_native.py "Scientific" "Scientific preview" --below-title && python3 -m unittest tests.test_engine.Engine.test_engine tests.test_engine.Engine.test_standard` exits 0.
+
+## 43. Host comparative benchmark against Qalculate!
+
+`D01 T02 §33` ships the symmetric persistent-pipe benchmark harness (`tools/bench_sci_preview.py` and `tools/sci_preview_bench.c`) with deadline-bounded reads and numeric answer validation. On this unattended host `qalc` is not installed (`apt-cache policy qalc` reports `Installed: (none)`), and installing third-party software outside the repository requires operator approval under `local-tool-safety`.
+
+**Phase:** 99
+**Needs:** operator
+**Surface:** no
+**Threat model:** Local benchmark host executing Calculator's pure-C persistent-pipe host (`tools/sci_preview_bench.c`) and installed `qalc` (`qalc -t`) on the identical 10-expression corpus with answer validation and per-line deadline timeouts; no injected GUI input and no production code changes.
+
+**Build order:**
+
+1. Install `qalc` on an operator-approved benchmark host and run `tools/bench_sci_preview.py`. Done when: `tools/bench_sci_preview.py` exits 0 reporting both Calculator and Qalculate! persistent-pipe median and worst-case timings plus Calculator UI worst-case `< 100 ms`.
+2. Record the verified comparative timings and confirm `tests.test_bench_sci_preview` exits 0. Done when: live Qalculate! timings are recorded alongside Calculator's timings with validated answers.
+
+- [ ] Install `qalc` on an operator-approved benchmark host (`sudo apt install qalc` or equivalent) and run `python3 tools/bench_sci_preview.py` so both Calculator and Qalculate! execute the identical 10-expression corpus through `_run_persistent_pipe` with validated answers. Done when: `tools/bench_sci_preview.py` exits 0 reporting both Calculator and Qalculate! persistent-pipe median and worst-case timings plus Calculator UI worst-case `< 100 ms`. Cheaper substitute: skipping Qalculate! installation or running non-equivalent process-startup workloads. Source: `docs/reviews/01-calculator/D01-T02-s33.md` reconciliation 3 gap 3.
+- [ ] Record the verified comparative timings in `docs/reviews/01-calculator/D01-T02-s33.md` or a benchmark note and confirm `tests.test_bench_sci_preview` exits 0. Done when: `python3 -m unittest tests.test_bench_sci_preview -v` and `python3 tools/bench_sci_preview.py` exit 0 with live Qalculate! measurements recorded. Cheaper substitute: claiming comparative speed without recorded Qalculate! output.
+- [ ] Commit: `tools: record live Qalculate comparative benchmark for scientific preview`
+
+**Test checkpoint:** `python3 -m unittest tests.test_bench_sci_preview -v && PATH="$PATH:/mnt/c/Python314:/mnt/c/Windows/System32" python3 tools/bench_sci_preview.py` exits 0.
 
 ## Verification
 

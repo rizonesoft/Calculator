@@ -35,6 +35,7 @@ import sys
 import tempfile
 import threading
 import time
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -53,6 +54,21 @@ CORPUS = [
     "(12+8)*(9-4)",
     "1000/8",
 ]
+
+WARMUP = ("1+1", Decimal("2"))
+EXPECTED_ANSWERS = [
+    Decimal("5"),
+    Decimal("205"),
+    Decimal("1"),
+    Decimal("268"),
+    Decimal("2"),
+    Decimal("6"),
+    Decimal("3"),
+    Decimal("6.28318"),
+    Decimal("100"),
+    Decimal("125"),
+]
+ANSWER_TOL = Decimal("1e-6")
 
 
 def _stop_process_tree(proc):
@@ -130,7 +146,41 @@ def _read_answer(lines, expr, timeout_s):
             return stripped
 
 
-def _run_persistent_pipe(cmd, corpus=CORPUS, timeout_s=5.0):
+def _parse_numeric(text):
+    token = text.strip()
+    for prefix in ("approx.", "≈", "="):
+        if token.startswith(prefix):
+            token = token[len(prefix):].strip()
+    token = token.replace("\u2212", "-")
+    if not token or token.upper() == "ERR":
+        return None
+    if "/" in token:
+        parts = token.split("/")
+        if len(parts) != 2:
+            return None
+        try:
+            num = Decimal(parts[0].strip())
+            den = Decimal(parts[1].strip())
+        except InvalidOperation:
+            return None
+        if den == 0:
+            return None
+        return num / den
+    try:
+        return Decimal(token)
+    except InvalidOperation:
+        return None
+
+
+def _validate_answer(expr, got, expected):
+    val = _parse_numeric(got)
+    if val is None or abs(val - expected) > ANSWER_TOL:
+        raise ValueError(f"invalid benchmark answer for {expr!r}: got {got!r}, expected {expected}")
+
+
+def _run_persistent_pipe(cmd, corpus=CORPUS, expected=EXPECTED_ANSWERS, timeout_s=5.0):
+    if len(corpus) != len(expected):
+        raise ValueError(f"corpus length ({len(corpus)}) != expected length ({len(expected)})")
     proc = subprocess.Popen(
         cmd,
         stdin=subprocess.PIPE,
@@ -145,15 +195,19 @@ def _run_persistent_pipe(cmd, corpus=CORPUS, timeout_s=5.0):
     answers = []
     try:
         proc.stdin.write("set angle deg\n")
-        proc.stdin.write("1+1\n")
+        proc.stdin.write(WARMUP[0] + "\n")
         proc.stdin.flush()
-        _read_answer(lines, "warmup 1+1", timeout_s)
-        for expr in corpus:
+        warmup_ans = _read_answer(lines, f"warmup {WARMUP[0]}", timeout_s)
+        _validate_answer(WARMUP[0], warmup_ans, WARMUP[1])
+        for expr, exp in zip(corpus, expected):
             t0 = time.monotonic()
             proc.stdin.write(expr + "\n")
             proc.stdin.flush()
-            answers.append(_read_answer(lines, expr, timeout_s))
-            dts.append((time.monotonic() - t0) * 1000.0)
+            ans = _read_answer(lines, expr, timeout_s)
+            dt_ms = (time.monotonic() - t0) * 1000.0
+            _validate_answer(expr, ans, exp)
+            answers.append(ans)
+            dts.append(dt_ms)
     finally:
         _stop_process_tree(proc)
     return statistics.median(dts), max(dts), answers

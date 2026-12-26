@@ -82,7 +82,7 @@ Sections: 2 | Checklist items: 11
 
 ### Phase 99: Manual, operator only
 
-Sections: 12 | Checklist items: 43
+Sections: 13 | Checklist items: 46
 
 | Status | Reference   | Deliverable                                       | Needs           | Items |
 | ------ | ----------- | ------------------------------------------------- | --------------- | ----- |
@@ -98,7 +98,8 @@ Sections: 12 | Checklist items: 43
 | [ ]    | D01 T02 §41 | Cause-specific clipboard paste refusal notices    | display-session | 3     |
 | [ ]    | D01 T02 §28 | The operator's look                               | operator        | 3     |
 | [ ]    | D01 T02 §42 | Scientific combined exact and approximate preview | operator        | 3     |
+| [ ]    | D01 T02 §43 | Host comparative benchmark against Qalculate!     | operator        | 3     |
 
-Progress: 31/58 verified sections, 8 withdrawn, 8 ready to run now.
+Progress: 31/59 verified sections, 8 withdrawn, 8 ready to run now.
 
-Checklist: 209/334 items completed (includes Commit items).
+Checklist: 209/337 items completed (includes Commit items).

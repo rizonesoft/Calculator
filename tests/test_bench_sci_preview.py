@@ -18,6 +18,20 @@ import bench_sci_preview as bench
 FAKE_QALC = """import os
 import sys
 
+ANSWERS = {
+    "1+1": "2",
+    "2+3": "5",
+    "10*20+5": "205",
+    "sin(30)+cos(60)": "1",
+    "sqrt(144)+2^8": "268",
+    "50%+1.5": "2",
+    "6!/120": "6",
+    "log(1000)+ln(1)": "3",
+    "3.14159*2": "6.28318",
+    "(12+8)*(9-4)": "100",
+    "1000/8": "125",
+}
+
 log_path = os.environ["FAKE_QALC_LOG"]
 pid_path = os.environ["FAKE_QALC_PID"]
 with open(pid_path, "a", encoding="utf-8") as f:
@@ -29,7 +43,34 @@ for raw in sys.stdin:
         f.write(f"{line}\\n")
     if line.startswith("set "):
         continue
-    sys.stdout.write(f"ok:{line}\\n")
+    sys.stdout.write(f"{ANSWERS[line]}\\n")
+    sys.stdout.flush()
+"""
+
+ERR_CORPUS_QALC = """import sys
+for raw in sys.stdin:
+    line = raw.strip()
+    if line.startswith("set "):
+        continue
+    sys.stdout.write("2\\n" if line == "1+1" else "ERR\\n")
+    sys.stdout.flush()
+"""
+
+ERR_WARMUP_QALC = """import sys
+for raw in sys.stdin:
+    line = raw.strip()
+    if line.startswith("set "):
+        continue
+    sys.stdout.write("ERR\\n")
+    sys.stdout.flush()
+"""
+
+WRONG_ANSWER_QALC = """import sys
+for raw in sys.stdin:
+    line = raw.strip()
+    if line.startswith("set "):
+        continue
+    sys.stdout.write("2\\n" if line == "1+1" else "999\\n")
     sys.stdout.flush()
 """
 
@@ -93,12 +134,26 @@ class BenchSciPreviewTests(unittest.TestCase):
             self.assertEqual(len(pids), 1, f"expected single persistent qalc process, got {pids}")
             self.assertEqual(queries[:2], ["set angle deg", "1+1"])
             self.assertEqual(queries[2:], bench.CORPUS)
-            self.assertEqual(answers, [f"ok:{e}" for e in bench.CORPUS])
+            self.assertEqual(answers, [str(v) for v in bench.EXPECTED_ANSWERS])
             self.assertTrue(math.isfinite(med_ms) and med_ms >= 0.0)
             self.assertTrue(math.isfinite(max_ms) and max_ms >= med_ms)
         with mock.patch.object(bench, "_run_persistent_pipe", return_value=(1.0, 2.0, [])) as mock_pipe:
             self.assertEqual(bench.run_qalculate("qalc", timeout_s=2.5), (1.0, 2.0))
             mock_pipe.assert_called_once_with(["qalc", "-t"], timeout_s=2.5)
+
+    def test_persistent_pipe_rejects_err_and_wrong_answers(self):
+        cases = (
+            ("corpus_err", ERR_CORPUS_QALC),
+            ("warmup_err", ERR_WARMUP_QALC),
+            ("wrong_numeric", WRONG_ANSWER_QALC),
+        )
+        for name, script in cases:
+            with self.subTest(case=name):
+                with tempfile.TemporaryDirectory() as tmp:
+                    bad_py = Path(tmp) / "bad_qalc.py"
+                    _write_script(bad_py, script)
+                    with self.assertRaises(ValueError):
+                        bench._run_persistent_pipe([sys.executable, str(bad_py)], timeout_s=5.0)
 
     def test_persistent_pipe_times_out_and_kills_stalled_process(self):
         for name, script in (("warmup", STALL_WARMUP_QALC), ("mid_corpus", STALL_MID_CORPUS_QALC)):
