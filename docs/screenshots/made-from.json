@@ -2,25 +2,31 @@
   "history": {
     "dark": "31cf92313c17bc8850910c83b5695f56244c8fb5304b67c2e864685edd684180",
     "light": "7c55523ae84ff7beeb1a138303586dc50e8416ecf6d9fa038d3404bbddafb227",
-    "program": "ce1b22fe7cc776f00d172e66e36d50f996e8b1cd7fcbf55fa9db05d6419206fe",
+    "program": "de06ca3f81ac09eba48354a86294d84943e2ca20b3aa2252ee295301944584d3",
     "scale": 200
   },
   "keep-on-top": {
     "dark": "cb44ce6c99504a350fdda7d0c592d9ec06a8930bccf53f847ee5f262613ce952",
     "light": "39766e0962af32072066cc08f0078c6abecf6c771a8cc42c9fdfa27f9118616c",
-    "program": "ce1b22fe7cc776f00d172e66e36d50f996e8b1cd7fcbf55fa9db05d6419206fe",
+    "program": "de06ca3f81ac09eba48354a86294d84943e2ca20b3aa2252ee295301944584d3",
+    "scale": 200
+  },
+  "programmer": {
+    "dark": "f0449eb61ffe976a408495473f1ddf48a68f00f4f832a01408cb2305bf6455b6",
+    "light": "6f37a82a41e7d3f1b0fafa6c6b6bbc55cb43a406c406485af81a64bcd45f22bd",
+    "program": "de06ca3f81ac09eba48354a86294d84943e2ca20b3aa2252ee295301944584d3",
     "scale": 200
   },
   "scientific": {
     "dark": "cf21555b7a4a3feb3286b63ecc7889e00db55ce6b0c027ee477b7193d8b7800d",
     "light": "483eb982fdd7be1138c6245d7699119996aa15f2eb34f58a0c7ccba38f6e62ea",
-    "program": "ce1b22fe7cc776f00d172e66e36d50f996e8b1cd7fcbf55fa9db05d6419206fe",
+    "program": "de06ca3f81ac09eba48354a86294d84943e2ca20b3aa2252ee295301944584d3",
     "scale": 200
   },
   "standard": {
     "dark": "6670778e9842352a21355a7c4f261fb8e3db013803076f9448b931bfc0c25a16",
     "light": "08c29f05211ee9969de2dfccd24c925b274651deaad6dab47ed25b2e24c51ed2",
-    "program": "ce1b22fe7cc776f00d172e66e36d50f996e8b1cd7fcbf55fa9db05d6419206fe",
+    "program": "de06ca3f81ac09eba48354a86294d84943e2ca20b3aa2252ee295301944584d3",
     "scale": 200
   }
 }

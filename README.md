@@ -67,6 +67,12 @@ A calculator for Windows 11 and Impossible OS: exact sums, one small file, no wa
 </picture>
 
 <picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/programmer-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/programmer-light.png">
+  <img alt="The Programmer page of Calculator: FF00 OR 2A = over FF2A in HEX with simultaneous HEX, DEC, OCT and BIN values, word-size and signedness controls, and the six-column programmer keypad." src="docs/screenshots/programmer-light.png" width="400">
+</picture>
+
+<picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/keep-on-top-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/keep-on-top-light.png">
   <img alt="The small window of Calculator that stays in front of other windows: the result 1,435.20 over the keys of a plain sum, and a button in the title bar that goes back." src="docs/screenshots/keep-on-top-light.png" width="248">
@@ -86,7 +92,7 @@ The Standard page works. The others are being built, in the order of [the plan](
 | --- | :---: | --- |
 | Standard | ✅ | Sums, percent, reciprocal, square, root and memory, by mouse, touch, pen and keyboard. |
 | Scientific | ✅ | Expressions, roots, powers, logarithms, trigonometry and radians, with a caret you can move anywhere. |
-| Programmer | 🚧 | Opens and takes typed decimal digits. Its keys, bases and bits are not there yet. |
+| Programmer | ✅ | Four bases at once, word sizes, bitwise and shift operations, and a 64-bit toggle grid. |
 | Date calculation | 🚧 | Opens with its heading only. Its fields are not there yet; the arithmetic is done and tested. |
 | Converter | 📋 | Not in the window yet. The units are done and tested. |
 | Settings | 📋 | Not in the window yet. |

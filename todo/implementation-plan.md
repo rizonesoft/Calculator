@@ -52,7 +52,7 @@ Sections: 35 | Checklist items: 232
 | [ ]    | D01 T02 §14 | Navigation pane                             | display-session, nav              | 6     |
 | [x]    | D01 T02 §15 | History and memory pane                     | display-session, scroll           | 14    |
 | [x]    | D01 T02 §16 | Scientific                                  | display-session, text             | 7     |
-| [ ]    | D01 T02 §17 | Programmer                                  | display-session, menus            | 9     |
+| [x]    | D01 T02 §17 | Programmer                                  | display-session, menus            | 9     |
 | [ ]    | D01 T02 §18 | Converter                                   | display-session, menus            | 6     |
 | [ ]    | D01 T02 §19 | Date calculation                            | display-session, dates, menus     | 6     |
 | [ ]    | D01 T02 §20 | Settings                                    | display-session, settings         | 6     |
@@ -95,6 +95,6 @@ Sections: 8 | Checklist items: 29
 | [ ]    | D01 T02 §37 | Programmer carry indicator          | operator, display-session | 3     |
 | [ ]    | D01 T02 §38 | Programmer persistent shift mode    | operator, display-session | 3     |
 
-Progress: 27/54 verified sections, 8 withdrawn, 4 ready to run now.
+Progress: 28/54 verified sections, 8 withdrawn, 3 ready to run now.
 
-Checklist: 192/320 items completed (includes Commit items).
+Checklist: 193/320 items completed (includes Commit items).

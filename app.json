@@ -54,6 +54,10 @@
         "alt": "The Scientific page of Calculator: the expression sin(30)+√(16)×2^3 = over its result 32.5 in DEG, a row of memory keys, and the six-column scientific keypad."
       },
       {
+        "name": "programmer",
+        "alt": "The Programmer page of Calculator: FF00 OR 2A = over FF2A in HEX with simultaneous HEX, DEC, OCT and BIN values, word-size and signedness controls, and the six-column programmer keypad."
+      },
+      {
         "name": "keep-on-top",
         "alt": "The small window of Calculator that stays in front of other windows: the result 1,435.20 over the keys of a plain sum, and a button in the title bar that goes back."
       }
