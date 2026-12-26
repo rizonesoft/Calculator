@@ -5306,6 +5306,109 @@ static void scientific_undo_redo_tests(void) {
     key(&w, 'Y', IM_MOD_CTRL);
     TEST(a.sci.finished && txt_eq(a.shown, "4.5") && history_count(&a.history) == hc + 1);
 
+    /* 2b. Uninterrupted 20-step mixed round trip verifying exact undo and redo of every field. */
+    {
+        typedef struct {
+            char text[SCI_MAX_EXPRESSION + 1];
+            char shown[sizeof a.shown];
+            size_t caret, error_pos;
+            Angle angle;
+            bool finished, has_error_pos;
+            int error;
+        } StepSnap;
+        static StepSnap steps[21];
+        key(&w, 27, 0);
+        scientific_free_undo(&a);
+        history_clear(&a.history);
+        TEST(a.sci.angle == ANGLE_DEG && scientific_undo_count(&a) == 0 && scientific_redo_count(&a) == 0);
+        int k = 0;
+        #define SAVE_STEP(idx) do { \
+            int _si = (idx); \
+            txt_set(steps[_si].text, sizeof steps[_si].text, a.sci.text); \
+            txt_set(steps[_si].shown, sizeof steps[_si].shown, a.shown); \
+            steps[_si].caret = a.sci.caret; \
+            steps[_si].error_pos = a.sci.error_pos; \
+            steps[_si].angle = a.sci.angle; \
+            steps[_si].finished = a.sci.finished; \
+            steps[_si].has_error_pos = a.sci.has_error_pos; \
+            steps[_si].error = a.sci.error; \
+        } while (0)
+        #define CHECK_STEP(idx) do { \
+            int _ci = (idx); \
+            TEST(txt_eq(a.sci.text, steps[_ci].text) && \
+                 txt_eq(a.shown, steps[_ci].shown) && \
+                 a.sci.caret == steps[_ci].caret && \
+                 a.sci.error_pos == steps[_ci].error_pos && \
+                 a.sci.angle == steps[_ci].angle && \
+                 a.sci.finished == steps[_ci].finished && \
+                 a.sci.has_error_pos == steps[_ci].has_error_pos && \
+                 a.sci.error == steps[_ci].error); \
+        } while (0)
+        SAVE_STEP(0);
+        type(&w, "2"); SAVE_STEP(++k);
+        type(&w, "+"); SAVE_STEP(++k);
+        im_number_format rt_fmt = a.format;
+        for (int d = 0; d < 10; d++) txt_set(a.format.digits[d], sizeof a.format.digits[d], ar_d[d]);
+        w.event(&w, &(im_event){.kind = IM_TEXT_INPUT, .codepoint = 0x0663}); /* '٣' -> '3' */
+        a.format = rt_fmt;
+        scientific_present(&a);
+        SAVE_STEP(++k);
+        key(&w, 13, 0); SAVE_STEP(++k); /* 4: Equals -> "5", History[0] = "2+3" DEG */
+        TEST(a.sci.finished && txt_eq(a.shown, "5"));
+        key(&w, 39, 0); SAVE_STEP(++k); /* 5: Right reopens finished expr with caret at end */
+        TEST(!a.sci.finished && txt_eq(a.sci.text, "2+3") && a.sci.caret == 3);
+        type(&w, "+"); SAVE_STEP(++k); /* 6 */
+        click(&w, 15); SAVE_STEP(++k); /* 7: √( compound insert */
+        type(&w, "1"); SAVE_STEP(++k); /* 8 */
+        type(&w, "6"); SAVE_STEP(++k); /* 9 */
+        w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 'K', .mods = IM_MOD_CTRL}); /* 10: π */
+        w.event(&w, &(im_event){.kind = IM_KEY_UP, .key = 'K'});
+        SAVE_STEP(++k);
+        key(&w, 8, 0); SAVE_STEP(++k); /* 11: Backspace removes π */
+        type(&w, "+"); SAVE_STEP(++k); /* 12: "2+3+√(16+" */
+        key(&w, 13, 0); SAVE_STEP(++k); /* 13: Equals -> CALC_UNFINISHED */
+        TEST(a.sci.error == CALC_UNFINISHED && a.sci.has_error_pos);
+        TEST(scientific_click_result(&w, 100)); SAVE_STEP(++k); /* 14: clear error diagnostic */
+        TEST(!a.sci.error && !a.sci.has_error_pos);
+        key(&w, 27, 0); SAVE_STEP(++k); /* 15: Escape Clear */
+        txt_set(clipboard, sizeof clipboard, "sin(90)");
+        key(&w, 'V', IM_MOD_CTRL); SAVE_STEP(++k); /* 16: Paste */
+        click(&w, PAGE_ACTION); SAVE_STEP(++k); /* 17: DEG -> RAD */
+        TEST(a.sci.angle == ANGLE_RAD);
+        key(&w, 13, 0); SAVE_STEP(++k); /* 18: Equals in RAD, History[0]="sin(90)" RAD, [1]="2+3" DEG */
+        TEST(a.sci.finished && !txt_eq(a.shown, "1") && history_count(&a.history) == 2);
+        if (!a.pane.open) key(&w, 'H', IM_MOD_ALT);
+        a.pane.tab = PANE_TAB_HISTORY;
+        TEST(paint_at(&w, 100));
+        a.pane.has_focus = true;
+        a.pane.focus_part = PANE_PART_ENTRY;
+        a.pane.focus_index = 1;
+        key(&w, 13, 0); /* 19: recall DEG History entry "2+3" */
+        a.pane.has_focus = false;
+        if (a.pane.open) key(&w, 'H', IM_MOD_ALT);
+        TEST(a.sci.angle == ANGLE_DEG && txt_eq(a.sci.text, "2+3"));
+        SAVE_STEP(++k);
+        type(&w, "+"); SAVE_STEP(++k); /* 20 */
+        TEST(k == 20 && scientific_undo_count(&a) == 20 && scientific_redo_count(&a) == 0);
+        for (int i = 19; i >= 0; i--) {
+            key(&w, 'Z', IM_MOD_CTRL);
+            CHECK_STEP(i);
+        }
+        TEST(scientific_undo_count(&a) == 0 && scientific_redo_count(&a) == 20);
+        for (int i = 1; i <= 20; i++) {
+            if (i & 1) key(&w, 'Y', IM_MOD_CTRL);
+            else key(&w, 'Z', IM_MOD_CTRL | IM_MOD_SHIFT);
+            CHECK_STEP(i);
+        }
+        TEST(scientific_undo_count(&a) == 20 && scientific_redo_count(&a) == 0);
+        #undef SAVE_STEP
+        #undef CHECK_STEP
+        /* Restore finished "sin(30)+4" state expected by block 3. */
+        key(&w, 27, 0);
+        type(&w, "sin(30)+4");
+        key(&w, 13, 0);
+    }
+
     /* 3. Keyboard and pointer reopen of finished expression preserve undo/redo of prev_ans. */
     key(&w, 37, 0); /* Left reopens finished expression */
     TEST(!a.sci.finished && txt_eq(a.sci.text, "sin(30)+4"));
@@ -5342,6 +5445,74 @@ static void scientific_undo_redo_tests(void) {
     type(&w, "sin(90)");
     key(&w, 13, 0);
     TEST(a.sci.finished && txt_eq(a.shown, "1"));
+
+    /* 4b. Scientific History recall angle transaction, heading update, rollback on calculator_row failure,
+     *     undo/redo, and trig agreement. */
+    {
+        #define ANGLE_HEADING(app_ptr) ({ \
+            const char *_ah = NULL; \
+            for (int _ai = 0; _ai < (app_ptr)->row.count; _ai++) { \
+                if ((app_ptr)->row.items[_ai].control == PAGE_ACTION) { _ah = (app_ptr)->row.items[_ai].text; break; } \
+            } \
+            _ah; \
+        })
+        history_clear(&a.history);
+        click(&w, PAGE_ACTION); /* DEG -> RAD */
+        TEST(a.sci.angle == ANGLE_RAD && ANGLE_HEADING(&a) && txt_eq(ANGLE_HEADING(&a), "RAD"));
+        key(&w, 27, 0);
+        type(&w, "sin(90)");
+        key(&w, 13, 0);
+        TEST(a.sci.finished && !txt_eq(a.shown, "1")); /* History[0] is RAD sin(90) */
+        click(&w, PAGE_ACTION); /* RAD -> DEG */
+        key(&w, 27, 0);
+        type(&w, "5+51");
+        key(&w, 'Z', IM_MOD_CTRL); /* "5+5" in DEG with redo="5+51" */
+        TEST(a.sci.angle == ANGLE_DEG && txt_eq(a.sci.text, "5+5") &&
+             ANGLE_HEADING(&a) && txt_eq(ANGLE_HEADING(&a), "DEG"));
+        size_t uc_hr = scientific_undo_count(&a), rc_hr = scientific_redo_count(&a);
+        TEST(uc_hr > 0 && rc_hr == 1);
+        if (!a.pane.open) key(&w, 'H', IM_MOD_ALT);
+        a.pane.tab = PANE_TAB_HISTORY;
+        TEST(paint_at(&w, 100));
+        a.pane.has_focus = true;
+        a.pane.focus_part = PANE_PART_ENTRY;
+        a.pane.focus_index = 0;
+        /* Inject calculator_row failure during History recall; verify full atomic rollback. */
+        im_font saved_semi = a.semibold;
+        im_font_fallback saved_fb = a.fallback;
+        a.semibold = (im_font){0};
+        a.fallback = (im_font_fallback){0};
+        key(&w, 13, 0);
+        a.semibold = saved_semi;
+        a.fallback = saved_fb;
+        TEST(a.sci.angle == ANGLE_DEG && txt_eq(a.sci.text, "5+5") &&
+             ANGLE_HEADING(&a) && txt_eq(ANGLE_HEADING(&a), "DEG") &&
+             scientific_undo_count(&a) == uc_hr && scientific_redo_count(&a) == rc_hr &&
+             a.notice && txt_eq(a.notice, calc_error_text(CALC_MEMORY)));
+        /* Retry History recall with valid fonts; verify RAD heading, undo/redo, and trig results. */
+        key(&w, 13, 0);
+        a.pane.has_focus = false;
+        TEST(a.sci.angle == ANGLE_RAD && txt_eq(a.sci.text, "sin(90)") &&
+             ANGLE_HEADING(&a) && txt_eq(ANGLE_HEADING(&a), "RAD") &&
+             scientific_redo_count(&a) == 0);
+        key(&w, 'Z', IM_MOD_CTRL);
+        TEST(a.sci.angle == ANGLE_DEG && txt_eq(a.sci.text, "5+5") &&
+             ANGLE_HEADING(&a) && txt_eq(ANGLE_HEADING(&a), "DEG"));
+        key(&w, 'Y', IM_MOD_CTRL);
+        TEST(a.sci.angle == ANGLE_RAD && txt_eq(a.sci.text, "sin(90)") &&
+             ANGLE_HEADING(&a) && txt_eq(ANGLE_HEADING(&a), "RAD"));
+        key(&w, 13, 0); /* Evaluate sin(90) in RAD */
+        TEST(a.sci.finished && !txt_eq(a.shown, "1"));
+        key(&w, 'Z', IM_MOD_CTRL); /* back to unre-evaluated sin(90) RAD */
+        key(&w, 'Z', IM_MOD_CTRL); /* back to "5+5" DEG */
+        TEST(a.sci.angle == ANGLE_DEG && ANGLE_HEADING(&a) && txt_eq(ANGLE_HEADING(&a), "DEG"));
+        if (a.pane.open) key(&w, 'H', IM_MOD_ALT);
+        key(&w, 27, 0);
+        type(&w, "sin(90)");
+        key(&w, 13, 0);
+        TEST(a.sci.finished && txt_eq(a.shown, "1"));
+        #undef ANGLE_HEADING
+    }
 
     /* 5. Clicking error result clears error reversibly with exact error_pos/has_error_pos restoration. */
     key(&w, 27, 0);
@@ -5420,7 +5591,29 @@ static void scientific_undo_redo_tests(void) {
     key(&w, 'Z', IM_MOD_CTRL);
     TEST(a.sci.finished && txt_eq(a.shown, "42"));
 
-    /* 9. OOM failure injection on both ans and prev_ans copies during undo/redo with populated stacks. */
+    /* 9. OOM failure injection: formatting OOM never blanks a.shown, and capture OOM across both
+     *    ans (allocs 1-2) and prev_ans (allocs 3-4) preserves exact state and stack contents on undo/redo/edit. */
+    {
+        int capture_refused = 0, restore_ok = 0;
+        for (int fail = 1; fail <= 12; fail++) {
+            key(&w, 27, 0);
+            type(&w, "2+3");
+            key(&w, 13, 0);
+            type(&w, "1");
+            TEST(txt_eq(a.sci.text, "1"));
+            calc_fail_allocation(fail, true);
+            key(&w, 'Z', IM_MOD_CTRL);
+            calc_fail_allocation(0, false);
+            if (!a.sci.finished) {
+                TEST(txt_eq(a.sci.text, "1") && a.notice && txt_eq(a.notice, calc_error_text(CALC_MEMORY)));
+                capture_refused++;
+            } else {
+                TEST(txt_eq(a.shown, "5") && !a.notice);
+                restore_ok++;
+            }
+        }
+        TEST(capture_refused > 0 && restore_ok > 0);
+    }
     key(&w, 27, 0);
     type(&w, "2+3");
     key(&w, 13, 0);
@@ -5429,17 +5622,31 @@ static void scientific_undo_redo_tests(void) {
     type(&w, "+");
     key(&w, 'Z', IM_MOD_CTRL); /* restore finished state with has_prev_ans = true and populate redo */
     TEST(scientific_undo_count(&a) > 0 && scientific_redo_count(&a) > 0 && a.sci.has_prev_ans);
-    size_t uc_oom = scientific_undo_count(&a), rc_oom = scientific_redo_count(&a);
-    calc_fail_allocation(1, true); /* ans copy */
-    key(&w, 'Z', IM_MOD_CTRL);
-    calc_fail_allocation(0, false);
-    TEST(scientific_undo_count(&a) == uc_oom && scientific_redo_count(&a) == rc_oom &&
-         a.notice && txt_eq(a.notice, calc_error_text(CALC_MEMORY)));
-    calc_fail_allocation(2, true); /* prev_ans copy */
-    key(&w, 'Y', IM_MOD_CTRL);
-    calc_fail_allocation(0, false);
-    TEST(scientific_undo_count(&a) == uc_oom && scientific_redo_count(&a) == rc_oom &&
-         a.notice && txt_eq(a.notice, calc_error_text(CALC_MEMORY)));
+    {
+        size_t uc_oom = scientific_undo_count(&a), rc_oom = scientific_redo_count(&a);
+        char undo_top[SCI_MAX_EXPRESSION + 1], redo_top[SCI_MAX_EXPRESSION + 1];
+        char cur_text[SCI_MAX_EXPRESSION + 1], cur_shown[sizeof a.shown];
+        txt_set(undo_top, sizeof undo_top, scientific_undo_top(&a)->text);
+        txt_set(redo_top, sizeof redo_top, scientific_redo_top(&a)->text);
+        txt_set(cur_text, sizeof cur_text, a.sci.text);
+        txt_set(cur_shown, sizeof cur_shown, a.shown);
+        bool cur_finished = a.sci.finished, cur_has_prev = a.sci.has_prev_ans;
+        for (int fail = 1; fail <= 4; fail++) {
+            for (int op = 0; op < 3; op++) {
+                calc_fail_allocation(fail, true);
+                if (op == 0) key(&w, 'Z', IM_MOD_CTRL);
+                else if (op == 1) key(&w, 'Y', IM_MOD_CTRL);
+                else type(&w, "1");
+                calc_fail_allocation(0, false);
+                TEST(scientific_undo_count(&a) == uc_oom && scientific_redo_count(&a) == rc_oom &&
+                     scientific_undo_top(&a) && txt_eq(scientific_undo_top(&a)->text, undo_top) &&
+                     scientific_redo_top(&a) && txt_eq(scientific_redo_top(&a)->text, redo_top) &&
+                     txt_eq(a.sci.text, cur_text) && txt_eq(a.shown, cur_shown) &&
+                     a.sci.finished == cur_finished && a.sci.has_prev_ans == cur_has_prev &&
+                     a.notice && txt_eq(a.notice, calc_error_text(CALC_MEMORY)));
+            }
+        }
+    }
 
     /* 10. Shortcut focus and failure matrix: pane-focused Ctrl+Z/Ctrl+Y/Ctrl+Shift+Z, empty-stack fallback,
      *     failed restore (no pane fallback), empty redo, held/repeat guards, and text suppression. */
@@ -5458,22 +5665,51 @@ static void scientific_undo_redo_tests(void) {
     TEST(history_count(&a.history) == h_before_rm - 1);
     /* Populate Scientific undo & redo while pane is open. */
     a.pane.has_focus = false;
-    type(&w, "12");
-    key(&w, 'Z', IM_MOD_CTRL); /* redo has "12", undo has "1" */
-    TEST(scientific_undo_count(&a) > 0 && scientific_redo_count(&a) > 0);
-    /* Pane focused: Ctrl+Y and Ctrl+Shift+Z are suppressed; Ctrl+Z undoes pane removal! */
+    type(&w, "1234");
+    key(&w, 'Z', IM_MOD_CTRL);
+    key(&w, 'Z', IM_MOD_CTRL); /* text="12", undo has 2+, redo has 2 ("123","1234") */
+    TEST(txt_eq(a.sci.text, "12") && scientific_undo_count(&a) >= 2 && scientific_redo_count(&a) == 2);
+    /* Unfocused Scientific: held/repeated key-down fires only once and accompanying IM_TEXT_INPUT is eaten. */
+    w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 'Z', .mods = IM_MOD_CTRL});
+    w.event(&w, &(im_event){.kind = IM_TEXT_INPUT, .codepoint = 0x1a, .mods = IM_MOD_CTRL});
+    w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 'Z', .mods = IM_MOD_CTRL, .key_repeat = true});
+    w.event(&w, &(im_event){.kind = IM_TEXT_INPUT, .codepoint = '9'});
+    w.event(&w, &(im_event){.kind = IM_KEY_UP, .key = 'Z'});
+    TEST(txt_eq(a.sci.text, "1"));
+    w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 'Y', .mods = IM_MOD_CTRL});
+    w.event(&w, &(im_event){.kind = IM_TEXT_INPUT, .codepoint = 0x19, .mods = IM_MOD_CTRL});
+    w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 'Y', .mods = IM_MOD_CTRL, .key_repeat = true});
+    w.event(&w, &(im_event){.kind = IM_TEXT_INPUT, .codepoint = '9'});
+    w.event(&w, &(im_event){.kind = IM_KEY_UP, .key = 'Y'});
+    TEST(txt_eq(a.sci.text, "12"));
+    w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 'Z', .mods = IM_MOD_CTRL | IM_MOD_SHIFT});
+    w.event(&w, &(im_event){.kind = IM_TEXT_INPUT, .codepoint = 0x1a, .mods = IM_MOD_CTRL | IM_MOD_SHIFT});
+    w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 'Z', .mods = IM_MOD_CTRL | IM_MOD_SHIFT, .key_repeat = true});
+    w.event(&w, &(im_event){.kind = IM_TEXT_INPUT, .codepoint = '9'});
+    w.event(&w, &(im_event){.kind = IM_KEY_UP, .key = 'Z'});
+    TEST(txt_eq(a.sci.text, "123"));
+    /* Pane focused: Ctrl+Y and Ctrl+Shift+Z suppress repeats & text; Ctrl+Z undoes pane removal once. */
     a.pane.has_focus = true;
     size_t rc_pf = scientific_redo_count(&a);
-    a.skip_text = false;
     w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 'Y', .mods = IM_MOD_CTRL});
-    TEST(a.skip_text && scientific_redo_count(&a) == rc_pf);
+    w.event(&w, &(im_event){.kind = IM_TEXT_INPUT, .codepoint = '9'});
+    w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 'Y', .mods = IM_MOD_CTRL, .key_repeat = true});
+    w.event(&w, &(im_event){.kind = IM_TEXT_INPUT, .codepoint = '9'});
     w.event(&w, &(im_event){.kind = IM_KEY_UP, .key = 'Y'});
-    a.skip_text = false;
+    TEST(txt_eq(a.sci.text, "123") && scientific_redo_count(&a) == rc_pf);
     w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 'Z', .mods = IM_MOD_CTRL | IM_MOD_SHIFT});
-    TEST(a.skip_text && scientific_redo_count(&a) == rc_pf);
+    w.event(&w, &(im_event){.kind = IM_TEXT_INPUT, .codepoint = '9'});
+    w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 'Z', .mods = IM_MOD_CTRL | IM_MOD_SHIFT, .key_repeat = true});
+    w.event(&w, &(im_event){.kind = IM_TEXT_INPUT, .codepoint = '9'});
     w.event(&w, &(im_event){.kind = IM_KEY_UP, .key = 'Z'});
-    key(&w, 'Z', IM_MOD_CTRL);
-    TEST(history_count(&a.history) == h_before_rm && scientific_redo_count(&a) == rc_pf);
+    TEST(txt_eq(a.sci.text, "123") && scientific_redo_count(&a) == rc_pf);
+    w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 'Z', .mods = IM_MOD_CTRL});
+    w.event(&w, &(im_event){.kind = IM_TEXT_INPUT, .codepoint = '9'});
+    w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 'Z', .mods = IM_MOD_CTRL, .key_repeat = true});
+    w.event(&w, &(im_event){.kind = IM_TEXT_INPUT, .codepoint = '9'});
+    w.event(&w, &(im_event){.kind = IM_KEY_UP, .key = 'Z'});
+    TEST(history_count(&a.history) == h_before_rm && txt_eq(a.sci.text, "123") &&
+         scientific_redo_count(&a) == rc_pf);
     /* Unfocused Scientific: failed OOM restore does NOT fall back to pane! */
     a.pane.has_focus = true;
     key(&w, 46, 0); /* remove again so pane undo is live */
@@ -5495,13 +5731,20 @@ static void scientific_undo_redo_tests(void) {
     if (a.pane.open) key(&w, 'H', IM_MOD_ALT);
 
     /* 11. Long expression visible caret recovery on undo/redo. */
+    if (a.pane.open) key(&w, 'H', IM_MOD_ALT);
+    TEST(!a.pane.open);
+    a.width = pages[SCIENTIFIC_PAGE].width;
+    a.height = pages[SCIENTIFIC_PAGE].height;
+    a.dpi = 96;
     key(&w, 27, 0);
-    for (int i = 0; i < 40; i++) type(&w, "1");
+    for (int i = 0; i < 120; i++) type(&w, "1");
+    TEST(a.sci.length == 120 && a.overflow > 0 && a.scroll == 0);
     key(&w, 'Z', IM_MOD_CTRL);
+    TEST(a.overflow > 0);
     key(&w, 36, 0); /* Home: scroll to start */
-    TEST(a.sci.caret == 0);
+    TEST(a.sci.caret == 0 && a.scroll > 0);
     key(&w, 'Y', IM_MOD_CTRL); /* redo restores end caret and fits scroll */
-    TEST(a.sci.caret == 40 && a.scroll == 0);
+    TEST(a.sci.caret == 120 && a.overflow > 0 && a.scroll == 0);
 
     calculator_free(&a);
     TEST(calc_live_bytes() == 0 && im_window_open_count() == 0);

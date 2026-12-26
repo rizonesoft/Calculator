@@ -499,6 +499,8 @@ void scientific_present(Calculator *a) {
         scientific_format_expr(&a->format, a->sci.text, a->sci.length, a->expression, sizeof a->expression, NULL);
         txt_cat(a->expression, sizeof a->expression, " =");
         calculator_format_value(&a->format, &a->sci.ans, 0, a->shown, sizeof a->shown);
+        if (!a->shown[0] && a->sci.display[0])
+            calculator_format_text(&a->format, a->sci.display, a->shown, sizeof a->shown);
         a->scroll = 0;
         a->overflow = 0;
     } else if (a->sci.error) {
