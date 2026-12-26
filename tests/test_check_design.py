@@ -198,6 +198,26 @@ class Compare(unittest.TestCase):
             self.assertEqual(eval_err("root(8,)", 7), {"msg": "Enter a number after ,", "start": 6, "end": 7, "caret": 7})
             self.assertEqual(eval_err("root(-8,2.5)", 12), {"msg": "Invalid input", "start": 8, "end": 11, "caret": 11})
             self.assertEqual(eval_err("sqrt(-1)", 8), {"msg": "sqrt requires value \u2265 0", "start": 5, "end": 7, "caret": 7})
+            # Multi-keystroke correction keeps the correction caret across inserts and backspaces.
+            page.get_by_role("button", name="Clear").click()
+            for label in ("sin", ")", "="):
+                page.get_by_role("button", name=label, exact=True).click()
+            self.assertEqual(page.locator(".res.sci-err").inner_text().strip(), "sin expects 1 argument")
+            for label in ("3", "0", "="):
+                page.get_by_role("button", name=label, exact=True).click()
+            self.assertEqual(page.locator(".expr").inner_text().strip(), "sin(30) =")
+            self.assertEqual(page.locator(".res").inner_text().strip(), "0.5")
+            page.evaluate("S.sci='foo(1)+2^3';S.done=false;S.err='';S.sciCaret=null;run('=');")
+            self.assertEqual(page.locator(".res.sci-err").inner_text().strip(), "Unknown function: foo")
+            page.evaluate("for (const k of ['\u232b','\u232b','\u232b','a','b','s','=']) run(k);")
+            self.assertEqual(page.locator(".expr").inner_text().strip(), "abs(1)+2^3 =")
+            self.assertEqual(page.locator(".res").inner_text().strip(), "9")
+            # ASCII * and / tokenize and diagnose consistently with native engine.
+            self.assertEqual(eval_err("2*", 2), {"msg": "Enter a number after \u00d7", "start": 1, "end": 2, "caret": 2})
+            self.assertEqual(eval_err("2/", 2), {"msg": "Enter a number after \u00f7", "start": 1, "end": 2, "caret": 2})
+            self.assertEqual(page.evaluate("evaluate('6*7', 3)"), "42")
+            self.assertEqual(page.evaluate("evaluate('8/2', 3)"), "4")
+            self.assertEqual(eval_err("8/0", 3), {"msg": "Cannot divide by zero", "start": 1, "end": 2, "caret": 2})
             page.evaluate("setState('Scientific error')")
             page.get_by_role("button", name="Switch degrees and radians").click()
             self.assertEqual(page.locator(".res.sci-err").count(), 0)
