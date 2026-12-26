@@ -61,7 +61,7 @@ title: "TODO-02 -- Calculator on Windows 11"
 | 25 | §25 | Every scale, contrast and size | §24, §10, §13, §18 | [ ] |
 | 26 | §26 | Answers to the OS roadmap | §25 | [ ] |
 | 27 | §27 | Endurance, notices and the archive | §23, §26 | [ ] |
-| 28 | §28 | The operator's look | §27 | [ ] |
+| 28 | §28 | The operator's look | §27, §32, §33, §36, §37, §38, §39, §40, §41 | [ ] |
 | 29 | §29 | Speed and resource limits | §10, §11, §31 | [x] |
 | 30 | §30 | Build and test on GitHub | §31 | [x] |
 | 31 | §31 | The SDK's shared limits | §10, §11 | [x] |
@@ -1254,39 +1254,47 @@ The SDK measures speed and resources of every program itself since 8a4589b7, on 
 
 ## 32. Per-entry memory arithmetic
 
-Windows Calculator offers direct `M+` and `M−` actions on each saved memory entry. Because `design/SPEC.md` and `design/calculator.html` do not currently show per-entry arithmetic buttons, adding visible controls requires operator design approval first.
+> **Started:** 2026-12-26T09:53Z
+
+Windows Calculator offers direct `M+` and `M−` actions on each saved memory entry. Because `design/SPEC.md` and `design/calculator.html` do not currently show per-entry arithmetic buttons, adding visible controls follows the design decision below.
 
 **Phase:** 99
-**Needs:** operator, display-session
+**Needs:** display-session
 **Surface:** yes
 **Fidelity:** `design/SPEC.md` "History and memory" and "Acceptance", `design/frames/`, `design/layout.json`.
 **Job:** update a specific saved memory value directly without recalling it first.
 **Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
 **Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
-**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; list mutations, overflow and allocation failure during pending per-entry actions.
+**Threat model:** Windows 11 on x64 through the pinned SDK on the single UI thread; mixed DPI from 100 to 300 percent and Windows larger text scaling; pointer, pen, touch long-press, and keyboard events in any order; Light, Dark, and all four High Contrast themes; Standard (including entering with fractional places and pending binary ops), Scientific (finished, unfinished, and incomplete/invalid expressions), and Programmer (signed/unsigned word widths) active operands; error-state disabling and refusal; empty-list and invalid-index refusal; overflow (`CALC_OVERFLOW`) and `CALC_MEMORY` allocation failure during snapshot, arithmetic, and undo; concurrent list mutations guarded by monotonic `list_gen`; and exact `Ctrl+Z` rollback of value and decimal precision (`places`) with zero leaked bytes (`calc_live_bytes() == 0`).
+
+**Corrected 2026-12-26:** Design direction decided by Oliver Grant, 26 December 2026, request 1798278062216699-f9183d (never attributed to Derick): follow `design/SPEC.md` and its tokens, Windows 11 Calculator where silent, otherwise the quietest form with no new colour, no new row moving keys, secondary text style, hit targets at least 32 DIP, and Light, Dark, and High Contrast; update `design/SPEC.md`, `design/calculator.html`, `design/frames/` and `design/layout.json` first, run the Claude Opus visual judge at real size, repair findings, then build.
+
+**Corrected 2026-12-26:** Contract grounded against `engine/memory.h`, `engine/memory.c`, `engine/standard.h`, `engine/standard.c`, `engine/expr.h`, `engine/expr.c`, `src/side_pane.h`, `src/side_pane.c`, `src/capture.c`, `design/SPEC.md`, and `design/calculator.html`: (1) Design geometry: `Memory actions` state showing a 4-button right-aligned strip below the memory value (`4 px` below, `4 px` gaps, `8 px` bottom padding) with four `32 x 32` DIP subtle buttons (`M+`, `M−`, `Copy`, `Remove`; `12 px` Semibold `M+`/`M−`, `16 px` SDK `Copy`/`Delete` icons), keeping the value at full row width (`207 DIP` in the `240 DIP` pane); `M+`/`M−` disabled in error states. (2) Engine APIs: `memory_update_at` and `memory_replace_at` in `engine/memory.h`/`.c`; `std_memory_at` in `engine/standard.h`/`.c`; `sci_memory_at` in `engine/expr.h`/`.c` (atomic on overflow, invalid index, empty list, error state, and `CALC_MEMORY`). (3) UI symbols: `PANE_PART_ACTION_ADD`, `PANE_PART_ACTION_SUB`, and `is_replace` (`PaneUndo`) in `src/side_pane.h`/`.c` (keeping `PANE_PART_ENTRY` before all action parts); `memory_entry_arith`, `pane_memory_arith_disabled`, `memory_action_size`, `action_rects_memory`, and `side_pane_undo` replace rollback in `src/side_pane.c`; `--design-state memory-actions` in `src/capture.c`. (4) Tests: `tests/engine_tests.c` and `tests/standard_tests.c` covering all modes, error-state disabled refusal, overflow/`CALC_MEMORY` rollback, `list_gen` stale-release cancellation, touch long-press, keyboard traversal (`Left`/`Right`/`Enter`/`Space`/`Escape`), History tab unchanged, `Ctrl+Z` rollback including after intervening `MS`, 100 to 300 percent DPI + `text_scale = 200` + Light/Dark/High Contrast, and `calc_live_bytes() == 0`.
 
 **Build order:**
 
 1. Approve the per-entry memory action layout in `design/`. Done when: `design/SPEC.md`, `design/calculator.html`, frames and `design/layout.json` specify `M+` and `M−` placement, sizing and states.
-2. Add per-entry arithmetic handling in `engine/memory.h` and `engine/memory.c`. Done when: `MEM_ADD` and `MEM_SUB` update the targeted index with exact arithmetic, per-entry decimal precision, and unchanged state on overflow or allocation failure.
+2. Add per-entry arithmetic handling in `engine/memory.h` and `engine/memory.c`. Done when: `MEM_ADD` and `MEM_SUBTRACT` update the targeted index with exact arithmetic, per-entry decimal precision, and unchanged state on overflow or allocation failure.
 3. Wire `M+` and `M−` controls in `src/side_pane.c` with mutation-gen guarding and `Ctrl+Z` undo. Done when: hover, keyboard focus, touch long-press and `Ctrl+Z` undo work without obscuring values or firing stale actions.
 4. Verify frames and tests. Done when: `check_native.py` and `standard-tests` pass in both themes and across 100 to 300 percent scaling.
 
-- [ ] Obtain operator approval and update `design/SPEC.md`, `design/calculator.html`, `design/frames/` and `design/layout.json` with per-entry `M+` and `M−` controls, hit targets at least 32 DIP high, and Light, Dark and High Contrast states. Done when: `design/check_design.py` passes on the updated design source and operator approval is recorded. Cheaper substitute: adding unapproved buttons directly in `src/side_pane.c`. Source: `docs/reviews/01-calculator/D01-T02-s15.md` gap 11.
-- [ ] Extend `engine/memory.h` and `engine/memory.c` to support exact per-entry `MEM_ADD` and `MEM_SUB` operations at any valid index while preserving list order, per-entry decimal precision (`places`), and monotonic generation updates, refusing overflow or allocation failure atomically. Done when: `engine-tests` proves add, subtract, duplicate indices, overflow, and allocation failure leave other entries untouched. Cheaper substitute: modifying only index 0 via `MR`/`M+`.
+- [ ] Update `design/SPEC.md`, `design/calculator.html`, `design/frames/` and `design/layout.json` per Oliver Grant's design decision (`1798278062216699-f9183d`) with per-entry `M+` and `M−` controls, hit targets at least 32 DIP high, and Light, Dark and High Contrast states. Done when: `design/check_design.py`, `scripts/design-lint.py`, and the Claude Opus visual judge (`docs/design-check-prompt.md`) pass (`DESIGN: clean`) on the updated design frames. Cheaper substitute: adding unapproved buttons directly in `src/side_pane.c`. Source: `docs/reviews/01-calculator/D01-T02-s15.md` gap 11.
+- [ ] Extend `engine/memory.h` and `engine/memory.c` (`memory_update_at`, `memory_replace_at`), `engine/standard.h`/`.c` (`std_memory_at`), and `engine/expr.h`/`.c` (`sci_memory_at`) to support exact per-entry `MEM_ADD` and `MEM_SUBTRACT` operations at any valid index while preserving list order, per-entry decimal precision (`places`), and monotonic generation updates, refusing overflow or allocation failure atomically. Done when: `engine-tests` proves add, subtract, duplicate indices, overflow, and allocation failure leave other entries untouched. Cheaper substitute: modifying only index 0 via `MR`/`M+`.
 - [ ] Add per-entry `M+` and `M−` controls and keyboard actions in `src/side_pane.c` using the existing hover, focus, and touch long-press action strip, guarded by the monotonic list-mutation generation counter, and extending `PaneUndo` so `Ctrl+Z` restores the prior value and precision. Done when: `standard-tests` proves live click, keyboard, long-press, stale-release cancellation, error-state refusal, and `Ctrl+Z` rollback on targeted memory rows. Cheaper substitute: omitting undo or mutation-generation guards.
-- [ ] Capture and verify `Memory pane` frames and behavioral checks across 100 to 300 percent scaling and Light, Dark, and High Contrast themes. Done when: `python3 tools/check_native.py "Memory pane" --below-title` exits 0 and `standard-tests` verifies values remain unobscured and targets stay at least 32 DIP high. Cheaper substitute: checking 100 percent Light only.
+- [ ] Capture and verify `Memory pane` and `Memory actions` frames and behavioral checks across 100 to 300 percent scaling and Light, Dark, and High Contrast themes. Done when: `python3 tools/check_native.py "Memory pane" "Memory actions" --below-title` exits 0, the Claude Opus visual judge returns `DESIGN: clean` on the native PNGs, and `standard-tests` verifies values remain unobscured and targets stay at least 32 DIP high. Cheaper substitute: checking 100 percent Light only.
 - [ ] Commit: `calculator: per-entry memory arithmetic`
 
-**Test checkpoint:** `python3 tools/check_native.py "Memory pane" --below-title` exits 0 on frames and layouts of the built program in both themes, and `python3 -m unittest tests.test_engine.Engine.test_engine tests.test_engine.Engine.test_standard` exits 0.
+**Test checkpoint:** Build fresh binaries with `bosun run -- python3 ../SDK/tools/app_build.py . --no-test`, run `python3 design/check_design.py`, `python3 scripts/design-lint.py`, and `python3 tools/check_native.py "Memory pane" "Memory actions" --below-title`, run `IMPOSSIBLE_BUILD=build/linux PATH="$PATH:/mnt/c/Python314:/mnt/c/Windows/System32" bosun run -- python3 -m unittest tests.test_engine.Engine.test_engine tests.test_engine.Engine.test_standard tests.test_surface tests.test_check_design tests.test_public -v`, and run `python3 scripts/todo-graph.py validate`.
 
 ## 33. Scientific live preview
 
 Qalculate! evaluates expressions while typing, whereas `design/SPEC.md` only shows a final result after Equals. Adding an optional live preview row changes the approved Scientific surface and needs operator design approval first.
 
 **Phase:** 99
-**Needs:** operator, display-session
+**Needs:** display-session
 **Surface:** yes
+
+**Corrected 2026-12-26:** Design direction decided by Oliver Grant, 26 December 2026, request 1798278062216699-f9183d (never attributed to Derick): follow `design/SPEC.md` and its tokens, Windows 11 Calculator where silent, otherwise the quietest form with no new colour, no new row moving keys, secondary text style, hit targets at least 32 DIP, and Light, Dark, and High Contrast; update `design/SPEC.md`, `design/calculator.html`, `design/frames/` and `design/layout.json` first, run the Claude Opus visual judge at real size, repair findings, then build.
 **Fidelity:** `design/SPEC.md` "Pages" and "Acceptance", `design/frames/scientific-light.png`, `design/frames/scientific-dark.png`, `design/layout.json`.
 **Job:** preview the result of a valid unfinished Scientific expression before pressing Equals.
 **Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
@@ -1394,8 +1402,10 @@ Scientific currently stores one-step undo snapshots for clear, paste, and recall
 `design/SPEC.md` line 113 limits Scientific error copy to the five generic engine messages (`Invalid input`, `Unfinished expression`, and so on). Adding specific actionable hints (missing operand, unknown function, wrong argument count, invalid domain) changes the approved design copy and needs operator approval first.
 
 **Phase:** 99
-**Needs:** operator, display-session
+**Needs:** display-session
 **Surface:** yes
+
+**Corrected 2026-12-26:** Design direction decided by Oliver Grant, 26 December 2026, request 1798278062216699-f9183d (never attributed to Derick): follow `design/SPEC.md` and its tokens, Windows 11 Calculator where silent, otherwise the quietest form with no new colour, no new row moving keys, secondary text style, hit targets at least 32 DIP, and Light, Dark, and High Contrast; update `design/SPEC.md`, `design/calculator.html`, `design/frames/` and `design/layout.json` first, run the Claude Opus visual judge at real size, repair findings, then build.
 **Fidelity:** `design/SPEC.md` "Pages" and "Acceptance", `design/frames/scientific-light.png`, `design/frames/scientific-dark.png`, `docs/design-proposals.md`.
 **Job:** tell the user what is wrong and how to fix it at the marked error position.
 **Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
@@ -1420,8 +1430,10 @@ Scientific currently stores one-step undo snapshots for clear, paste, and recall
 `design/frames/programmer-light.png` and `design/frames/programmer-bits-light.png` show no carry-flag indicator in the Programmer strip. Showing the current `prog.carry` bit cleanly for `RCL`/`RCR` inspection adds visible chrome beyond the approved design and needs operator approval first.
 
 **Phase:** 99
-**Needs:** operator, display-session
+**Needs:** display-session
 **Surface:** yes
+
+**Corrected 2026-12-26:** Design direction decided by Oliver Grant, 26 December 2026, request 1798278062216699-f9183d (never attributed to Derick): follow `design/SPEC.md` and its tokens, Windows 11 Calculator where silent, otherwise the quietest form with no new colour, no new row moving keys, secondary text style, hit targets at least 32 DIP, and Light, Dark, and High Contrast; update `design/SPEC.md`, `design/calculator.html`, `design/frames/` and `design/layout.json` first, run the Claude Opus visual judge at real size, repair findings, then build.
 **Fidelity:** `design/SPEC.md` "Pages" and "Acceptance", `design/frames/programmer-light.png`, `design/frames/programmer-dark.png`, `docs/design-proposals.md`.
 **Job:** let the user inspect the carry flag before and after `RCL` and `RCR`.
 **Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
@@ -1444,8 +1456,10 @@ Scientific currently stores one-step undo snapshots for clear, paste, and recall
 `src/programmer.c` currently opens the shift/rotate context menu on every arithmetic shift (`Asr`) or through-carry rotation (`RCL`, `RCR`). Making the chosen shift mode persistent across subsequent button clicks alters the approved design and needs operator approval first.
 
 **Phase:** 99
-**Needs:** operator, display-session
+**Needs:** display-session
 **Surface:** yes
+
+**Corrected 2026-12-26:** Design direction decided by Oliver Grant, 26 December 2026, request 1798278062216699-f9183d (never attributed to Derick): follow `design/SPEC.md` and its tokens, Windows 11 Calculator where silent, otherwise the quietest form with no new colour, no new row moving keys, secondary text style, hit targets at least 32 DIP, and Light, Dark, and High Contrast; update `design/SPEC.md`, `design/calculator.html`, `design/frames/` and `design/layout.json` first, run the Claude Opus visual judge at real size, repair findings, then build.
 **Fidelity:** `design/SPEC.md` "Pages" and "Acceptance", `design/frames/programmer-light.png`, `design/frames/programmer-dark.png`, `docs/design-proposals.md`.
 **Job:** let the user run repeated arithmetic shifts or through-carry rotations with one activation after selecting a shift mode.
 **Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
@@ -1468,8 +1482,10 @@ Scientific currently stores one-step undo snapshots for clear, paste, and recall
 Scientific multilevel undo and redo currently expose keyboard shortcuts (`Ctrl+Z`, `Ctrl+Y`, and `Ctrl+Shift+Z`) documented in `docs/guide/keys.md`, with no visible Undo or Redo command chrome in the approved Scientific design. Adding discoverable Undo and Redo commands with accessible names, shortcut labels, and live enabled states alters the approved Windows 11 Scientific surface and needs operator approval first.
 
 **Phase:** 99
-**Needs:** operator, display-session
+**Needs:** display-session
 **Surface:** yes
+
+**Corrected 2026-12-26:** Design direction decided by Oliver Grant, 26 December 2026, request 1798278062216699-f9183d (never attributed to Derick): follow `design/SPEC.md` and its tokens, Windows 11 Calculator where silent, otherwise the quietest form with no new colour, no new row moving keys, secondary text style, hit targets at least 32 DIP, and Light, Dark, and High Contrast; update `design/SPEC.md`, `design/calculator.html`, `design/frames/` and `design/layout.json` first, run the Claude Opus visual judge at real size, repair findings, then build.
 **Fidelity:** `design/SPEC.md` "Pages" and "Acceptance", `design/frames/scientific-light.png`, `design/frames/scientific-dark.png`, `docs/design-proposals.md`.
 **Job:** let the user discover and invoke Scientific Undo and Redo with accessible names, shortcut labels, and live enabled states.
 **Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
@@ -1493,8 +1509,10 @@ Scientific multilevel undo and redo currently expose keyboard shortcuts (`Ctrl+Z
 `D01 T02 §35` keeps the approved surface unchanged (`Surface: no`) while retrying busy clipboard requests asynchronously for up to 1.5 seconds. Adding a delayed, unobtrusive pending-retry indicator with an `Escape` cancellation hint alters `design/SPEC.md` and needs operator approval first.
 
 **Phase:** 99
-**Needs:** operator, display-session
+**Needs:** display-session
 **Surface:** yes
+
+**Corrected 2026-12-26:** Design direction decided by Oliver Grant, 26 December 2026, request 1798278062216699-f9183d (never attributed to Derick): follow `design/SPEC.md` and its tokens, Windows 11 Calculator where silent, otherwise the quietest form with no new colour, no new row moving keys, secondary text style, hit targets at least 32 DIP, and Light, Dark, and High Contrast; update `design/SPEC.md`, `design/calculator.html`, `design/frames/` and `design/layout.json` first, run the Claude Opus visual judge at real size, repair findings, then build.
 **Fidelity:** `design/SPEC.md` "Pages" and "Acceptance", `design/frames/standard-light.png`, `design/frames/standard-dark.png`, `docs/design-proposals.md`.
 **Job:** let the user see that a clipboard copy or paste retry is pending and that `Escape` cancels it without clearing the operand.
 **Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
@@ -1517,8 +1535,12 @@ Scientific multilevel undo and redo currently expose keyboard shortcuts (`Ctrl+Z
 `D01 T02 §35` reports the approved generic `"Paste unavailable"` message across materially different paste failures. Distinguishing unavailable, changed-during-retry, and oversized clipboard contents with actionable accessible guidance alters `design/SPEC.md` and needs operator approval first.
 
 **Phase:** 99
-**Needs:** operator, display-session
+**Needs:** display-session
 **Surface:** yes
+
+Heliograph: 1798278062216699-f9183d
+
+**Corrected 2026-12-26:** Design direction decided by Oliver Grant, 26 December 2026, request 1798278062216699-f9183d (never attributed to Derick): follow `design/SPEC.md` and its tokens, Windows 11 Calculator where silent, otherwise the quietest form with no new colour, no new row moving keys, secondary text style, hit targets at least 32 DIP, and Light, Dark, and High Contrast; update `design/SPEC.md`, `design/calculator.html`, `design/frames/` and `design/layout.json` first, run the Claude Opus visual judge at real size, repair findings, then build.
 **Fidelity:** `design/SPEC.md` "Pages" and "Acceptance", `design/frames/standard-light.png`, `design/frames/standard-dark.png`, `docs/design-proposals.md`.
 **Job:** tell the user why a clipboard paste was refused (unavailable, changed during retry, or oversized) with an actionable recovery cue.
 **Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
