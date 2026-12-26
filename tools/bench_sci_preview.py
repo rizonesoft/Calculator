@@ -1,7 +1,24 @@
 """Repeatable 10-expression Scientific live-preview latency benchmark.
 
-Runs the exact 10-expression corpus on Calculator (standard-tests.exe --controls)
-and compares with Qalculate! (qalc -t in DEG mode) when qalc is installed on PATH.
+Measures both Calculator's full UI event-to-painted interval (<100 ms budget)
+and its running-process engine-only sci_preview interval (microseconds) on the
+exact 10-expression corpus, and compares with a single persistent interactive
+Qalculate! session (`qalc -t` with `set angle deg` and a warmup expression
+before timing) when `qalc` is installed on PATH.
+
+Scope and host limits:
+- Inside scope on this host: repeatable 10-expression corpus timing both
+  Calculator's running-process engine sci_preview (median_us/max_us) and full UI
+  event-to-painted interval (median_ms/max_ms, <100 ms budget), plus the
+  persistent interactive qalc harness (single process, set angle deg, warmup
+  before timing, zero per-expression spawn bias) verified by
+  tests/test_bench_sci_preview.py.
+- Outside this unattended host's scope: (a) live qalc execution when qalc is
+  not installed (apt-cache policy qalc reports Installed: (none); unattended
+  runs cannot invoke sudo or install third-party software outside the repo per
+  local-tool-safety), and (b) synthetic input injection into Qalculate! Qt's
+  GUI on this workstation (forbidden by AGENTS.md Safety: injected input steals
+  the real mouse pointer even on a private desktop).
 """
 import os
 import re
@@ -18,6 +35,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from check_native import sdk_tools, windows_path
+
 CORPUS = [
     "2+3",
     "10*20+5",
@@ -32,6 +50,19 @@ CORPUS = [
 ]
 
 
+def _stop_process_tree(proc):
+    if proc.stdin is not None and not proc.stdin.closed:
+        proc.stdin.close()
+    if proc.poll() is None:
+        if os.name == "nt":
+            proc.kill()
+        else:
+            os.killpg(proc.pid, signal.SIGKILL)
+        proc.wait()
+    if proc.stdout is not None and not proc.stdout.closed:
+        proc.stdout.close()
+
+
 def run_calculator():
     build = ROOT / os.environ.get("IMPOSSIBLE_BUILD", "build/linux") / "standard-tests.exe"
     if not build.exists():
@@ -40,6 +71,7 @@ def run_calculator():
         cmd = [str(build), "--controls"]
         proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=180)
         out = proc.stdout or ""
+        rc = proc.returncode
     else:
         python = os.environ.get("WINDOWS_PYTHON", "python.exe")
         with tempfile.TemporaryDirectory() as temp:
@@ -59,44 +91,71 @@ def run_calculator():
                 proc.wait(timeout=210)
                 reader.join(timeout=5)
                 out = "".join(chunks)
+                rc = proc.returncode
             finally:
-                if proc.stdin is not None and not proc.stdin.closed:
-                    proc.stdin.close()
-                if proc.poll() is None:
-                    os.killpg(proc.pid, signal.SIGKILL)
-                    proc.wait()
-    if proc.returncode != 0:
-        raise SystemExit(f"standard-tests.exe --controls exited {proc.returncode}:\n{out}")
-    m = re.search(r"sci preview corpus \(10 exprs\): median_ms=(\d+) max_ms=(\d+)", out)
-    if not m:
-        raise SystemExit(f"benchmark line not found in standard-tests output:\n{out}")
-    return int(m.group(1)), int(m.group(2))
+                _stop_process_tree(proc)
+    if rc != 0:
+        raise SystemExit(f"standard-tests.exe --controls exited {rc}:\n{out}")
+    m_ui = re.search(r"sci preview corpus \(10 exprs\): median_ms=(\d+) max_ms=(\d+)", out)
+    if not m_ui:
+        raise SystemExit(f"UI benchmark line not found in standard-tests output:\n{out}")
+    m_eng = re.search(r"sci preview engine \(10 exprs\): median_us=(\d+) max_us=(\d+)", out)
+    if not m_eng:
+        raise SystemExit(f"engine benchmark line not found in standard-tests output:\n{out}")
+    return int(m_ui.group(1)), int(m_ui.group(2)), int(m_eng.group(1)), int(m_eng.group(2))
+
+
+def _read_answer(proc, expr):
+    while True:
+        line = proc.stdout.readline()
+        if line == "":
+            raise RuntimeError(f"qalc exited unexpectedly while evaluating {expr!r}")
+        stripped = line.strip()
+        if stripped:
+            return stripped
 
 
 def run_qalculate(qalc_bin):
+    proc = subprocess.Popen(
+        [qalc_bin, "-t"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+        bufsize=1,
+        start_new_session=(os.name != "nt"),
+    )
     dts = []
-    for expr in CORPUS:
-        t0 = time.monotonic()
-        subprocess.run(
-            [qalc_bin, "-t", "-s", "angle deg", expr],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            check=True,
-            timeout=10,
-        )
-        dts.append((time.monotonic() - t0) * 1000.0)
+    try:
+        proc.stdin.write("set angle deg\n")
+        proc.stdin.write("1+1\n")
+        proc.stdin.flush()
+        _read_answer(proc, "warmup 1+1")
+        for expr in CORPUS:
+            t0 = time.monotonic()
+            proc.stdin.write(expr + "\n")
+            proc.stdin.flush()
+            _read_answer(proc, expr)
+            dts.append((time.monotonic() - t0) * 1000.0)
+    finally:
+        _stop_process_tree(proc)
     return statistics.median(dts), max(dts)
 
 
 def main():
-    calc_med, calc_max = run_calculator()
-    print(f"Calculator (10 exprs, event-to-painted): median_ms={calc_med} max_ms={calc_max} (budget <100ms)")
-    if calc_max >= 100:
-        raise SystemExit(f"FAIL: Calculator worst-case {calc_max} ms >= 100 ms budget")
+    ui_med, ui_max, eng_med, eng_max = run_calculator()
+    print(f"Calculator (10 exprs, event-to-painted): median_ms={ui_med} max_ms={ui_max} (budget <100ms)")
+    print(f"Calculator (10 exprs, running-process engine): median_us={eng_med} max_us={eng_max}")
+    if ui_max >= 100:
+        raise SystemExit(f"FAIL: Calculator worst-case {ui_max} ms >= 100 ms budget")
     qalc_bin = shutil.which("qalc")
     if qalc_bin:
         q_med, q_max = run_qalculate(qalc_bin)
-        print(f"Qalculate! ({qalc_bin}, 10 exprs, qalc -t): median_ms={q_med:.1f} max_ms={q_max:.1f}")
+        print(
+            f"Qalculate! ({qalc_bin}, 10 exprs, persistent interactive qalc -t): "
+            f"median_ms={q_med:.3f} max_ms={q_max:.3f} "
+            f"(median_us={q_med * 1000.0:.0f} max_us={q_max * 1000.0:.0f})"
+        )
     else:
         print("Qalculate! (qalc): unavailable on this host (not installed); comparative speed not claimed")
     return 0

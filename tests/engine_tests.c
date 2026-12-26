@@ -4693,6 +4693,20 @@ static bool sci_snapshot_equal(const Scientific *a, const Scientific *b) {
     return a->history == b->history && a->memory == b->memory;
 }
 
+static bool s33_history_entry_equal(const HistoryEntry *a, const HistoryEntry *b) {
+    if (!a || !b) return false;
+    if (a->mode != b->mode || a->angle != b->angle || a->places != b->places) return false;
+    if (!txt_eq(a->expression, b->expression) || !txt_eq(a->result, b->result)) return false;
+    if (a->word.value != b->word.value || a->word.base != b->word.base ||
+        a->word.bits != b->word.bits || a->word.is_signed != b->word.is_signed)
+        return false;
+    int ord = 1;
+    if (num_cmp(&a->exact, &b->exact, &ord) != CALC_OK || ord != 0) return false;
+    ord = 1;
+    if (num_cmp(&a->previous, &b->previous, &ord) != CALC_OK || ord != 0) return false;
+    return true;
+}
+
 static void test_s33_scientific_live_preview(void) {
     History h;
     history_init(&h);
@@ -4852,20 +4866,45 @@ static void test_s33_scientific_live_preview(void) {
           num_err(&v_final) == CALC_OK && v_final.n.m.n == 0 && v_final.d.n == 0);
 
     /* OOM sweep across evaluation and formatting against pre-preview baseline with active state. */
-    Num h_val = num_from_i64(42), m_val = num_from_i64(99);
-    CHECK(history_add(&h, HISTORY_STANDARD, "40+2", "42", &h_val) == CALC_OK);
-    CHECK(memory_write_places(&mem, MEM_STORE, 0, &m_val, 0) == CALC_OK);
-    num_free(&h_val);
-    num_free(&m_val);
-    CHECK(history_count(&h) >= 1 && mem.count >= 1);
-    const HistoryEntry *he0 = history_get(&h, 0);
-    CHECK(he0);
-    HistoryEntry he_snap = *he0;
-    he_snap.exact = num_copy(&he0->exact);
-    he_snap.previous = num_copy(&he0->previous);
-    uint64_t mem_id0 = memory_id(&mem, 0);
-    uint8_t mem_pl0 = memory_places(&mem, 0);
-    Num mem_val0 = num_copy(memory_get(&mem, 0));
+    history_clear(&h);
+    memory_clear(&mem);
+    {
+        Num zero = num_from_i64(0), h1_val = num_from_i64(30), h2_val = num_from_i64(21);
+        Num m1_val = num_from_i64(99), m2_val = num_from_i64(42);
+        CHECK(history_add_scientific(&h, "10+20", "30", &h1_val, &zero, ANGLE_DEG) == CALC_OK);
+        CHECK(history_add_scientific(&h, "3×7", "21", &h2_val, &h1_val, ANGLE_DEG) == CALC_OK);
+        CHECK(memory_write_places(&mem, MEM_STORE, 0, &m1_val, 0) == CALC_OK);
+        CHECK(memory_write_places(&mem, MEM_STORE, 0, &m2_val, 2) == CALC_OK);
+        num_free(&zero);
+        num_free(&h1_val);
+        num_free(&h2_val);
+        num_free(&m1_val);
+        num_free(&m2_val);
+    }
+    uint32_t oom_hist = history_count(&h);
+    uint64_t oom_hist_gen = h.gen;
+    bool oom_hist_disabled = h.disabled;
+    int oom_mem = mem.count;
+    uint64_t oom_mem_gen = mem.gen;
+    uint64_t oom_mem_next_id = mem.next_id;
+    CHECK(oom_hist == 2 && oom_mem == 2);
+    HistoryEntry he_snap[2];
+    for (uint32_t hi = 0; hi < oom_hist; hi++) {
+        const HistoryEntry *src = history_get(&h, hi);
+        CHECK(src);
+        he_snap[hi] = *src;
+        he_snap[hi].exact = num_copy(&src->exact);
+        he_snap[hi].previous = num_copy(&src->previous);
+    }
+    uint64_t mem_id_snap[2], mem_egen_snap[2];
+    uint8_t mem_pl_snap[2];
+    Num mem_val_snap[2];
+    for (int mi = 0; mi < oom_mem; mi++) {
+        mem_id_snap[mi] = memory_id(&mem, mi);
+        mem_pl_snap[mi] = memory_places(&mem, mi);
+        mem_egen_snap[mi] = memory_entry_gen(&mem, mi);
+        mem_val_snap[mi] = num_copy(memory_get(&mem, mi));
+    }
 
     sci_clear(&sc);
     sci_set_angle(&sc, ANGLE_DEG);
@@ -4873,9 +4912,6 @@ static void test_s33_scientific_live_preview(void) {
     Scientific oom_before = sc;
     oom_before.ans = num_copy(&sc.ans);
     oom_before.prev_ans = sc.has_prev_ans ? num_copy(&sc.prev_ans) : (Num){0};
-    size_t oom_hist = history_count(&h);
-    int oom_mem = mem.count;
-    uint64_t oom_mem_gen = mem.gen;
     size_t baseline = calc_live_bytes();
     CHECK(baseline > 0);
     calc_fail_allocation(0, false);
@@ -4897,20 +4933,25 @@ static void test_s33_scientific_live_preview(void) {
         CHECK(num_err(&v) == CALC_OK && v.n.m.n == 0 && v.d.n == 0);
         CHECK(calc_live_bytes() == baseline);
         CHECK(sci_snapshot_equal(&sc, &oom_before));
-        CHECK(history_count(&h) == oom_hist && mem.gen == oom_mem_gen && mem.count == oom_mem);
-        const HistoryEntry *he = history_get(&h, 0);
-        int hord = 1, mord = 1;
-        CHECK(he && txt_eq(he->expression, he_snap.expression) && txt_eq(he->result, he_snap.result) &&
-              he->mode == he_snap.mode && he->places == he_snap.places &&
-              num_cmp(&he->exact, &he_snap.exact, &hord) == CALC_OK && hord == 0);
-        CHECK(memory_id(&mem, 0) == mem_id0 && memory_places(&mem, 0) == mem_pl0 &&
-              num_cmp(memory_get(&mem, 0), &mem_val0, &mord) == CALC_OK && mord == 0);
+        CHECK(history_count(&h) == oom_hist && h.gen == oom_hist_gen && h.disabled == oom_hist_disabled);
+        for (uint32_t hi = 0; hi < oom_hist; hi++) {
+            CHECK(s33_history_entry_equal(history_get(&h, hi), &he_snap[hi]));
+        }
+        CHECK(mem.count == oom_mem && mem.gen == oom_mem_gen && mem.next_id == oom_mem_next_id);
+        for (int mi = 0; mi < oom_mem; mi++) {
+            int mord = 1;
+            CHECK(memory_id(&mem, mi) == mem_id_snap[mi] && memory_places(&mem, mi) == mem_pl_snap[mi] &&
+                  memory_entry_gen(&mem, mi) == mem_egen_snap[mi] &&
+                  num_cmp(memory_get(&mem, mi), &mem_val_snap[mi], &mord) == CALC_OK && mord == 0);
+        }
         CHECK(calc_set_abort(&oom_outer) == &oom_outer && !oom_outer.aborted);
     }
     CHECK(calc_set_abort(oom_saved) == &oom_outer && !oom_outer.aborted);
-    num_free(&he_snap.exact);
-    num_free(&he_snap.previous);
-    num_free(&mem_val0);
+    for (uint32_t hi = 0; hi < oom_hist; hi++) {
+        num_free(&he_snap[hi].exact);
+        num_free(&he_snap[hi].previous);
+    }
+    for (int mi = 0; mi < oom_mem; mi++) num_free(&mem_val_snap[mi]);
     num_free(&oom_before.ans);
     num_free(&oom_before.prev_ans);
 

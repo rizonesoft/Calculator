@@ -7,6 +7,7 @@
 #include <impossible/text.h>
 #include <impossible/thread.h>
 #include <impossible/win_host.h>
+#include "ui/layer.h"
 #include "ui/text.h"
 #include "guide_fixture.h"
 
@@ -9197,6 +9198,54 @@ static int s33_count_non_bg(const im_canvas *c, int x0, int y0, int x1, int y1, 
     return hits;
 }
 
+static bool s33_starts_with(const char *s, const char *prefix) {
+    if (!s || !prefix) return false;
+    size_t n = txt_len(prefix);
+    return memcmp(s, prefix, n) == 0;
+}
+
+static bool s33_history_entry_equal(const HistoryEntry *x, const HistoryEntry *y) {
+    if (!x || !y) return false;
+    if (x->mode != y->mode || x->angle != y->angle || x->places != y->places) return false;
+    if (!txt_eq(x->expression, y->expression) || !txt_eq(x->result, y->result)) return false;
+    if (x->word.value != y->word.value || x->word.base != y->word.base ||
+        x->word.bits != y->word.bits || x->word.is_signed != y->word.is_signed)
+        return false;
+    int ord = 1;
+    if (num_cmp(&x->exact, &y->exact, &ord) != CALC_OK || ord != 0) return false;
+    ord = 1;
+    if (num_cmp(&x->previous, &y->previous, &ord) != CALC_OK || ord != 0) return false;
+    return true;
+}
+
+static bool s33_sci_undo_equal(const SciUndo *x, const SciUndo *y) {
+    if (!x || !y) return false;
+    if (x->valid != y->valid || x->length != y->length || x->caret != y->caret ||
+        x->error_pos != y->error_pos || x->has_error_pos != y->has_error_pos ||
+        x->angle != y->angle || x->has_prev_ans != y->has_prev_ans ||
+        x->prev_angle != y->prev_angle || x->error != y->error || x->finished != y->finished)
+        return false;
+    if (!txt_eq(x->text, y->text) || !txt_eq(x->display, y->display)) return false;
+    int ord = 1;
+    if (num_cmp(&x->ans, &y->ans, &ord) != CALC_OK || ord != 0) return false;
+    if (x->has_prev_ans && (num_cmp(&x->prev_ans, &y->prev_ans, &ord) != CALC_OK || ord != 0)) return false;
+    return true;
+}
+
+static bool s33_sci_equal(const Scientific *x, const Scientific *y) {
+    if (!x || !y) return false;
+    if (x->length != y->length || x->caret != y->caret || x->error_pos != y->error_pos ||
+        x->has_error_pos != y->has_error_pos || x->angle != y->angle ||
+        x->has_prev_ans != y->has_prev_ans || x->prev_angle != y->prev_angle ||
+        x->error != y->error || x->finished != y->finished)
+        return false;
+    if (!txt_eq(x->text, y->text) || !txt_eq(x->display, y->display)) return false;
+    int ord = 1;
+    if (num_cmp(&x->ans, &y->ans, &ord) != CALC_OK || ord != 0) return false;
+    if (x->has_prev_ans && (num_cmp(&x->prev_ans, &y->prev_ans, &ord) != CALC_OK || ord != 0)) return false;
+    return x->history == y->history && x->memory == y->memory;
+}
+
 static void s33_click_angle(im_window *w) {
     Calculator *a = w->user;
     PadRect ar;
@@ -9507,12 +9556,17 @@ static void scientific_live_preview_tests(void) {
     TEST(a.preview_scroll < scroll_after_right && a.preview_scroll >= 0);
     TEST(a.sci.caret == caret_before && a.sci_preview_evals == evals_before);
 
-    /* Gap 2: All 48 High Contrast x DPI x text_scale combinations with exact palette, caret column, and endpoint checks. */
+    /* Gap 2: All 48 High Contrast x DPI x text_scale combinations with exact SDK reference pixel verification. */
+    static const char lead_tok_str[] = "= \xe2\x88\x92" "1";
+    static const char last_tok_str[] = "3";
+    TEST(s33_starts_with(a.expression, lead_tok_str));
+    TEST(txt_len(a.expression) >= 5 && txt_eq(a.expression + txt_len(a.expression) - 5, "1 , 3"));
     static const uint32_t hc_bg[4] = {0xff202020, 0xfffffaef, 0xff2d323e, 0xff000000};
     static const uint32_t hc_fg[4] = {0xffffffff, 0xff3d3d3d, 0xffb6f6f0, 0xffffffff};
     static const uint32_t hc_hi[4] = {0xff8ee3f0, 0xff903909, 0xffa1bfde, 0xff1aebff};
     static const int ts_vals[3] = {100, 200, 225};
     static const int dpi_vals[4] = {100, 150, 200, 300};
+    static const im_opentype_feature s33_tab = {IM_OT_TAG('t', 'n', 'u', 'm'), 1};
     int hc_combos = 0;
     for (int hi = 0; hi < 4; hi++) {
         for (int di = 0; di < 4; di++) {
@@ -9539,11 +9593,74 @@ static void scientific_live_preview_tests(void) {
                 TEST(a.body[0].width > 0 && a.body[0].height > 0);
                 int ex0 = a.body[0].x / IM_ONE;
                 int ey0 = a.body[0].y / IM_ONE;
-                int ex1 = (a.body[0].x + a.body[0].width) / IM_ONE;
-                int ey1 = (a.body[0].y + a.body[0].height) / IM_ONE;
-                int strip_w = 40 * a.dpi / 96;
-                int lead_non_bg = s33_count_non_bg(&hc_lead, ex0, ey0, ex0 + strip_w, ey1, hc_bg[hi]);
-                TEST(lead_non_bg > 5);
+                int bw = a.body[0].width / IM_ONE;
+                int bh = a.body[0].height / IM_ONE;
+                int inset = (9 * a.dpi + 48) / 96;
+                int space = bw - 2 * inset;
+                int rail_h = (2 * a.dpi + 48) / 96;
+                int min_px = (11 * a.dpi + 48) / 96;
+                int vx0 = ex0 + inset;
+                int text_h = bh - rail_h;
+                TEST(space > 0 && text_h > 0 && a.body[0].size >= min_px);
+                TEST(vx0 >= 0 && vx0 + space <= hc_lead.width && ey0 >= 0 && ey0 + text_h <= hc_lead.height);
+                /* Independent SDK reference render of full preview text, leading "= −1", and trailing "3". */
+                im_allocator alloc = im_host_allocator(&a.host);
+                im_text_style ref_st = calculator_style(&a, 400, true);
+                ref_st.color = exp_c.dim;
+                ref_st.features = &s33_tab;
+                ref_st.feature_count = 1;
+                ref_st.font_size = a.body[0].size * IM_ONE;
+                im_text_layout ref_full = {0}, lead_tok = {0}, last_tok = {0};
+                TEST(im_text_layout_build(&ref_full, alloc, a.expression, txt_len(a.expression), &ref_st));
+                TEST(im_text_layout_build(&lead_tok, alloc, lead_tok_str, txt_len(lead_tok_str), &ref_st));
+                TEST(im_text_layout_build(&last_tok, alloc, last_tok_str, txt_len(last_tok_str), &ref_st));
+                int lead_w = (lead_tok.width + IM_ONE - 1) / IM_ONE;
+                int last_w = (last_tok.width + IM_ONE - 1) / IM_ONE;
+                TEST(ref_full.height <= bh * IM_ONE && ref_full.width > space * IM_ONE);
+                TEST(lead_w > 0 && lead_w < space && last_w > 0 && last_w < space);
+                int y_draw = (bh * IM_ONE - ref_full.height) / 2;
+                if (ref_full.line_count) {
+                    int baseline = ref_full.lines[0].baseline;
+                    int ascent = (baseline + IM_ONE / 2) / IM_ONE;
+                    int descent = (ref_full.height - baseline + IM_ONE / 2) / IM_ONE;
+                    int line = (bh + ascent - descent) / 2;
+                    y_draw = line * IM_ONE - baseline;
+                }
+                uint32_t *ref_px = im_alloc((size_t)space * bh * sizeof(uint32_t));
+                TEST(ref_px != NULL);
+                im_surface ref_s = {
+                    .width = space,
+                    .height = bh,
+                    .pixels = ref_px,
+                    .stride = space,
+                    .palette = system_style.palette,
+                    .glyphs = a.glyphs_ready ? &a.glyphs : NULL,
+                    .scale = (im_fixed)((int64_t)a.dpi * IM_ONE / 96),
+                };
+                im_layer_ctx ref_layer;
+                TEST(im_layer_init(&ref_layer, &ref_s, alloc, (size_t)space * bh * sizeof(uint32_t) * 2));
+                /* Leading endpoint proof: full clipped viewport matches ref_full pixel-for-pixel. */
+                for (int pi = 0; pi < space * bh; pi++) ref_px[pi] = hc_bg[hi] & 0x00ffffffu;
+                TEST(im_text_layout_draw(&ref_s, alloc, &ref_full, &ref_st, 0, y_draw));
+                int lead_mismatch = 0;
+                for (int y = 0; y < text_h; y++)
+                    for (int x = 0; x < space; x++)
+                        if ((ref_px[(size_t)y * space + x] & 0x00ffffffu) !=
+                            (hc_lead.pixels[(size_t)(ey0 + y) * hc_lead.width + (vx0 + x)] & 0x00ffffffu))
+                            lead_mismatch++;
+                TEST(lead_mismatch == 0);
+                /* Standalone "= −1" matches leading edge pixel-for-pixel and is visibly inked. */
+                for (int pi = 0; pi < space * bh; pi++) ref_px[pi] = hc_bg[hi] & 0x00ffffffu;
+                TEST(im_text_layout_draw(&ref_s, alloc, &lead_tok, &ref_st, 0, y_draw));
+                int tok_mismatch = 0;
+                int lead_ink = 0;
+                for (int y = 0; y < text_h; y++)
+                    for (int x = 0; x < lead_w - 1; x++) {
+                        uint32_t got = hc_lead.pixels[(size_t)(ey0 + y) * hc_lead.width + (vx0 + x)];
+                        if ((ref_px[(size_t)y * space + x] & 0x00ffffffu) != (got & 0x00ffffffu)) tok_mismatch++;
+                        if ((got & 0x00ffffffu) != (hc_bg[hi] & 0x00ffffffu)) lead_ink++;
+                    }
+                TEST(tok_mismatch == 0 && lead_ink >= 5);
                 /* Exact caret column check: 2 DIP bar at right inset 5 DIP in exact exp_c.ink. */
                 PadRect hrr;
                 TEST(calculator_bounds(&a, RESULT, &hrr));
@@ -9566,23 +9683,38 @@ static void scientific_live_preview_tests(void) {
                     }
                 }
                 TEST(best_col_run >= hrr.h / 3);
-                /* Trailing endpoint check. */
+                /* Trailing endpoint proof: full clipped viewport matches right-aligned ref_full pixel-for-pixel. */
                 key(&w, 35, IM_MOD_CTRL | IM_MOD_SHIFT);
                 TEST(s33_paint_canvas(&w, pages[SCIENTIFIC_PAGE].width, dpi_vals[di], &hc_trail) && !a.failed);
                 TEST(a.preview_scroll == 0);
-                int trail_non_bg = s33_count_non_bg(&hc_trail, ex1 - strip_w, ey0, ex1, ey1, hc_bg[hi]);
-                TEST(trail_non_bg > 5);
-                int mid_x = (ex0 + ex1) / 2;
-                int diff_l = 0, diff_r = 0;
-                for (int y = ey0; y < ey1 && y < hc_lead.height; y++) {
-                    for (int x = ex0; x < mid_x && x < hc_lead.width; x++)
-                        if (hc_lead.pixels[(size_t)y * hc_lead.width + x] != hc_trail.pixels[(size_t)y * hc_trail.width + x])
-                            diff_l++;
-                    for (int x = mid_x; x < ex1 && x < hc_lead.width; x++)
-                        if (hc_lead.pixels[(size_t)y * hc_lead.width + x] != hc_trail.pixels[(size_t)y * hc_trail.width + x])
-                            diff_r++;
+                for (int pi = 0; pi < space * bh; pi++) ref_px[pi] = hc_bg[hi] & 0x00ffffffu;
+                TEST(im_text_layout_draw(&ref_s, alloc, &ref_full, &ref_st, space * IM_ONE - ref_full.width, y_draw));
+                int trail_mismatch = 0;
+                for (int y = 0; y < text_h; y++)
+                    for (int x = 0; x < space; x++)
+                        if ((ref_px[(size_t)y * space + x] & 0x00ffffffu) !=
+                            (hc_trail.pixels[(size_t)(ey0 + y) * hc_trail.width + (vx0 + x)] & 0x00ffffffu))
+                            trail_mismatch++;
+                TEST(trail_mismatch == 0);
+                int trail_ink = s33_count_non_bg(&hc_trail, vx0 + space - last_w, ey0, vx0 + space, ey0 + text_h, hc_bg[hi]);
+                TEST(trail_ink >= 5);
+                int diff_lead_box = 0, diff_trail_box = 0;
+                for (int y = 0; y < text_h; y++) {
+                    for (int x = 0; x < lead_w; x++)
+                        if (hc_lead.pixels[(size_t)(ey0 + y) * hc_lead.width + (vx0 + x)] !=
+                            hc_trail.pixels[(size_t)(ey0 + y) * hc_trail.width + (vx0 + x)])
+                            diff_lead_box++;
+                    for (int x = space - last_w; x < space; x++)
+                        if (hc_lead.pixels[(size_t)(ey0 + y) * hc_lead.width + (vx0 + x)] !=
+                            hc_trail.pixels[(size_t)(ey0 + y) * hc_trail.width + (vx0 + x)])
+                            diff_trail_box++;
                 }
-                TEST(diff_l > 10 && diff_r > 10);
+                TEST(diff_lead_box > 10 && diff_trail_box > 10);
+                im_layer_destroy(&ref_layer);
+                im_text_layout_destroy(&ref_full);
+                im_text_layout_destroy(&lead_tok);
+                im_text_layout_destroy(&last_tok);
+                im_free(ref_px);
                 im_free(hc_lead.pixels);
                 im_free(hc_trail.pixels);
                 /* Stationary keys with preview disabled at the same DPI and text scale. */
@@ -9604,59 +9736,70 @@ static void scientific_live_preview_tests(void) {
     w.event(&w, &(im_event){.kind = IM_NUMBER_FORMAT_CHANGED});
     im_appearance_defaults(&system_style);
 
-    /* Gap 1: UI-level OOM sweep with populated undo/redo stacks and full History/Memory content snapshots. */
+    /* Gap 1: UI-level OOM sweep with full undo/redo, Scientific, History, and Memory content snapshots. */
     {
         history_clear(&a.history);
         memory_clear(a.calc.memory);
         key(&w, 27, 0);
+        if (a.sci.angle != ANGLE_DEG) s33_click_angle(&w);
         type(&w, "10+20=");
         key(&w, 'M', IM_MOD_CTRL); /* MS: 30 */
         key(&w, 27, 0);
         type(&w, "3*7=");
         key(&w, 'M', IM_MOD_CTRL); /* MS: 21 */
-        TEST(history_count(&a.history) == 2 && a.calc.memory->count == 2);
+        uint32_t hist_cnt = history_count(&a.history);
+        uint64_t hist_gen = a.history.gen;
+        bool hist_disabled = a.history.disabled;
+        int mem_cnt = a.calc.memory->count;
+        uint64_t mem_gen = a.calc.memory->gen;
+        uint64_t mem_next_id = a.calc.memory->next_id;
+        TEST(hist_cnt == 2 && mem_cnt == 2);
         HistoryEntry hsnap[2];
-        for (uint32_t hi = 0; hi < 2; hi++) {
+        for (uint32_t hi = 0; hi < hist_cnt; hi++) {
             const HistoryEntry *src = history_get(&a.history, hi);
             TEST(src);
             hsnap[hi] = *src;
             hsnap[hi].exact = num_copy(&src->exact);
             hsnap[hi].previous = num_copy(&src->previous);
         }
-        uint64_t mid[2];
+        uint64_t mid[2], megen[2];
         uint8_t mpl[2];
         Num mval[2];
-        for (int mi = 0; mi < 2; mi++) {
+        for (int mi = 0; mi < mem_cnt; mi++) {
             mid[mi] = memory_id(a.calc.memory, mi);
             mpl[mi] = memory_places(a.calc.memory, mi);
+            megen[mi] = memory_entry_gen(a.calc.memory, mi);
             mval[mi] = num_copy(memory_get(a.calc.memory, mi));
         }
         key(&w, 27, 0);
         if (a.sci.angle != ANGLE_DEG) s33_click_angle(&w);
         type(&w, "sin(30)+sqrt(16)*2^3");
         type(&w, "+1");
+        type(&w, "+2");
         key(&w, 'Z', IM_MOD_CTRL);
         key(&w, 'Z', IM_MOD_CTRL);
-        size_t undo_cnt = scientific_undo_count(&a);
-        size_t redo_cnt = scientific_redo_count(&a);
-        TEST(undo_cnt >= 2 && redo_cnt >= 1 && txt_eq(a.expression, "= 32.5"));
-        char sci_text_snap[SCI_MAX_EXPRESSION + 1];
-        txt_set(sci_text_snap, sizeof sci_text_snap, a.sci.text);
-        size_t sci_len_snap = a.sci.length, sci_caret_snap = a.sci.caret;
-        Angle sci_angle_snap = a.sci.angle;
-        int sci_err_snap = a.sci.error;
-        bool sci_fin_snap = a.sci.finished;
-        char sci_disp_snap[sizeof a.sci.display];
-        txt_set(sci_disp_snap, sizeof sci_disp_snap, a.sci.display);
-        const SciUndo *utop = scientific_undo_top(&a), *rtop = scientific_redo_top(&a);
-        TEST(utop && rtop);
-        char utext[SCI_MAX_EXPRESSION + 1], rtext[SCI_MAX_EXPRESSION + 1];
-        txt_set(utext, sizeof utext, utop->text);
-        txt_set(rtext, sizeof rtext, rtop->text);
-        size_t ucaret = utop->caret, rcaret = rtop->caret;
-        Angle uangle = utop->angle, rangle = rtop->angle;
-        int uerr = utop->error, rerr = rtop->error;
-        bool ufin = utop->finished, rfin = rtop->finished;
+        key(&w, 'Z', IM_MOD_CTRL);
+        key(&w, 'Z', IM_MOD_CTRL);
+        TEST(a.sci_undo != NULL);
+        uint8_t undo_head = a.sci_undo->undo_head, undo_cnt = a.sci_undo->undo_count;
+        uint8_t redo_head = a.sci_undo->redo_head, redo_cnt = a.sci_undo->redo_count;
+        TEST(undo_cnt >= 3 && redo_cnt == 4 && txt_eq(a.expression, "= 32.5"));
+        Scientific sci_snap = a.sci;
+        sci_snap.ans = num_copy(&a.sci.ans);
+        sci_snap.prev_ans = a.sci.has_prev_ans ? num_copy(&a.sci.prev_ans) : (Num){0};
+        SciUndo usnap[SCI_UNDO_CAP], rsnap[SCI_UNDO_CAP];
+        for (uint8_t i = 0; i < undo_cnt; i++) {
+            const SciUndo *src = &a.sci_undo->undo[(undo_head + i) % SCI_UNDO_CAP];
+            usnap[i] = *src;
+            usnap[i].ans = num_copy(&src->ans);
+            usnap[i].prev_ans = src->has_prev_ans ? num_copy(&src->prev_ans) : (Num){0};
+        }
+        for (uint8_t i = 0; i < redo_cnt; i++) {
+            const SciUndo *src = &a.sci_undo->redo[(redo_head + i) % SCI_UNDO_CAP];
+            rsnap[i] = *src;
+            rsnap[i].ans = num_copy(&src->ans);
+            rsnap[i].prev_ans = src->has_prev_ans ? num_copy(&src->prev_ans) : (Num){0};
+        }
         size_t ui_baseline = calc_live_bytes();
         calc_fail_allocation(0, false);
         scientific_present(&a);
@@ -9667,38 +9810,41 @@ static void scientific_live_preview_tests(void) {
             scientific_present(&a);
             calc_fail_allocation(0, false);
             TEST(a.expression[0] == 0);
-            TEST(txt_eq(a.sci.text, sci_text_snap) && a.sci.length == sci_len_snap &&
-                 a.sci.caret == sci_caret_snap && a.sci.angle == sci_angle_snap &&
-                 a.sci.error == sci_err_snap && a.sci.finished == sci_fin_snap &&
-                 txt_eq(a.sci.display, sci_disp_snap));
-            TEST(scientific_undo_count(&a) == undo_cnt && scientific_redo_count(&a) == redo_cnt);
-            const SciUndo *u2 = scientific_undo_top(&a), *r2 = scientific_redo_top(&a);
-            TEST(u2 && r2 && txt_eq(u2->text, utext) && u2->caret == ucaret && u2->angle == uangle &&
-                 u2->error == uerr && u2->finished == ufin);
-            TEST(txt_eq(r2->text, rtext) && r2->caret == rcaret && r2->angle == rangle &&
-                 r2->error == rerr && r2->finished == rfin);
-            TEST(history_count(&a.history) == 2 && a.calc.memory->count == 2);
-            for (uint32_t hi = 0; hi < 2; hi++) {
-                const HistoryEntry *h2 = history_get(&a.history, hi);
-                int ord = 1;
-                TEST(h2 && txt_eq(h2->expression, hsnap[hi].expression) &&
-                     txt_eq(h2->result, hsnap[hi].result) && h2->mode == hsnap[hi].mode &&
-                     h2->places == hsnap[hi].places &&
-                     num_cmp(&h2->exact, &hsnap[hi].exact, &ord) == CALC_OK && ord == 0);
-            }
-            for (int mi = 0; mi < 2; mi++) {
+            TEST(s33_sci_equal(&a.sci, &sci_snap));
+            TEST(a.sci_undo != NULL && a.sci_undo->undo_head == undo_head && a.sci_undo->undo_count == undo_cnt &&
+                 a.sci_undo->redo_head == redo_head && a.sci_undo->redo_count == redo_cnt);
+            for (uint8_t i = 0; i < undo_cnt; i++)
+                TEST(s33_sci_undo_equal(&a.sci_undo->undo[(undo_head + i) % SCI_UNDO_CAP], &usnap[i]));
+            for (uint8_t i = 0; i < redo_cnt; i++)
+                TEST(s33_sci_undo_equal(&a.sci_undo->redo[(redo_head + i) % SCI_UNDO_CAP], &rsnap[i]));
+            TEST(history_count(&a.history) == hist_cnt && a.history.gen == hist_gen && a.history.disabled == hist_disabled);
+            for (uint32_t hi = 0; hi < hist_cnt; hi++)
+                TEST(s33_history_entry_equal(history_get(&a.history, hi), &hsnap[hi]));
+            TEST(a.calc.memory->count == mem_cnt && a.calc.memory->gen == mem_gen && a.calc.memory->next_id == mem_next_id);
+            for (int mi = 0; mi < mem_cnt; mi++) {
                 int ord = 1;
                 TEST(memory_id(a.calc.memory, mi) == mid[mi] &&
                      memory_places(a.calc.memory, mi) == mpl[mi] &&
+                     memory_entry_gen(a.calc.memory, mi) == megen[mi] &&
                      num_cmp(memory_get(a.calc.memory, mi), &mval[mi], &ord) == CALC_OK && ord == 0);
             }
             TEST(calc_live_bytes() == ui_baseline);
         }
-        for (int i = 0; i < 2; i++) {
-            num_free(&hsnap[i].exact);
-            num_free(&hsnap[i].previous);
-            num_free(&mval[i]);
+        for (uint8_t i = 0; i < undo_cnt; i++) {
+            num_free(&usnap[i].ans);
+            if (usnap[i].has_prev_ans) num_free(&usnap[i].prev_ans);
         }
+        for (uint8_t i = 0; i < redo_cnt; i++) {
+            num_free(&rsnap[i].ans);
+            if (rsnap[i].has_prev_ans) num_free(&rsnap[i].prev_ans);
+        }
+        num_free(&sci_snap.ans);
+        if (sci_snap.has_prev_ans) num_free(&sci_snap.prev_ans);
+        for (uint32_t hi = 0; hi < hist_cnt; hi++) {
+            num_free(&hsnap[hi].exact);
+            num_free(&hsnap[hi].previous);
+        }
+        for (int mi = 0; mi < mem_cnt; mi++) num_free(&mval[mi]);
         scientific_present(&a);
         TEST(txt_eq(a.expression, "= 32.5"));
         history_clear(&a.history);
@@ -9739,6 +9885,43 @@ static void scientific_live_preview_tests(void) {
         im_add(&rep, " max_ms=");
         im_add_number(&rep, max_ms, 1);
         im_add(&rep, " (budget <100ms)\n");
+        im_print(rep.data);
+        im_text_free(&rep);
+    }
+    /* Running-process engine-only sci_preview benchmark on the identical 10-expression corpus. */
+    {
+        enum { ENG_ITERS = 200 };
+        uint32_t eng_us[10], eng_max_us = 0;
+        char ebuf[NUM_TEXT_MAX];
+        for (int ci = 0; ci < 10; ci++) {
+            key(&w, 27, 0);
+            if (a.sci.angle != ANGLE_DEG) s33_click_angle(&w);
+            type(&w, corpus[ci]);
+            Num pv = {0};
+            TEST(sci_preview(&a.sci, NULL, ebuf, sizeof ebuf, &pv) == PREVIEW_OK);
+            num_free(&pv);
+            uint32_t et0 = pane_now_ms(&w);
+            for (int it = 0; it < ENG_ITERS; it++) {
+                pv = (Num){0};
+                TEST(sci_preview(&a.sci, NULL, ebuf, sizeof ebuf, &pv) == PREVIEW_OK);
+                num_free(&pv);
+            }
+            uint32_t et1 = pane_now_ms(&w);
+            TEST(et1 >= et0);
+            uint32_t us = (uint32_t)(((uint64_t)(et1 - et0) * 1000u) / ENG_ITERS);
+            eng_us[ci] = us;
+            if (us > eng_max_us) eng_max_us = us;
+        }
+        for (int i = 0; i < 9; i++)
+            for (int j = i + 1; j < 10; j++)
+                if (eng_us[j] < eng_us[i]) { uint32_t tmp = eng_us[i]; eng_us[i] = eng_us[j]; eng_us[j] = tmp; }
+        uint32_t eng_med_us = (eng_us[4] + eng_us[5]) / 2;
+        im_text rep = {0};
+        im_add(&rep, "sci preview engine (10 exprs): median_us=");
+        im_add_number(&rep, eng_med_us, 1);
+        im_add(&rep, " max_us=");
+        im_add_number(&rep, eng_max_us, 1);
+        im_add(&rep, "\n");
         im_print(rep.data);
         im_text_free(&rep);
     }
