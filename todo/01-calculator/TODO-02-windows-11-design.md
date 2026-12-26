@@ -330,8 +330,6 @@ One typeface and one table of colours. Lato and Liberation Sans, which `src/face
 **Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
 **Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
 
-**Corrected 2026-12-26 (D01 T02 §33):** Include the `Live preview` switch card under `Numbers` in `src/settings.c` (with keyboard operation, accessible switch state, and calling `calculator_set_live_preview`). -> XREF: D01 T02 §33
-
 **Corrected 2026-12-17:** Measure the actual Selenium UI faces at every distinct character, size and weight in the layout against Chromium canvas advances from the approved page. Verify native ink, weight and coverage as well as the quarter-pixel limit. Selenium UI omits √, π, ˣ and ʸ. Use Impossible Fonts Argon Regular explicitly for those four mathematical marks and the SDK for font measurement, shaping and drawing. Its advances match the browser. Reject missing glyphs. General font fallback belongs to the SDK. Replace the old faces and notices in the shipped assets, code and README, keeping historical records. Compare the same release build against 3,607,552 bytes at fd5a37f.
 
 **Corrected 2026-12-17:** Link colours and surface into Calculator and its window tests. Check the independent contract values, alpha, stops, named resources and rendered keys including contrast and the primary action. Exercise the production event and paint paths. Request SDK Mica and verify twenty pixels per theme and state against the 160 degree gradient, premultiplied at 80 percent only with an accepted backdrop and transparency enabled. Test refusal and disabled transparency at full opacity, inactive solid base and restoration after activation. Use the SDK for native activation state. The capture producer and header replacement remain in §9.
@@ -374,9 +372,7 @@ The window that `src/standard.c` opens draws its own header. It gets the frame a
 **Job:** know the mode and change it.
 **Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
 **Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
-**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
-
-**Corrected 2026-12-26 (D01 T02 §33):** Include the `Live preview` switch card under `Numbers` in `src/settings.c` (with keyboard operation, accessible switch state, and calling `calculator_set_live_preview`). -> XREF: D01 T02 §33 Capture arguments may be malformed, repeated or quoted. Output paths may be inaccessible or occupied, writes short or storage full. Allocation, numeric transfer and native resizing can fail mid-switch.
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files. Capture arguments may be malformed, repeated or quoted. Output paths may be inaccessible or occupied, writes short or storage full. Allocation, numeric transfer and native resizing can fail mid-switch.
 
 **Corrected 2026-12-18:** Build the shell, sizes, live first row and page routing here. Navigation content belongs to §14, History and memory to §15, Scientific controls to §16, Programmer to §17, Converter to §18, Date to §19, Settings to §20 and the small always-on-top mode to §21. Test button dispatch to those boundaries, including menu, Alt+H, angle and keep-on-top. Use SDK controls, Tab and arrow traversal, Enter and Space, pointer cancellation and visible keyboard focus. Remove the old theme button from painting, hit testing, activation and traversal. Prove unassigned former pixels are inert, overlap at y=34 and 35 belongs to History and system appearance still updates.
 
@@ -442,9 +438,7 @@ The SDK's title bar, with the program's icon and name, and nothing drawn in its 
 **Job:** know the window, move it and close it.
 **Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
 **Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
-**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
-
-**Corrected 2026-12-26 (D01 T02 §33):** Include the `Live preview` switch card under `Numbers` in `src/settings.c` (with keyboard operation, accessible switch state, and calling `calculator_set_live_preview`). -> XREF: D01 T02 §33 Use WSL Python 3 and Windows Python on the SDK private desktop. Preserve exclusive capture publication, refusal of links and occupied paths and cleanup on failure.
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files. Use WSL Python 3 and Windows Python on the SDK private desktop. Preserve exclusive capture publication, refusal of links and occupied paths and cleanup on failure.
 
 **Input proof:** Exercise the native caption on the private desktop including minimum size, DPI transitions, hit boundaries, icon, drag, double-click, system menu, button and snap routing, activation and non-caption input. Verify setup failure and recovery without publishing a false successful frame. Retain the existing first-row and page tests.
 
@@ -496,9 +490,7 @@ Calculator 03c929f adopted SDK 553ec37, a green descendant of 696ea41 with share
 **Job:** calculate without thinking about the program.
 **Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
 **Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
-**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
-
-**Corrected 2026-12-26 (D01 T02 §33):** Include the `Live preview` switch card under `Numbers` in `src/settings.c` (with keyboard operation, accessible switch state, and calling `calculator_set_live_preview`). -> XREF: D01 T02 §33 Keep Windows Python on the SDK private desktop and WSL on Python 3. Retain exclusive capture publication, refusal of linked or occupied paths and cleanup after failed writes.
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files. Keep Windows Python on the SDK private desktop and WSL on Python 3. Retain exclusive capture publication, refusal of linked or occupied paths and cleanup after failed writes.
 
 **Corrected 2026-12-19 after plan review:** Use `engine/standard.c` to distinguish zero divided by zero from other division by zero. Verify exact errors including negative roots, overflow and refused memory writes, disabled controls and the following calculation. Exercise every Standard key, all keyboard shortcuts, replacement, repeated Equals, continuation, CE, pending recall and memory changes by pointer, touch and keyboard. Check empty and failed memory operations preserve state.
 
@@ -541,9 +533,7 @@ Calculator 03c929f adopted SDK 553ec37, a green descendant of 696ea41 with share
 **Job:** take back the last digit, or hold to take back more.
 **Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
 **Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
-**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
-
-**Corrected 2026-12-26 (D01 T02 §33):** Include the `Live preview` switch card under `Numbers` in `src/settings.c` (with keyboard operation, accessible switch state, and calling `calculator_set_live_preview`). -> XREF: D01 T02 §33 Windows tests run privately through Windows Python from WSL. Retain exclusive publication to fresh local destinations and refusal of occupied or linked output. Test out-of-order input, delayed timers, allocation failure and retry.
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files. Windows tests run privately through Windows Python from WSL. Retain exclusive publication to fresh local destinations and refusal of occupied or linked output. Test out-of-order input, delayed timers, allocation failure and retry.
 
 **Corrected 2026-12-19:** Prove pointer hold timing with a controlled clock and a real Windows callback. Require zero deletions before 450 ms, one per due callback at 450 ms and every 75 ms thereafter, no burst on delay, and safe cancellation on scheduling failure followed by successful retry. Physical Backspace deletes once per accepted key down, cancelling a pointer hold. Ignore duplicate text and stale repeats until release after interruption. Check Tab and keypad arrows, visible focus, Enter and Space once, continued navigation, deletion through zero, decimals, negatives, pending operands, evaluated results, error recovery and the next answer.
 
@@ -622,8 +612,6 @@ Windows' own pane with four calculators, twelve converters and the settings.
 **Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
 **Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
 **Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
-
-**Corrected 2026-12-26 (D01 T02 §33):** Include the `Live preview` switch card under `Numbers` in `src/settings.c` (with keyboard operation, accessible switch state, and calling `calculator_set_live_preview`). -> XREF: D01 T02 §33
 
 **Build order:**
 
@@ -857,8 +845,6 @@ Twelve categories, one page.
 **Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
 **Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
 
-**Corrected 2026-12-26 (D01 T02 §33):** Include the `Live preview` switch card under `Numbers` in `src/settings.c` (with keyboard operation, accessible switch state, and calling `calculator_set_live_preview`). -> XREF: D01 T02 §33
-
 **Build order:**
 
 1. Write `src/converter.c`. Done when: the state passes.
@@ -888,8 +874,6 @@ The difference between two dates, and a date some time away.
 **Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
 **Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
 
-**Corrected 2026-12-26 (D01 T02 §33):** Include the `Live preview` switch card under `Numbers` in `src/settings.c` (with keyboard operation, accessible switch state, and calling `calculator_set_live_preview`). -> XREF: D01 T02 §33
-
 **Build order:**
 
 1. Write `src/dates_page.c`. Done when: three states pass.
@@ -917,7 +901,7 @@ Each setting acts at once and is kept.
 **Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
 **Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
 
-**Corrected 2026-12-26 (D01 T02 §33):** Include the `Live preview` switch card under `Numbers` in `src/settings.c` (with keyboard operation, accessible switch state, and calling `calculator_set_live_preview`). -> XREF: D01 T02 §33
+**Corrected 2026-12-26 (D01 T02 §33):** Include the `Live preview` switch card under `Numbers` in `src/settings.c` (with keyboard operation, accessible checked state, and calling `calculator_set_live_preview`), verifying rendered preview updates, surviving unfinished expression and caret across page switches, and unchanged non-Scientific displays. -> XREF: D01 T02 §33
 
 **Build order:**
 
@@ -996,7 +980,7 @@ Close it and find it as it was.
 
 **Corrected 2026-12-26 (D01 T02 §32 plan review chain 1 finding 6):** Restart round-trip and failed-save retry tests (locked file, full disk, interrupted save) must also verify per-entry memory arithmetic (`M+`/`M−`) and `Ctrl+Z` undo, preserving exact values, list order, and per-entry decimal precision (`places`). -> XREF: D01 T02 §32
 
-**Corrected 2026-12-26 (D01 T02 §33):** Restart persistence and failed-save retry tests (interrupted writes, full disks, sharing violations) must also verify Scientific `Live preview` (`EXT_LIVE_PREVIEW`) via `scientific_to_store` and `scientific_from_store`, preserving default-enabled (`true`) and disabled (`false`) states across restart. -> XREF: D01 T02 §33
+**Corrected 2026-12-26 (D01 T02 §33):** Restart persistence and failed-save retry tests (interrupted writes, full disks, sharing violations) must also verify Scientific `Live preview` (`EXT_LIVE_PREVIEW`) via `scientific_to_store` and `scientific_from_store`, asserting the rendered preview result, surviving unfinished expression and caret across page switches, and unchanged non-Scientific displays for both enabled (`true`) and disabled (`false`) states and after successful save retry. -> XREF: D01 T02 §33
 
 **Build order:**
 
@@ -1023,8 +1007,6 @@ Everything that can be done by eye can be done by ear.
 **Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
 **Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
 **Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
-
-**Corrected 2026-12-26 (D01 T02 §33):** Include the `Live preview` switch card under `Numbers` in `src/settings.c` (with keyboard operation, accessible switch state, and calling `calculator_set_live_preview`). -> XREF: D01 T02 §33
 
 **Corrected 2026-12-26 (D01 T02 §32 plan review chain 1 finding 11):** Per-entry memory `M+`/`M−` buttons must carry row-specific UIA accessible names, changed-value announcements, and disabled reasons. -> XREF: D01 T02 §32
 
@@ -1059,8 +1041,6 @@ The keys grow, the type with them, and the pane comes when there is room.
 **Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
 **Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
 
-**Corrected 2026-12-26 (D01 T02 §33):** Include the `Live preview` switch card under `Numbers` in `src/settings.c` (with keyboard operation, accessible switch state, and calling `calculator_set_live_preview`). -> XREF: D01 T02 §33
-
 **Build order:**
 
 1. Extend `src/window.c`. Done when: every size passes.
@@ -1085,8 +1065,6 @@ The frames are proved at 96 DPI, some of them without the title bar. This proves
 **Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
 **Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
 **Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
-
-**Corrected 2026-12-26 (D01 T02 §33):** Include the `Live preview` switch card under `Numbers` in `src/settings.c` (with keyboard operation, accessible switch state, and calling `calculator_set_live_preview`). -> XREF: D01 T02 §33
 
 **Build order:**
 
@@ -1133,8 +1111,6 @@ What a person downloads, proved over time.
 **Surface:** no
 **Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
 
-**Corrected 2026-12-26 (D01 T02 §33):** Include the `Live preview` switch card under `Numbers` in `src/settings.c` (with keyboard operation, accessible switch state, and calling `calculator_set_live_preview`). -> XREF: D01 T02 §33
-
 **Build order:**
 
 1. Run it long. Done when: the record is committed.
@@ -1163,8 +1139,6 @@ The design was approved by eye, so the program is looked at too. No other sectio
 **Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
 **Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
 **Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
-
-**Corrected 2026-12-26 (D01 T02 §33):** Include the `Live preview` switch card under `Numbers` in `src/settings.c` (with keyboard operation, accessible switch state, and calling `calculator_set_live_preview`). -> XREF: D01 T02 §33
 
 **Build order:**
 
@@ -1360,6 +1334,8 @@ Qalculate! evaluates expressions while typing, whereas `design/SPEC.md` only sho
 **Corrected 2026-12-26:** Design direction decided by Oliver Grant, 26 December 2026, request 1798278062216699-f9183d (never attributed to Derick): follow `design/SPEC.md` and its tokens, Windows 11 Calculator where silent, otherwise the quietest form with no new colour, no new row moving keys, secondary text style, hit targets at least 32 DIP, and Light, Dark, and High Contrast; update `design/SPEC.md`, `design/calculator.html`, `design/frames/` and `design/layout.json` first, run the Claude Opus visual judge at real size, repair findings, then build.
 
 **Corrected 2026-12-26:** Folded all 13 findings from `docs/reviews/01-calculator/D01-T02-s33-chain2.md` (`6317731`) and distinguished existing interfaces from proposed additions: (1) Design (`design/SPEC.md`, `design/calculator.html`, `design/frames/`, `design/layout.json`): reuse the existing 24 px secondary `.expr` line above the main expression (`15 px` Regular, right-aligned, `--TextFillColorSecondary` / `c->dim`, `tnum`, zero new colour, zero new row, zero moved keys) to display `= <preview>` while editing a valid unfinished non-literal expression with `live_preview` enabled (suppressing bare literals `[−-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)`, empty, finished, errored, incomplete, invalid, arithmetic-error, budget-aborted, and disabled states); make `design/calculator.html` interactive with `S.preview = true`, `sciPreview()` updating on real editing, `DEG`/`RAD`, and `Settings` `Live preview` switch events (preserving unfinished `S.sci`/`S.done` across `Settings` navigation and verifying card reachability at 360 px width); add `.res.editing::after` 2 px accent caret and `Scientific preview` state (`sin(30)+√(16)×2^3` in DEG while editing showing `= 32.5` above) keeping existing `Scientific` finished state unchanged; add `Live preview` toggle card under `Numbers` in `Settings`; pass `design/check_design.py`, `scripts/design-lint.py`, and the Claude Opus visual judge (`DESIGN: clean` reserved solely for the visual judge; exit 0 for executable checks). (2) Engine (existing: `engine/big.h`, `engine/big.c`, `engine/expr.h`, `engine/expr.c`, `engine/store.h`, `engine/store.c`; proposed additions marked NEW): pure C, zero syscalls, zero floating point; add NEW `CALC_ABORTED`, NEW `CalcAbort` (`allocs`, `max_allocs`, `steps`, `max_steps`, `should_abort`, `ctx`, `aborted`), NEW scoped `calc_set_abort`, and NEW `calc_should_abort()` checked outside `accounting` lock in `alloc()`, `calc_alloc()`, `big_mul`, `divmod_knuth`, `big_pow10`, `big_pow`, `big_gcd`, `big_iroot`, `big_to_decimal`, and `big_from_decimal` (orthogonal to `calc_fail_allocation`); add NEW `SciPreviewStatus`, NEW `SciPreviewBudget` (`SCI_PREVIEW_MAX_OPS = 128`, `SCI_PREVIEW_MAX_ALLOCS = 8000`, `SCI_PREVIEW_MAX_STEPS = 4000`, `should_abort`, `ctx`), NEW `Parser.ops`/`Parser.max_ops` in `engine/expr.c` enforcing `SciPreviewBudget.max_ops` (tested with small configurable values), and NEW `sci_preview(const Scientific *s, const SciPreviewBudget *budget, char *out, size_t cap, Num *out_val)` taking `const Scientific *s`, auto-closing open brackets in stack buffer `closed[SCI_MAX_EXPRESSION + 1]` (returning `PREVIEW_INCOMPLETE` if closing parens exceed `SCI_MAX_EXPRESSION`), running `num_to_text` inside the same `CalcAbort` scope, always restoring the previous `CalcAbort *`, zeroing `out` and `*out_val` on every non-`PREVIEW_OK` exit (caller owns `*out_val` and calls `num_free()` on `PREVIEW_OK` before checking `calc_live_bytes()` baseline equality; zero bytes only after teardown), and distinguishing `PREVIEW_BUDGET` (`CALC_ABORTED`/`ab.aborted`) from `PREVIEW_MEMORY` (`CALC_MEMORY`); add NEW `Store.live_preview` (default `true` in `store_new`) and NEW append-only `EXT_LIVE_PREVIEW` (`0x53434C50u`) emitted only when `!s->live_preview` (explicit `true` canonicalizes to absent-tag default on re-encode), validated for `!seen && length == 1 && byte <= 1`, excluded from both unknown-extension paths (encode validation and decode copy), and preserving unrelated unknown extensions byte-for-byte. (3) UI (existing: `src/standard.h`, `src/standard.c`, `src/scientific.c`, `src/paint.c`, `src/window.c`, `src/capture.c`, `docs/guide/keys.md`; proposed additions marked NEW): add NEW `live_preview` (default `true` in `calculator_init`), NEW `calculator_set_live_preview(im_window *window, bool enabled)`, NEW `calculator_effective_format(const Calculator *a)`, NEW common `calculator_set_grouping(im_window *window, bool grouping)` (refreshing Standard, Scientific preview and Equals, Programmer, and side pane; `programmer_set_grouping` delegates), NEW symmetric `scientific_to_store(const Calculator *a, Store *s)` and `scientific_from_store(Calculator *a, const Store *s)`, and NEW `sci_preview_evals`; in `scientific_present(a)` editing branch, unconditionally clear `a->expression[0] = 0`, `a->preview_scroll = 0`, `a->preview_overflow = 0`, and `a->preview_show_leading = false` before evaluating, ALWAYS install the mandatory 80 ms `im_host_now_ms(&a->host)` deadline callback in `SciPreviewBudget`, format the already-returned `raw` text with zero-allocation `calculator_format_text(&fmt, raw, ...)` (never calling `calculator_format_value` or a second `num_to_text`), compute up-to-date `a->expression` even while `a->notice != NULL` (so `DEG`/`RAD`, `IM_NUMBER_FORMAT_CHANGED`, and disable/re-enable restore immediately on notice expiry, cancellation, or timer-scheduling failure), and skip `scientific_present` on pure caret movement (zero re-evals); store preview in fixed `a->expression` buffer (zero heap allocation for cache); refresh `scientific_present` on `PAGE_ACTION` (`DEG`/`RAD`), `IM_NUMBER_FORMAT_CHANGED`, and `calculator_set_grouping`; decouple preview scrolling (`preview_scroll`, `preview_overflow`, `preview_show_leading`, `preview_dragging`, `preview_drag_start_x`, `preview_drag_start_scroll`) from `a->scroll`/`a->expression_overflow`, shrink long results by whole pixels from `15` (scaled by `text_scale`, capped to `expr_rect.h`) down to `11` DIP, default clipped results to leading `=`, sign, and most significant digits with a 2 px accent rail, and when `!finished && !error && preview_overflow > 0` assign a non-overlapping `32 DIP` `EXPR_ROW` hit target (`standard_top..standard_top+32`, shifting `RESULT` hit target to `standard_top+32..154` with zero visual change and zero moved keys) supporting mouse, touch, and pen tap (left half toward leading, right half toward trailing) and horizontal drag panning plus keyboard `Ctrl+Shift+Left`/`Right`/`Home`/`End` without changing `a->focus`, `a->sci.caret`, `a->scroll`, undo/redo, or `a->sci_preview_evals`; observe `live_preview`, `preview_scroll`, `preview_overflow`, and `preview_show_leading` in `Look`/`ask()`; sync `pages[SETTINGS_PAGE].height` in `src/window.c` to `design/layout.json`; add `scientific-preview` to both `state_name()` and `capture()` in `src/capture.c` asserting `!finished && !error && angle == ANGLE_DEG && live_preview && txt_eq(a->expression, "= 32.5")` plus painted caret presence before saving. (4) Verification: table-driven Equals compatibility tests with independent expected values and `SciPreviewStatus` per row (auto-close, insufficient closing space at `SCI_MAX_EXPRESSION`, `SCI_MAX_DEPTH` boundaries, precedence, implicit multiplication, functions, domain errors, `ans` including reopened `prev_ans`, `Ctrl+K` pi, regional entry, paste, recall, undo/redo, single Equals history commit, unchanged state on refusals, immediate correction recovery, zero preview undo/history/memory entries); deterministic `Parser.max_ops`, `max_allocs`, `max_steps`, and `should_abort` tests across inner loops and formatting plus large factorial/exponent/radian cases followed by responsive editing and `Equals`; `calc_fail_allocation` OOM sweeps through evaluation and formatting (and replacement if allocating) asserting `num_free(out_val)` baseline equality, abort-context restoration on every exit, and complete `Scientific`/collection/undo-stack equality; `Calculator -> scientific_to_store -> store_encode -> store_decode -> fresh Calculator -> scientific_from_store` lifecycle tests for `false`, `true`, and absent-tag default, plus resealed (`seal_store`) malformed length/Boolean/duplicate-tag fixtures separately from truncated files (`STORE_DAMAGED`, `*out == NULL`), encode-side rejection of `EXT_LIVE_PREVIEW` as unknown extension, canonicalization of explicit `true`, and repeated round-trips preserving unrelated extensions byte-for-byte; `calculator_set_grouping` on-off-on with regional digits on preview and Equals; both `COPIED` and `COPY_FAILED` notice expiry/cancellation/schedule-failure restoration and disable-while-covered; 4 High Contrast palettes + live DPI `96..288` + live `text_scale` `100`/`200`/`225` + pen input on 32 DIP clipped preview hit target; NEW `scientific_live_preview_redraw_check` in `partial_redraw` comparing partial vs full frames across appearance, value change, equal-length edit, disappearance, recovery, clipped scroll, disable/re-enable, `DEG`/`RAD`, regional format, grouping toggle, notice show/expiry, and `Equals`; repeatable 10-expression corpus measuring input-event-to-painted-pixel latency (`< 100 ms` worst-case, reporting median vs Qalculate!, zero extra keystrokes, stationary keys, zero caret/scroll re-evals, uninterrupted caret/error visibility); interactive HTML Playwright test preserving unfinished Scientific expression across Settings navigation; real `check_design.py` comparator negative tests independently rejecting erased/displaced `= 32.5` and erased/displaced caret; `tools/check_native.py "Scientific" "Scientific preview" --below-title` (exit 0); and Claude Opus native visual judge (`DESIGN: clean`).
+
+**Corrected 2026-12-26 (Chain 3 plan-review final 4 findings, `replan_cap = 2` spent):** Folded without altering `**Threat model:**`: (a) Finding 1 (`§20`, `§22`, `§33`): native off/on and restart tests assert the rendered preview result, surviving unfinished expression and caret across page switches, unchanged non-Scientific displays, keyboard switch operation plus accessible checked state (`§20`), and identical assertions after `§22`'s successful save retry; (b) Finding 2 (`§33`): independent native assertions verify preview presence, palette colours, readable bounds, caret visibility, stationary keys, and reachable leading/trailing digits after live DPI (`96..288`) and text-scale (`100`/`200`/`225`) changes in all four High Contrast palettes (independent of partial-vs-full equality); (c) Finding 3 (`§33`): Playwright interactive HTML test in `tests/test_check_design.py` drives real editing, suppression, correction, `DEG`/`RAD`, and Settings `Live preview` off/on switch events with independent expected preview text or absence after every transition, asserting the unfinished expression and caret survive Settings navigation; (d) Finding 4 (`§33`): test both scheduling-failure paths separately (`clip_notice_keep` retaining `COPY_FAILED` vs ordinary scheduling failure clearing the notice), asserting the latest underlying value while covered and the first uncovered painted value for both `COPIED` and `COPY_FAILED` after angle, regional-format, and disable changes.
 
 **Build order:**
 
