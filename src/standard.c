@@ -391,6 +391,7 @@ static void cancel(Calculator *app) {
     app->repeated = false;
     app->repeat_at = 0;
     app->preview_dragging = false;
+    app->hint_dragging = false;
 }
 
 void calculator_cancel(Calculator *a) {
@@ -693,6 +694,10 @@ void calculator_tick(im_window *window) {
         app->invalidate(window, 0, 0, app->width, app->height);
 }
 
+static bool hint_drag_active(const Calculator *a) {
+    return a->page == SCIENTIFIC_PAGE && !a->sci.finished && a->sci.error && a->overflow > 0;
+}
+
 /* Nothing is there that Escape, which is C, would clear. */
 static bool blank(const Standard *s) { return !s->error && !s->expression[0] && txt_eq(s->display, "0"); }
 
@@ -716,6 +721,18 @@ static bool dispatch(im_window *window, const im_event *e) {
         return true;
     case IM_TOUCH_DOWN:
     case IM_POINTER_DOWN:
+        if (target == RESULT && hint_drag_active(a)) {
+            if (a->down != NO_CONTROL) {
+                cancel(a);
+                return true;
+            }
+            a->down = target;
+            a->pointer = e->pointer_id;
+            a->hint_dragging = true;
+            a->hint_drag_start_x = e->x;
+            a->hint_drag_start_scroll = a->scroll;
+            return true;
+        }
         if (target == EXPR_ROW && preview_hit_active(a)) {
             if (a->down != NO_CONTROL) {
                 cancel(a);
@@ -741,6 +758,15 @@ static bool dispatch(im_window *window, const im_event *e) {
         return true;
     case IM_TOUCH_MOVE:
     case IM_POINTER_MOVE:
+        if (a->hint_dragging && a->pointer == e->pointer_id && hint_drag_active(a)) {
+            im_fixed delta = (im_fixed)(e->x - a->hint_drag_start_x) * IM_ONE;
+            im_fixed next = a->hint_drag_start_scroll + delta;
+            if (next < 0) next = 0;
+            if (next > a->overflow) next = a->overflow;
+            a->scroll = next;
+            a->show_leading = false;
+            return true;
+        }
         if (a->preview_dragging && a->pointer == e->pointer_id && preview_hit_active(a)) {
             im_fixed delta = (im_fixed)(e->x - a->preview_drag_start_x) * IM_ONE;
             im_fixed next = a->preview_drag_start_scroll + delta;
@@ -756,6 +782,13 @@ static bool dispatch(im_window *window, const im_event *e) {
     case IM_TOUCH_UP:
     case IM_POINTER_UP:
         if (a->pointer != e->pointer_id) return false;
+        if (a->hint_dragging && hint_drag_active(a)) {
+            int dx = e->x - a->hint_drag_start_x;
+            if (dx < 0) dx = -dx;
+            if (dx < scale(a, 6) && target == RESULT) scientific_click_result(window, e->x);
+            cancel(a);
+            return true;
+        }
         if (a->preview_dragging && preview_hit_active(a)) {
             int dx = e->x - a->preview_drag_start_x;
             if (dx < 0) dx = -dx;
@@ -924,7 +957,7 @@ bool calculator_event(im_window *window, const im_event *e) {
     uint32_t clip_gen = a->clip.gen;
     if (e->kind == IM_KEY_UP && (unsigned)e->key < 256)
         a->held[e->key] = a->blocked[e->key] = false;
-    if (a->down != NO_CONTROL && e->pointer_id == a->pointer && !a->preview_dragging &&
+    if (a->down != NO_CONTROL && e->pointer_id == a->pointer && !a->preview_dragging && !a->hint_dragging &&
         (e->kind == IM_POINTER_MOVE || e->kind == IM_TOUCH_MOVE ||
          e->kind == IM_POINTER_UP || e->kind == IM_TOUCH_UP)) {
         if (hit(a, e->x, e->y) != a->down) cancel(a);

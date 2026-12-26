@@ -5107,7 +5107,7 @@ static void test_scientific_diagnostics(void) {
         CHECK(dep == s.error_pos && sci_diag_eq_test(&ddiag, &s.error_diag));
     }
 
-    /* 2. Unknown function (normal and clamped > 12 letters with ellipsis). */
+    /* 2. Unknown function (normal and clamped > 12 letters with ellipsis), plus caret==correction edit check. */
     sci_clear(&s);
     sci_insert(&s, "foo(1)");
     CHECK(sci_equals(&s) == CALC_SYNTAX && s.error_pos == 0);
@@ -5115,35 +5115,62 @@ static void test_scientific_diagnostics(void) {
     sci_diag_format(&s.error_diag, s.error, msg, sizeof msg);
     CHECK_TEXT(msg, "Unknown function: foo");
     CHECK(s.error_diag.has_span && s.error_diag.span_start == 0 && s.error_diag.span_end == 3);
+    CHECK(s.caret == 3);
+    sci_backspace_at(&s);
+    CHECK_TEXT(s.text, "fo(1)");
 
     sci_clear(&s);
     sci_insert(&s, "abcdefghijklmno(1)");
     CHECK(sci_equals(&s) == CALC_SYNTAX && s.error_pos == 0);
     sci_diag_format(&s.error_diag, s.error, msg, sizeof msg);
     CHECK_TEXT(msg, "Unknown function: abcdefghijkl\xE2\x80\xA6");
+    CHECK(s.caret == 15);
 
-    /* 3. Wrong argument count WITHOUT evaluating surplus arguments (finding 3). */
-    static const struct { const char *in; size_t ep; const char *want; } argc_cases[] = {
-        {"sin()", 4, "sin expects 1 argument"},
-        {"root()", 5, "root expects 2 arguments"},
-        {"root(8)", 0, "root expects 2 arguments"},
-        {"sin(1,2)", 0, "sin expects 1 argument"},
-        {"sin(1,1/0)", 0, "sin expects 1 argument"},
-        {"root(8,3,2)", 8, "root expects 2 arguments"},
-        {"root(8,3,1/0)", 8, "root expects 2 arguments"},
-        {"sin(root(8,3,1/0))", 12, "root expects 2 arguments"},
-        {"1+root(sin(1,1/0),2)", 7, "sin expects 1 argument"},
+    /* 3. Wrong argument count WITHOUT evaluating surplus arguments (finding 3), plus exact caret edit checks. */
+    static const struct { const char *in; size_t ep, caret; const char *want; } argc_cases[] = {
+        {"sin()", 4, 4, "sin expects 1 argument"},
+        {"root()", 5, 5, "root expects 2 arguments"},
+        {"root(8)", 0, 6, "root expects 2 arguments"},
+        {"sin(1,2)", 0, 6, "sin expects 1 argument"},
+        {"sin(1,1/0)", 0, 6, "sin expects 1 argument"},
+        {"root(8,3,2)", 8, 9, "root expects 2 arguments"},
+        {"root(8,3,1/0)", 8, 9, "root expects 2 arguments"},
+        {"sin(root(8,3,1/0))", 12, 13, "root expects 2 arguments"},
+        {"1+root(sin(1,1/0),2)", 7, 13, "sin expects 1 argument"},
     };
     for (size_t i = 0; i < sizeof argc_cases / sizeof argc_cases[0]; i++) {
         sci_clear(&s);
         sci_insert(&s, argc_cases[i].in);
         CHECK(sci_equals(&s) == CALC_SYNTAX);
-        CHECK(s.error_pos == argc_cases[i].ep && s.error_diag.kind == SCI_DIAG_WRONG_ARGC);
+        CHECK(s.error_pos == argc_cases[i].ep && s.caret == argc_cases[i].caret &&
+              s.error_diag.kind == SCI_DIAG_WRONG_ARGC);
         sci_diag_format(&s.error_diag, s.error, msg, sizeof msg);
         CHECK_TEXT(msg, argc_cases[i].want);
     }
+    sci_clear(&s);
+    sci_insert(&s, "sin()");
+    CHECK(sci_equals(&s) == CALC_SYNTAX && s.caret == 4);
+    sci_insert_at(&s, "30");
+    CHECK_TEXT(s.text, "sin(30)");
+    CHECK(sci_equals(&s) == CALC_OK);
+    sci_clear(&s);
+    sci_insert(&s, "root(8)");
+    CHECK(sci_equals(&s) == CALC_SYNTAX && s.caret == 6);
+    sci_insert_at(&s, ",3");
+    CHECK_TEXT(s.text, "root(8,3)");
+    CHECK(sci_equals(&s) == CALC_OK && txt_eq(s.display, "2"));
+    sci_clear(&s);
+    sci_insert(&s, "sin(1,2)");
+    CHECK(sci_equals(&s) == CALC_SYNTAX && s.caret == 6);
+    sci_backspace_at(&s);
+    CHECK_TEXT(s.text, "sin(12)");
+    sci_clear(&s);
+    sci_insert(&s, "root(8,3,2)");
+    CHECK(sci_equals(&s) == CALC_SYNTAX && s.caret == 9);
+    sci_backspace_at(&s);
+    CHECK_TEXT(s.text, "root(8,32)");
 
-    /* 4. All 9 invalid domain cases + separate offending spans on nested/Unicode/long expressions. */
+    /* 4. All 9 invalid domain cases + fractional root degree + valid odd root + separate offending spans. */
     static const struct {
         const char *in;
         const char *want;
@@ -5159,6 +5186,7 @@ static void test_scientific_diagnostics(void) {
         {"0.5!", "Factorial requires whole number \xE2\x89\xA5 0", 0, 4},
         {"root(8,0)", "root degree cannot be 0", 7, 8},
         {"root(-8,2)", "Even root requires value \xE2\x89\xA5 0", 5, 7},
+        {"root(-8,1.5)", "Invalid input", 8, 11},
         {"(-2)^0.5", "Negative base needs integer power", 0, 8},
         {"sin(sqrt(-1))+2", "sqrt requires value \xE2\x89\xA5 0", 9, 11},
         {"1+\xE2\x88\x9A(\xE2\x88\x92""4)\xC3\x97""2", "sqrt requires value \xE2\x89\xA5 0", 5, 11},
@@ -5173,6 +5201,25 @@ static void test_scientific_diagnostics(void) {
         CHECK(s.caret == dom[i].span_e);
         sci_diag_format(&s.error_diag, s.error, msg, sizeof msg);
         CHECK_TEXT(msg, dom[i].want);
+    }
+    sci_clear(&s);
+    sci_insert(&s, "root(-8,3)");
+    CHECK(sci_equals(&s) == CALC_OK && txt_eq(s.display, "-2"));
+
+    /* Restart reconstruction must refuse diagnostic details when re-evaluated error differs from persisted error. */
+    sci_clear(&s);
+    sci_insert(&s, "sin(1,1/0)");
+    s.finished = false;
+    s.error = CALC_DIV_ZERO;
+    s.caret = 7;
+    s.has_error_pos = false;
+    txt_set(s.display, sizeof s.display, calc_error_text(CALC_DIV_ZERO));
+    {
+        size_t dep = 0;
+        SciDiagDetail ddiag = {0};
+        ddiag.kind = SCI_DIAG_WRONG_ARGC;
+        CHECK(!sci_diagnose_error_detail(&s, &dep, &ddiag));
+        CHECK(ddiag.kind == SCI_DIAG_NONE);
     }
 
     /* Fallback diagnostics for div0, overflow, and unexplained syntax error. */

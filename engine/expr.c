@@ -108,7 +108,8 @@ static void set_missing_diag(Parser *P, const char *fallback_pos) {
     if (P->prev_op.sub == SCI_SUB_AFTER_OP && P->prev_op.label && P->prev_op.label[0]) {
         size_t a = 0, b = 0;
         trim_span(P, P->prev_op.start, P->prev_op.end, &a, &b);
-        set_diag(P, SCI_DIAG_MISSING_OPERAND, SCI_SUB_AFTER_OP, 0, norm_op_label(P->prev_op.label), a, b, b, true);
+        size_t caret = fallback_pos >= P->orig_end ? ptr_off(P, fallback_pos) : b;
+        set_diag(P, SCI_DIAG_MISSING_OPERAND, SCI_SUB_AFTER_OP, 0, norm_op_label(P->prev_op.label), a, b, caret, true);
     } else if (P->prev_op.sub == SCI_SUB_EMPTY_PARENS) {
         size_t a = ptr_off(P, P->prev_op.start);
         size_t b = fallback_pos < P->orig_end ? ptr_off(P, fallback_pos + 1) : ptr_off(P, P->orig_end);
@@ -353,10 +354,13 @@ static Num call_function(Parser *P, const char *name, const char *word_start, co
     }
     if (two) {
         bool b_zero = !P->syntax_only && !num_err(&a) && !num_err(&b) && num_is_zero(&b);
+        bool b_even_int = !P->syntax_only && !num_err(&a) && !num_err(&b) && !b_zero &&
+                          num_is_integer(&b) && !(b.n.m.n && (b.n.m.limbs[0] & 1));
         Num r = eval_binary(P, num_root, a, b);
         if (!P->syntax_only && num_err(&r) == CALC_INVALID) {
             if (b_zero) set_domain_diag(P, SCI_DOM_ROOT_ZERO, arg2_start, arg2_end);
-            else set_domain_diag(P, SCI_DOM_ROOT_EVEN, arg1_start, arg1_end);
+            else if (b_even_int) set_domain_diag(P, SCI_DOM_ROOT_EVEN, arg1_start, arg1_end);
+            else set_domain_diag(P, SCI_DOM_GENERIC, arg2_start, arg2_end);
         }
         return r;
     }
@@ -462,7 +466,7 @@ static Num parse_word(Parser *P) {
     if (!num_err(&a) && P->p < P->end && *P->p == ',') {
         if (!two) {
             set_diag(P, SCI_DIAG_WRONG_ARGC, SCI_SUB_NONE, 1, name, ptr_off(P, word_start), ptr_off(P, P->p + 1),
-                     ptr_off(P, P->p), true);
+                     ptr_off(P, P->p + 1), true);
             P->prev_op = saved;
             num_free(&a);
             num_free(&b);
@@ -479,7 +483,7 @@ static Num parse_word(Parser *P) {
         skip_space(P);
         if (!num_err(&b) && P->p < P->end && *P->p == ',') {
             set_diag(P, SCI_DIAG_WRONG_ARGC, SCI_SUB_NONE, 2, name, ptr_off(P, P->p), ptr_off(P, P->p + 1),
-                     ptr_off(P, P->p), true);
+                     ptr_off(P, P->p + 1), true);
             P->prev_op = saved;
             num_free(&a);
             num_free(&b);
@@ -1211,7 +1215,7 @@ bool sci_diagnose_error_detail(const Scientific *s, size_t *out_pos, SciDiagDeta
     Num r = {0};
     sci_eval_with_diag(s, &r, closed, &eval_len, &auto_closed, &ep, &has_err, &diag, &err);
     num_free(&r);
-    if (!err || err == CALC_MEMORY) return false;
+    if (!err || err == CALC_MEMORY || err != s->error) return false;
     if (ep > s->length) ep = s->length;
     if (out_pos) *out_pos = snap_caret(s, ep);
     if (out_diag) *out_diag = diag;
@@ -1253,7 +1257,7 @@ int sci_equals(Scientific *s) {
         s->error = err;
         s->error_pos = ep <= s->length ? ep : s->length;
         s->error_diag = diag;
-        size_t caret_target = (!has_err && diag.has_span) ? diag.caret_pos : s->error_pos;
+        size_t caret_target = diag.has_span ? (diag.caret_pos <= s->length ? diag.caret_pos : s->length) : s->error_pos;
         s->caret = snap_caret(s, caret_target);
         s->has_error_pos = true;
         txt_set(s->display, sizeof s->display, calc_error_text(err));

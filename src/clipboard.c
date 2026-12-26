@@ -525,12 +525,8 @@ static bool apply_pasted_text(im_window *window, const char *text, size_t len) {
         num_free(&value);
         if (err) {
             scientific_free_snapshot(a, &snap);
-            if (diag.kind != SCI_DIAG_NONE) {
-                sci_diag_format(&diag, err, a->notice_buf, sizeof a->notice_buf);
-                calculator_notify(window, a->notice_buf);
-            } else {
-                calculator_notify(window, calc_error_text(err));
-            }
+            sci_diag_format(&diag, err, a->notice_buf, sizeof a->notice_buf);
+            calculator_notify(window, a->notice_buf);
             return true;
         }
         scientific_commit_if_changed(a, &snap);

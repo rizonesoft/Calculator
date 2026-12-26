@@ -180,6 +180,9 @@ typedef struct {
     bool live_preview, preview_show_leading, preview_dragging;
     int preview_drag_start_x;
     im_fixed preview_scroll, preview_overflow, preview_drag_start_scroll;
+    bool hint_dragging;
+    int hint_drag_start_x;
+    im_fixed hint_drag_start_scroll;
     uint32_t sci_preview_evals;
     im_allocator key_alloc;
     bool key_failed, unfinished;

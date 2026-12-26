@@ -7704,7 +7704,7 @@ static void scientific_tests(void) {
     clipboard[dr++] = '1';
     clipboard[dr] = 0;
     key(&w, 'V', IM_MOD_CTRL);
-    TEST(txt_eq(a.sci.text, "2+") && a.notice && txt_eq(a.notice, "Syntax error"));
+    TEST(txt_eq(a.sci.text, "2+") && a.notice && txt_eq(a.notice, "Invalid input"));
 
     /* Completion gap 1: Scientific clipboard paste rejects control chars (including tab, LF, DEL). */
     key(&w, 27, 0);
@@ -7721,7 +7721,7 @@ static void scientific_tests(void) {
         for (int bi = 0; bi < 3; bi++) {
             txt_set(clipboard, sizeof clipboard, bad_ctrl[bi]);
             key(&w, 'V', IM_MOD_CTRL);
-            TEST(txt_eq(a.sci.text, "2+") && a.sci.caret == 2 && a.notice && txt_eq(a.notice, "Syntax error") &&
+            TEST(txt_eq(a.sci.text, "2+") && a.sci.caret == 2 && a.notice && txt_eq(a.notice, "Invalid input") &&
                  scientific_undo_count(&a) == uc && scientific_redo_count(&a) == rc &&
                  scientific_undo_top(&a) && txt_eq(scientific_undo_top(&a)->text, top_txt));
         }
@@ -10859,43 +10859,281 @@ static void scientific_diagnostic_tests(void) {
     }
     TEST(hc_combos == 48);
 
-    /* 6. Long localized hint shrinks to >= 11 DIP and scrolls horizontally with 2 px accent rail. */
+    /* 6. Long localized hint: shrink to 11 DIP, keyboard/pointer/touch scroll, rail movement, trailing text pixels,
+     *    and tap dismissal resetting scroll and overflow. */
     im_appearance_defaults(&system_style);
     dress(&w, 0);
     a.dpi = 96;
     a.width = pages[SCIENTIFIC_PAGE].width;
     a.height = pages[SCIENTIFIC_PAGE].height;
+    key(&w, 27, 0);
+    type(&w, "sin(30+)+2^3");
+    key(&w, 13, 0);
     txt_set(a.shown, sizeof a.shown,
             "Factorial requires whole number \xE2\x89\xA5 0 (please enter a very long localized hint value here so that it overflows at eleven pixels)");
     a.overflow = 0;
     a.show_leading = true;
-    TEST(paint_at(&w, 100));
+    im_canvas cv_lead, cv_trail;
+    TEST(s33_paint_canvas(&w, pages[SCIENTIFIC_PAGE].width, 100, &cv_lead) && !a.failed);
     TEST(a.body_count >= 2 && a.body[1].size == 11 && a.overflow > 0 && a.scroll == a.overflow);
+    size_t saved_caret_ov = a.sci.caret;
+    PadRect hrb;
+    TEST(calculator_bounds(&a, RESULT, &hrb));
+    /* Keyboard Ctrl+Shift+Right / End / Left / Home scroll hint without dismissing error or moving caret. */
+    key(&w, 39, IM_MOD_CTRL | IM_MOD_SHIFT);
+    TEST(a.sci.error == CALC_SYNTAX && a.sci.caret == saved_caret_ov && a.scroll < a.overflow);
+    key(&w, 35, IM_MOD_CTRL | IM_MOD_SHIFT);
+    TEST(a.sci.error == CALC_SYNTAX && a.scroll == 0);
+    TEST(s33_paint_canvas(&w, pages[SCIENTIFIC_PAGE].width, 100, &cv_trail) && !a.failed);
+    /* Verify 2 px accent rail thumb moved right and hint text pixels differ between start and end. */
+    int rail_y = hrb.y + hrb.h - 1;
+    int lead_thumb = -1, trail_thumb = -1, text_diffs = 0;
+    for (int x = hrb.x + 7; x < hrb.x + hrb.w - 7; x++) {
+        uint32_t pl = cv_lead.pixels[rail_y * cv_lead.width + x];
+        uint32_t pt = cv_trail.pixels[rail_y * cv_trail.width + x];
+        if ((int)(pl & 255) - (int)((pl >> 16) & 255) > 50 && lead_thumb < 0) lead_thumb = x;
+        if ((int)(pt & 255) - (int)((pt >> 16) & 255) > 50 && trail_thumb < 0) trail_thumb = x;
+    }
+    for (int y = hrb.y + 4; y < hrb.y + hrb.h - 4; y++)
+        for (int x = hrb.x + 7; x < hrb.x + hrb.w - 7; x++)
+            if (cv_lead.pixels[y * cv_lead.width + x] != cv_trail.pixels[y * cv_trail.width + x]) text_diffs++;
+    TEST(lead_thumb >= 0 && trail_thumb > lead_thumb + 10 && text_diffs > 100);
+    im_free(cv_lead.pixels);
+    im_free(cv_trail.pixels);
+    key(&w, 37, IM_MOD_CTRL | IM_MOD_SHIFT);
+    TEST(a.sci.error == CALC_SYNTAX && a.scroll > 0);
+    key(&w, 36, IM_MOD_CTRL | IM_MOD_SHIFT);
+    TEST(a.sci.error == CALC_SYNTAX && a.scroll == a.overflow);
+    /* Mouse drag scrolls without dismissing error. */
+    w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .pointer_kind = IM_POINTER_KIND_MOUSE,
+                            .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .pointer_id = 1,
+                            .x = hrb.x + hrb.w / 2, .y = hrb.y + hrb.h / 2});
+    w.event(&w, &(im_event){.kind = IM_POINTER_MOVE, .pointer_kind = IM_POINTER_KIND_MOUSE,
+                            .pointer_id = 1, .x = hrb.x + hrb.w / 2 - 120, .y = hrb.y + hrb.h / 2});
+    w.event(&w, &(im_event){.kind = IM_POINTER_UP, .pointer_kind = IM_POINTER_KIND_MOUSE,
+                            .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .pointer_id = 1,
+                            .x = hrb.x + hrb.w / 2 - 120, .y = hrb.y + hrb.h / 2});
+    im_fixed after_mouse = a.scroll;
+    TEST(a.sci.error == CALC_SYNTAX && after_mouse < a.overflow);
+    /* Touch drag scrolls back without dismissing error. */
+    w.event(&w, &(im_event){.kind = IM_TOUCH_DOWN, .pointer_kind = IM_POINTER_KIND_TOUCH,
+                            .pointer_id = 9, .x = hrb.x + hrb.w / 2, .y = hrb.y + hrb.h / 2});
+    w.event(&w, &(im_event){.kind = IM_TOUCH_MOVE, .pointer_kind = IM_POINTER_KIND_TOUCH,
+                            .pointer_id = 9, .x = hrb.x + hrb.w / 2 + 60, .y = hrb.y + hrb.h / 2});
+    w.event(&w, &(im_event){.kind = IM_TOUCH_UP, .pointer_kind = IM_POINTER_KIND_TOUCH,
+                            .pointer_id = 9, .x = hrb.x + hrb.w / 2 + 60, .y = hrb.y + hrb.h / 2});
+    TEST(a.sci.error == CALC_SYNTAX && a.scroll > after_mouse);
+    /* Short tap dismisses error and resets scroll/overflow. */
+    w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .pointer_kind = IM_POINTER_KIND_MOUSE,
+                            .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .pointer_id = 2,
+                            .x = hrb.x + hrb.w / 2, .y = hrb.y + hrb.h / 2});
+    w.event(&w, &(im_event){.kind = IM_POINTER_UP, .pointer_kind = IM_POINTER_KIND_MOUSE,
+                            .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .pointer_id = 2,
+                            .x = hrb.x + hrb.w / 2, .y = hrb.y + hrb.h / 2});
+    TEST(!a.sci.error && a.scroll == 0 && a.overflow == 0);
 
-    /* 7. CALC_MEMORY rollback during Ctrl+Z, Ctrl+Y, and Equals on an active diagnostic error state. */
+    /* 7. Deterministic CALC_MEMORY rollback (unconditional state assertions + hit_oom > 0 for every op). */
     key(&w, 27, 0);
     type(&w, "sin(30+)+2^3");
     key(&w, 13, 0);
-    TEST(a.sci.error == CALC_SYNTAX && a.sci.error_diag.kind == SCI_DIAG_MISSING_OPERAND);
+    s33_click_angle(&w); /* RAD, clears error */
+    key(&w, 'Z', IM_MOD_CTRL); /* back to DEG + error, with reachable undo AND redo stacks */
+    TEST(a.sci.error == CALC_SYNTAX && a.sci.angle == ANGLE_DEG && a.sci.error_diag.kind == SCI_DIAG_MISSING_OPERAND);
+    TEST(scientific_undo_count(&a) > 0 && scientific_redo_count(&a) > 0);
     size_t uc_diag = scientific_undo_count(&a), rc_diag = scientific_redo_count(&a);
     size_t ep_diag = a.sci.error_pos, ct_diag = a.sci.caret;
+    size_t hc_diag = history_count(&a.history);
+    uint64_t hg_diag = a.history.gen;
     SciDiagDetail saved_diag = a.sci.error_diag;
-    char saved_shown[sizeof a.shown];
+    char saved_shown[sizeof a.shown], saved_text[SCI_MAX_EXPRESSION + 1], saved_disp[NUM_TEXT_MAX];
     txt_set(saved_shown, sizeof saved_shown, a.shown);
-    for (int fail = 1; fail <= 4; fail++) {
-        for (int op = 0; op < 3; op++) {
+    txt_set(saved_text, sizeof saved_text, a.sci.text);
+    txt_set(saved_disp, sizeof saved_disp, a.sci.display);
+    for (int op = 0; op < 4; op++) {
+        int hit_oom = 0;
+        for (int fail = 1; fail <= 16; fail++) {
+            a.notice = NULL;
             calc_fail_allocation(fail, true);
             if (op == 0) key(&w, 'Z', IM_MOD_CTRL);
             else if (op == 1) key(&w, 'Y', IM_MOD_CTRL);
+            else if (op == 2) s33_click_angle(&w);
             else key(&w, 13, 0);
             calc_fail_allocation(0, false);
-            if (a.sci.error == CALC_SYNTAX) {
+            if (a.notice && txt_eq(a.notice, calc_error_text(CALC_MEMORY))) {
+                hit_oom++;
+                TEST(a.sci.error == CALC_SYNTAX && a.sci.angle == ANGLE_DEG);
                 TEST(scientific_undo_count(&a) == uc_diag && scientific_redo_count(&a) == rc_diag);
                 TEST(a.sci.error_pos == ep_diag && a.sci.caret == ct_diag);
+                TEST(history_count(&a.history) == hc_diag && a.history.gen == hg_diag);
+                TEST(txt_eq(a.sci.text, saved_text) && txt_eq(a.sci.display, saved_disp));
                 TEST(sci_diag_eq_std(&a.sci.error_diag, &saved_diag) && txt_eq(a.shown, saved_shown));
+            } else {
+                /* Restore exact baseline when allocation failure index fell past the op's allocations. */
+                while (a.sci.angle != ANGLE_DEG) s33_click_angle(&w);
+                key(&w, 27, 0);
+                type(&w, "sin(30+)+2^3");
+                key(&w, 13, 0);
+                s33_click_angle(&w);
+                key(&w, 'Z', IM_MOD_CTRL);
+                uc_diag = scientific_undo_count(&a);
+                rc_diag = scientific_redo_count(&a);
+                hg_diag = a.history.gen;
             }
         }
+        TEST(hit_oom > 0);
     }
+    /* Retry without OOM succeeds cleanly. */
+    key(&w, 'Y', IM_MOD_CTRL);
+    TEST(a.sci.angle == ANGLE_RAD && a.sci.error == CALC_OK && a.sci.error_diag.kind == SCI_DIAG_NONE);
+
+    /* 8. Generic paste refusal maps CALC_SYNTAX/SCI_DIAG_NONE to "Invalid input" and restores diagnostic on expiry. */
+    key(&w, 27, 0);
+    type(&w, "sin(30+)+2^3");
+    key(&w, 13, 0);
+    size_t ug6 = scientific_undo_count(&a), rg6 = scientific_redo_count(&a);
+    txt_set(clipboard, sizeof clipboard, "\x01");
+    key(&w, 'V', IM_MOD_CTRL);
+    TEST(a.notice && txt_eq(a.notice, "Invalid input"));
+    TEST(a.sci.error == CALC_SYNTAX && txt_eq(a.sci.text, "sin(30+)+2^3") &&
+         scientific_undo_count(&a) == ug6 && scientific_redo_count(&a) == rg6);
+    clock_ms += 1300;
+    calculator_tick(&w);
+    TEST(!a.notice && txt_eq(a.shown, "Enter a number after +"));
+
+    /* 9. Desmos-style inline recovery (Findings 1 & 10) + visible caret tracks editable caret on foo(1)+2^3. */
+    while (a.sci.angle != ANGLE_DEG) s33_click_angle(&w);
+    key(&w, 27, 0);
+    type(&w, "sin(30+)+2^3");
+    key(&w, 13, 0);
+    TEST(txt_eq(a.shown, "Enter a number after +"));
+    type(&w, "0");
+    key(&w, 13, 0);
+    TEST(a.sci.finished && txt_eq(a.shown, "8.5"));
+    key(&w, 'Z', IM_MOD_CTRL);
+    TEST(!a.sci.finished && txt_eq(a.sci.text, "sin(30+0)+2^3"));
+
+    key(&w, 27, 0);
+    type(&w, "foo(1)+2^3");
+    key(&w, 13, 0);
+    TEST(a.sci.error == CALC_SYNTAX && a.sci.caret == 3 && txt_eq(a.shown, "Unknown function: foo"));
+    {
+        im_canvas cv_foo;
+        dress(&w, 0);
+        TEST(s33_paint_canvas(&w, pages[SCIENTIFIC_PAGE].width, 100, &cv_foo) && !a.failed);
+        int cmin = cv_foo.width;
+        for (int y = 77; y < 105 && y < cv_foo.height; y++) {
+            for (int x = 300; x < cv_foo.width; x++) {
+                uint32_t px = cv_foo.pixels[y * cv_foo.width + x];
+                int r = (int)((px >> 16) & 255), g = (int)((px >> 8) & 255), b = (int)(px & 255);
+                if ((b - r > 50 || g - r > 50) && x < cmin) cmin = x;
+            }
+        }
+        /* Caret after "foo" sits well left of "+2^3" (around x=375..405), never clamped at right edge. */
+        TEST(cmin < cv_foo.width - 50);
+        im_free(cv_foo.pixels);
+    }
+    key(&w, 8, 0);
+    key(&w, 8, 0);
+    key(&w, 8, 0);
+    type(&w, "abs");
+    key(&w, 13, 0);
+    TEST(a.sci.finished && txt_eq(a.shown, "9"));
+
+    key(&w, 27, 0);
+    type(&w, "sqrt(-1)+2");
+    key(&w, 13, 0);
+    TEST(a.sci.error == CALC_INVALID && txt_eq(a.shown, "sqrt requires value \xE2\x89\xA5 0"));
+    key(&w, 8, 0);
+    key(&w, 8, 0);
+    type(&w, "9");
+    key(&w, 13, 0);
+    TEST(a.sci.finished && txt_eq(a.shown, "5"));
+
+    /* 10. Oversized offending span at 225% text scale keeps painted caret inside viewport and hit-testing works. */
+    key(&w, 27, 0);
+    type(&w, "abcdefghijklmnopqrstuvwxyzabcdefghijklmn(1)+2^3");
+    key(&w, 13, 0);
+    TEST(a.sci.error == CALC_SYNTAX && a.sci.caret == 40);
+    system_style.text_scale_percent = 225;
+    im_canvas cv_long;
+    TEST(s33_paint_canvas(&w, pages[SCIENTIFIC_PAGE].width, 100, &cv_long) && !a.failed);
+    int long_caret = -1;
+    for (int y = 77; y < 105 && y < cv_long.height; y++) {
+        for (int x = 16; x < cv_long.width - 16; x++) {
+            uint32_t px = cv_long.pixels[y * cv_long.width + x];
+            int r = (int)((px >> 16) & 255), g = (int)((px >> 8) & 255), b = (int)(px & 255);
+            if (b - r > 50 || g - r > 50) { long_caret = x; break; }
+        }
+        if (long_caret >= 0) break;
+    }
+    TEST(long_caret >= 16 && long_caret <= cv_long.width - 16);
+    im_free(cv_long.pixels);
+    /* Click in scrolled expression row places caret and dismisses error. */
+    PadRect rb10;
+    TEST(calculator_bounds(&a, RESULT, &rb10));
+    int top10 = (standard_top(&a) * a.dpi + 48) / 96;
+    int cy10 = top10 + (rb10.y - top10) / 2;
+    w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_PRIMARY,
+                            .pointer_id = 3, .x = 120, .y = cy10});
+    w.event(&w, &(im_event){.kind = IM_POINTER_UP, .mouse_button = IM_MOUSE_BUTTON_PRIMARY,
+                            .pointer_id = 3, .x = 120, .y = cy10});
+    TEST(!a.sci.error && a.sci.caret < a.sci.length);
+    system_style.text_scale_percent = 100;
+
+    /* 11. Live DPI switch, live text_scale, notice/expiry, and diagnostic redraw parity. */
+    dress(&w, 0);
+    a.dpi = 96;
+    a.width = pages[SCIENTIFIC_PAGE].width;
+    a.height = pages[SCIENTIFIC_PAGE].height;
+    int dpis[] = {96, 144, 192, 96};
+    uint32_t scales[] = {100, 175, 225, 100};
+    for (size_t di = 0; di < sizeof dpis / sizeof dpis[0]; di++) {
+        key(&w, 27, 0);
+        type(&w, "sin(30+)+2^3");
+        key(&w, 13, 0);
+        a.dpi = dpis[di];
+        a.width = (pages[SCIENTIFIC_PAGE].width * dpis[di] + 48) / 96;
+        a.height = (pages[SCIENTIFIC_PAGE].height * dpis[di] + 48) / 96;
+        system_style.text_scale_percent = scales[di];
+        w.event(&w, &(im_event){.kind = IM_DPI_CHANGED, .dpi = (unsigned)dpis[di]});
+        w.event(&w, &(im_event){.kind = IM_THEME_CHANGED});
+        im_canvas kept, fresh;
+        kept = (im_canvas){.width = a.width, .height = a.height, .scale = (float)dpis[di] / 96.0f};
+        size_t bsz = (size_t)kept.width * kept.height * sizeof(uint32_t);
+        kept.pixels = im_alloc(bsz);
+        fresh = kept;
+        fresh.pixels = im_alloc(bsz);
+        TEST(kept.pixels && fresh.pixels);
+        kept.full_redraw = fresh.full_redraw = true;
+        w.paint(&w, &kept);
+        TEST(!a.failed && !calculator_enabled(&a, 2) && !calculator_enabled(&a, 3) && !calculator_enabled(&a, 4));
+        kept.full_redraw = false;
+        /* Paste-refusal notice and expiry parity against full repaint. */
+        txt_set(clipboard, sizeof clipboard, "\x01");
+        part_count = 0;
+        key(&w, 'V', IM_MOD_CTRL);
+        redraw(&w, &kept, &fresh, true);
+        clock_ms += 1300;
+        part_count = 0;
+        calculator_tick(&w);
+        redraw(&w, &kept, &fresh, true);
+        /* Correction, undo, redo parity. */
+        part_count = 0;
+        type(&w, "0");
+        redraw(&w, &kept, &fresh, true);
+        part_count = 0;
+        key(&w, 'Z', IM_MOD_CTRL);
+        redraw(&w, &kept, &fresh, true);
+        part_count = 0;
+        key(&w, 'Y', IM_MOD_CTRL);
+        redraw(&w, &kept, &fresh, true);
+        im_free(kept.pixels);
+        im_free(fresh.pixels);
+    }
+    system_style.text_scale_percent = 100;
+    a.dpi = 96;
+    a.width = pages[SCIENTIFIC_PAGE].width;
+    a.height = pages[SCIENTIFIC_PAGE].height;
 
     calculator_free(&a);
 }

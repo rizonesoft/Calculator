@@ -835,6 +835,26 @@ static bool scientific_unfinished_store(void) {
     }
     calc_free(diag_enc);
 
+    /* Older v1 error mismatch (persisted CALC_DIV_ZERO on sin(1,1/0), which current parser classifies as CALC_SYNTAX):
+     * store_decode must succeed, keep persisted error/text/caret/display, and leave error_diag empty. */
+    sci_clear(&s->scientific);
+    sci_insert(&s->scientific, "sin(1,1/0)");
+    s->scientific.finished = false;
+    s->scientific.error = CALC_DIV_ZERO;
+    s->scientific.caret = 7;
+    s->scientific.has_error_pos = false;
+    memset(&s->scientific.error_diag, 0, sizeof s->scientific.error_diag);
+    txt_set(s->scientific.display, sizeof s->scientific.display, calc_error_text(CALC_DIV_ZERO));
+    s->caret = 7;
+    t = cycle(s);
+    CHECK(t && t->scientific.error == CALC_DIV_ZERO && !t->scientific.has_error_pos &&
+          t->scientific.error_diag.kind == SCI_DIAG_NONE && txt_eq(t->scientific.text, "sin(1,1/0)") &&
+          t->scientific.caret == 7 && txt_eq(t->scientific.display, calc_error_text(CALC_DIV_ZERO)));
+    store_free(t);
+
+    /* Deterministic reconstruction OOM fallback: sweep allocation failures during store_decode of a saved
+     * CALC_SYNTAX error, proving at least one failure hits STORE_OK with fallback (SCI_DIAG_NONE, !has_error_pos,
+     * unchanged text/caret/display "Syntax error"), and clearing OOM retries cleanly. */
     sci_clear(&s->scientific);
     sci_insert(&s->scientific, "sin(30+)+2^3");
     CHECK(sci_equals(&s->scientific) == CALC_SYNTAX && txt_eq(s->scientific.display, "Syntax error"));
@@ -843,9 +863,35 @@ static bool scientific_unfinished_store(void) {
     size_t syn_n = 0;
     CHECK(store_encode(s, &syn_enc, &syn_n) == STORE_OK);
     Store *syn_t = NULL;
+    calc_fail_allocation(0, false);
+    CHECK(store_decode(syn_enc, syn_n, &syn_t) == STORE_OK && syn_t);
+    long total_allocs = calc_allocation_count();
+    CHECK(total_allocs > 0);
+    CHECK(syn_t->scientific.error == CALC_SYNTAX && txt_eq(syn_t->scientific.display, "Syntax error"));
+    CHECK(syn_t->scientific.error_diag.kind == SCI_DIAG_MISSING_OPERAND && syn_t->scientific.has_error_pos);
+    store_free(syn_t);
+    int hit_fallback = 0;
+    for (long fail = 1; fail <= total_allocs; fail++) {
+        Store *oom_t = NULL;
+        calc_fail_allocation(fail, false);
+        int st = store_decode(syn_enc, syn_n, &oom_t);
+        calc_fail_allocation(0, false);
+        if (st == STORE_OK) {
+            CHECK(oom_t && oom_t->scientific.error == CALC_SYNTAX &&
+                  txt_eq(oom_t->scientific.text, "sin(30+)+2^3") && oom_t->scientific.caret == 7 &&
+                  txt_eq(oom_t->scientific.display, "Syntax error"));
+            if (oom_t->scientific.error_diag.kind == SCI_DIAG_NONE && !oom_t->scientific.has_error_pos)
+                hit_fallback++;
+            store_free(oom_t);
+        } else {
+            CHECK(!oom_t);
+        }
+    }
+    CHECK(hit_fallback > 0);
+    syn_t = NULL;
     CHECK(store_decode(syn_enc, syn_n, &syn_t) == STORE_OK && syn_t);
     CHECK(syn_t->scientific.error == CALC_SYNTAX && txt_eq(syn_t->scientific.display, "Syntax error"));
-    CHECK(syn_t->scientific.error_diag.kind == SCI_DIAG_MISSING_OPERAND);
+    CHECK(syn_t->scientific.error_diag.kind == SCI_DIAG_MISSING_OPERAND && syn_t->scientific.has_error_pos);
     store_free(syn_t);
     calc_free(syn_enc);
 

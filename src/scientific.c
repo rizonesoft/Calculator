@@ -530,9 +530,21 @@ void scientific_from_store(Calculator *a, const Store *s) {
 
 bool scientific_preview_nav_key(Calculator *a, const im_event *e) {
     if (!a || !e || e->kind != IM_KEY_DOWN || e->mods != (IM_MOD_CTRL | IM_MOD_SHIFT)) return false;
-    if (a->page != SCIENTIFIC_PAGE || a->sci.finished || a->sci.error || a->preview_overflow <= 0) return false;
+    if (a->page != SCIENTIFIC_PAGE || a->sci.finished) return false;
     if (e->key != 37 && e->key != 39 && e->key != 36 && e->key != 35) return false;
     im_fixed step = sci_px(a, 32) * IM_ONE;
+    if (a->sci.error) {
+        if (a->overflow <= 0) return false;
+        if (e->key == 36) a->scroll = a->overflow;
+        else if (e->key == 35) a->scroll = 0;
+        else if (e->key == 37)
+            a->scroll = a->overflow - a->scroll < step ? a->overflow : a->scroll + step;
+        else
+            a->scroll = a->scroll < step ? 0 : a->scroll - step;
+        a->show_leading = false;
+        return true;
+    }
+    if (a->preview_overflow <= 0) return false;
     if (e->key == 36) a->preview_scroll = a->preview_overflow;
     else if (e->key == 35) a->preview_scroll = 0;
     else if (e->key == 37)
@@ -571,6 +583,7 @@ void scientific_present(Calculator *a) {
         a->preview_overflow = 0;
         a->preview_show_leading = false;
         a->preview_dragging = false;
+        a->hint_dragging = false;
     } else if (a->sci.error) {
         scientific_format_expr(&a->format, a->sci.text, a->sci.length, a->expression, sizeof a->expression, NULL);
         sci_diag_format(&a->sci.error_diag, a->sci.error, a->shown, sizeof a->shown);
@@ -581,6 +594,7 @@ void scientific_present(Calculator *a) {
         a->preview_overflow = 0;
         a->preview_show_leading = false;
         a->preview_dragging = false;
+        a->hint_dragging = false;
     } else {
         /* Unconditionally clear preview state before evaluating so no stale answer survives. */
         a->expression[0] = 0;
@@ -588,6 +602,7 @@ void scientific_present(Calculator *a) {
         a->preview_overflow = 0;
         a->preview_show_leading = false;
         a->preview_dragging = false;
+        a->hint_dragging = false;
         if (a->sci.length)
             scientific_format_expr(&a->format, a->sci.text, a->sci.length, a->shown, sizeof a->shown, NULL);
         else
@@ -949,8 +964,12 @@ static bool sci_error_layout_compute(Calculator *a, PadRect r, im_allocator allo
     out->gap_l = sci_px(a, 1) * IM_ONE;
     out->gap_r = sci_px(a, 2) * IM_ONE;
 
-    if (a->sci.length && out->d_caret > 0 && out->d_caret < out->disp_len && out->d_caret == out->d_end)
-        out->extra = out->pad_hl + out->gap_l + out->bar + out->gap_r;
+    if (a->sci.length && out->d_caret > 0 && out->d_caret < out->disp_len) {
+        if (out->d_caret == out->d_end)
+            out->extra = out->pad_hl + out->gap_l + out->bar + out->gap_r;
+        else
+            out->extra = out->gap_l + out->bar + out->gap_r;
+    }
 
     out->eof_err = a->sci.has_error_pos && a->sci.length > 0 && out->d_end == out->disp_len;
     out->extra_eof = out->eof_err ? out->pad_hl + out->gap_l + out->bar : 0;
@@ -960,13 +979,26 @@ static bool sci_error_layout_compute(Calculator *a, PadRect r, im_allocator allo
     out->spare = space - total_w;
     out->offset = 0;
     if (out->spare < 0) {
-        im_fixed err_w = prefix_width(a, out->disp, out->d_start, &out->style);
-        im_fixed err_end_w = prefix_width(a, out->disp, out->d_end, &out->style);
+        im_fixed err_w = prefix_width(a, out->disp, out->d_start, &out->style) +
+                         (out->d_start > out->d_caret ? out->extra : 0);
+        im_fixed err_end_w = prefix_width(a, out->disp, out->d_end, &out->style) +
+                             (out->d_end > out->d_caret ? out->extra : 0);
+        im_fixed caret_x = prefix_width(a, out->disp, out->d_caret, &out->style) +
+                           (a->sci.has_error_pos && out->d_caret == out->d_end
+                                ? out->pad_hl + out->gap_l
+                                : (out->extra > 0 ? out->gap_l : 0));
         im_fixed pad = sci_px(a, 16) * IM_ONE;
-        im_fixed x0 = out->spare + err_w;
-        im_fixed x1 = out->spare + err_end_w;
-        if (x0 < pad) out->offset = pad - x0;
-        else if (x1 > space - pad) out->offset = space - pad - x1;
+        if (pad * 2 >= space) pad = space / 4;
+        if (err_end_w - err_w <= space - 2 * pad) {
+            im_fixed x0 = out->spare + err_w;
+            im_fixed x1 = out->spare + err_end_w;
+            if (x0 < pad) out->offset = pad - x0;
+            else if (x1 > space - pad) out->offset = space - pad - x1;
+        }
+        /* Always keep the editable caret visible inside the viewport margin. */
+        im_fixed cx_rel = out->spare + out->offset + caret_x;
+        if (cx_rel < pad) out->offset = pad - (out->spare + caret_x);
+        else if (cx_rel > space - pad - out->bar) out->offset = space - pad - out->bar - (out->spare + caret_x);
         if (out->offset < 0) out->offset = 0;
         if (out->offset > -out->spare) out->offset = -out->spare;
     }
@@ -1084,10 +1116,12 @@ void scientific_paint_error_expr(Calculator *a, im_surface *surface, const Color
                      (el.d_end > el.d_caret ? el.extra : 0) + el.pad_hl + IM_ONE / 2) /
                     IM_ONE) *
                    IM_ONE;
-    im_fixed cx = ex1 + el.gap_l;
-    if (!a->sci.has_error_pos || !a->sci.length) {
+    im_fixed cx;
+    if (a->sci.has_error_pos && a->sci.length && el.d_caret == el.d_end) {
+        cx = ex1 + el.gap_l;
+    } else {
         im_fixed cw = prefix_width(a, el.disp, el.d_caret, &el.style);
-        cx = ((base_x + cw - el.bar / 2 + IM_ONE / 2) / IM_ONE) * IM_ONE;
+        cx = ((base_x + cw + (el.extra > 0 ? el.gap_l : -el.bar / 2) + IM_ONE / 2) / IM_ONE) * IM_ONE;
     }
     if (ex0 < min_x) ex0 = min_x;
     if (ex1 > max_x) ex1 = max_x;
