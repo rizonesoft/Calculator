@@ -11720,48 +11720,54 @@ static void programmer_carry_indicator_tests(void) {
         im_appearance_defaults(&system_style);
     }
 
-    /* 5. All 4 High Contrast palettes x Carry 0/1 x {100/100, 150/150, 200/200}: IM_SLOT_COLOR_WINDOW_TEXT only. */
+    /* 5. All 4 High Contrast palettes x Carry 0/1 x DPI {100,150,200,300} x text_scale {100,150,200,225} (128 combos):
+     *    IM_SLOT_COLOR_WINDOW_TEXT only (never HIGHLIGHT). */
     {
         static const uint32_t hc_bg[4] = {0xff202020, 0xfffffaef, 0xff2d323e, 0xff000000};
         static const uint32_t hc_fg[4] = {0xffffffff, 0xff3d3d3d, 0xffb6f6f0, 0xffffffff};
         static const uint32_t hc_hi[4] = {0xff8ee3f0, 0xff903909, 0xffa1bfde, 0xff1aebff};
-        static const int hc_dpi[3] = {100, 150, 200};
-        static const uint32_t hc_ts[3] = {100, 150, 200};
+        static const int hc_dpi[4] = {100, 150, 200, 300};
+        static const uint32_t hc_ts[4] = {100, 150, 200, 225};
+        int hc_combos = 0;
         a.theme = FOLLOW_SYSTEM;
         for (int cstate = 0; cstate < 2; cstate++) {
             a.prog.carry = (cstate == 1);
             for (int hi = 0; hi < 4; hi++) {
-                for (int si = 0; si < 3; si++) {
-                    im_appearance_defaults(&system_style);
-                    system_style.palette.theme = IM_CONTRAST;
-                    system_style.palette.slot[IM_SLOT_COLOR_WINDOW] = hc_bg[hi];
-                    system_style.palette.slot[IM_SLOT_COLOR_WINDOW_TEXT] = hc_fg[hi];
-                    system_style.palette.slot[IM_SLOT_COLOR_BUTTON_TEXT] = hc_fg[hi];
-                    system_style.palette.slot[IM_SLOT_COLOR_HIGHLIGHT] = hc_hi[hi];
-                    system_style.text_scale_percent = hc_ts[si];
-                    Colors exp_c = calculator_colours(&system_style.palette, FOLLOW_SYSTEM);
-                    TEST(pc_paint(&w, hc_dpi[si], &cv) && !a.failed);
-                    ci = pc_find_carry(&a);
-                    TEST(ci && ci->control == NO_CONTROL &&
-                         txt_eq(ci->text, cstate ? "Carry 1" : "Carry 0") &&
-                         ci->weight == (cstate ? 600 : 400) &&
-                         ci->ink == exp_c.ink && ci->ink != hc_hi[hi]);
-                    int x0 = (int)(((int64_t)ci->x * a.dpi) / (96 * IM_ONE));
-                    int y0 = (int)(((int64_t)ci->y * a.dpi) / (96 * IM_ONE));
-                    int pw = (int)(((int64_t)ci->width * a.dpi) / (96 * IM_ONE));
-                    int ph = (int)(((int64_t)ci->height * a.dpi) / (96 * IM_ONE));
-                    PadRect cr = {x0, y0, pw, ph}, pk, pb, ps, pw_r;
-                    TEST(programmer_bounds(&a, PROG_VIEW_KEYS, &pk) && programmer_bounds(&a, PROG_VIEW_BITS, &pb) &&
-                         programmer_bounds(&a, PROG_SIGNED, &ps) && programmer_bounds(&a, PROG_WORD_SIZE, &pw_r));
-                    TEST(!pc_rects_overlap(cr, pk) && !pc_rects_overlap(cr, pb) &&
-                         !pc_rects_overlap(cr, ps) && !pc_rects_overlap(cr, pw_r));
-                    TEST(programmer_hit(&a, x0 + pw / 2, y0 + ph / 2) == NO_CONTROL);
-                    int non_bg = s33_count_non_bg(&cv, x0, y0, x0 + pw, y0 + ph, hc_bg[hi]);
-                    TEST(non_bg > 20);
-                    im_free(cv.pixels);
+                for (int di = 0; di < 4; di++) {
+                    for (int ti = 0; ti < 4; ti++) {
+                        im_appearance_defaults(&system_style);
+                        system_style.palette.theme = IM_CONTRAST;
+                        system_style.palette.slot[IM_SLOT_COLOR_WINDOW] = hc_bg[hi];
+                        system_style.palette.slot[IM_SLOT_COLOR_WINDOW_TEXT] = hc_fg[hi];
+                        system_style.palette.slot[IM_SLOT_COLOR_BUTTON_TEXT] = hc_fg[hi];
+                        system_style.palette.slot[IM_SLOT_COLOR_HIGHLIGHT] = hc_hi[hi];
+                        system_style.text_scale_percent = hc_ts[ti];
+                        Colors exp_c = calculator_colours(&system_style.palette, FOLLOW_SYSTEM);
+                        TEST(pc_paint(&w, hc_dpi[di], &cv) && !a.failed);
+                        ci = pc_find_carry(&a);
+                        TEST(ci && ci->control == NO_CONTROL &&
+                             txt_eq(ci->text, cstate ? "Carry 1" : "Carry 0") &&
+                             ci->weight == (cstate ? 600 : 400) &&
+                             ci->ink == exp_c.ink && ci->ink != hc_hi[hi]);
+                        int x0 = (int)(((int64_t)ci->x * a.dpi) / (96 * IM_ONE));
+                        int y0 = (int)(((int64_t)ci->y * a.dpi) / (96 * IM_ONE));
+                        int pw = (int)(((int64_t)ci->width * a.dpi) / (96 * IM_ONE));
+                        int ph = (int)(((int64_t)ci->height * a.dpi) / (96 * IM_ONE));
+                        PadRect cr = {x0, y0, pw, ph}, pk, pb, ps, pw_r;
+                        TEST(programmer_bounds(&a, PROG_VIEW_KEYS, &pk) && programmer_bounds(&a, PROG_VIEW_BITS, &pb) &&
+                             programmer_bounds(&a, PROG_SIGNED, &ps) && programmer_bounds(&a, PROG_WORD_SIZE, &pw_r));
+                        TEST(!pc_rects_overlap(cr, pk) && !pc_rects_overlap(cr, pb) &&
+                             !pc_rects_overlap(cr, ps) && !pc_rects_overlap(cr, pw_r));
+                        TEST(programmer_hit(&a, x0 + pw / 2, y0 + ph / 2) == NO_CONTROL);
+                        int non_bg = s33_count_non_bg(&cv, x0, y0, x0 + pw, y0 + ph, hc_bg[hi]);
+                        TEST(non_bg > 20);
+                        im_free(cv.pixels);
+                        hc_combos++;
+                    }
                 }
             }
         }
+        TEST(hc_combos == 128);
         im_appearance_defaults(&system_style);
     }
 
