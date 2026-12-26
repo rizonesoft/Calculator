@@ -8901,11 +8901,9 @@ static void verify_memory_strip_invariants(im_window *w, int row, bool expect_di
         PANE_PART_ACTION_ADD, PANE_PART_ACTION_SUB, PANE_PART_ACTION_COPY, PANE_PART_ACTION_REMOVE
     };
     Calculator *a = w->user;
-    a->pane.has_focus = true;
-    a->pane.focus_part = PANE_PART_ACTION_ADD;
-    a->pane.focus_index = row;
-    a->pane.actions_index = row;
-    a->pane.focus_entry_id = memory_id(a->calc.memory, row);
+    TEST(a->pane.has_focus && a->pane.focus_part == PANE_PART_ACTION_ADD &&
+         a->pane.focus_index == row && a->pane.actions_index == row &&
+         a->pane.focus_entry_id == memory_id(a->calc.memory, row));
     pane_paint_now(w);
     const RowItem *found[4];
     for (int k = 0; k < 4; k++) found[k] = pane_find_item(&a->pane, names[k]);
