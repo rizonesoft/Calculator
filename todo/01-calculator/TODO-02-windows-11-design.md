@@ -68,7 +68,7 @@ title: "TODO-02 -- Calculator on Windows 11"
 | 32 | §32 | Per-entry memory arithmetic | §15 | [ ] |
 | 33 | §33 | Scientific live preview | §16 | [ ] |
 | 34 | §34 | Scientific multilevel undo and redo | §16 | [x] |
-| 35 | §35 | Busy clipboard async retry | §13 | [ ] |
+| 35 | §35 | Busy clipboard async retry | §13 | [x] |
 | 36 | §36 | Scientific diagnostic error hints | §16 | [ ] |
 | 37 | §37 | Programmer carry indicator | §17 | [ ] |
 | 38 | §38 | Programmer persistent shift mode | §17 | [ ] |
@@ -1382,9 +1382,12 @@ Scientific currently stores one-step undo snapshots for clear, paste, and recall
 - [x] Contribute `IM_CLIPBOARD_ERR_CHANGED = 10`, `IM_CLIPBOARD_ERR_CANCELLED = 11`, `im_clipboard_sequence`, lock-held `im_clipboard_try_set_text_if_seq`, bounded `im_clipboard_try_get_text_bounded` (`GetClipboardSequenceNumber` in Tier 2 `abi/tiers.json`), and Tier 1 `win_announce` (`src/host.c`) to Impossible SDK via `contribute.py` and pin the landed commit in `sdk.json`. Done when: `sdk.json` references the green SDK commit with non-blocking lock-checked clipboard APIs, zero-alloc bounded getter, native `host->announce`, and passing `test_clipboard_isolated`, `test_host`, and `test_uia`. Cheaper substitute: polling blocking 500 ms SDK calls without lock-held `cancel_flag`/`expected_seq` or returning SDK heap buffers into `calc_free`.
 - [x] Replace the synchronous 3x500 ms loops in `src/clipboard.c:123-130,209-215` with the unified `ClipWorker` native path and test-double `ClipRetry` frame-timer path (`CLIP_RETRY_INTERVAL_MS = 25`, `CLIP_RETRY_BUDGET_MS = 1500`, `start_seq` checked on attempt 1 and every retry, worker-local `im_clipboard_last_error()` transfer, `now <= deadline_ms` enforcement on copy and paste, `im_thread_start`/`im_cond_wait_ms` failure recovery, detach-safe close, `calculator_clip_workers_live()`), deferred `switching_small` cancellation (`src/small.c`), `calculator_schedule_next` (`src/standard.c:431`), `im_host_announce` on final notice and `"Pasted"`, idle-tick invalidation (`calculator_tick`), full cancellation (focus loss, deactivation, `IM_NUMBER_FORMAT_CHANGED`, `Escape`, accepted page/small-window switch, edit/caret/mode change during pending paste, newer request, teardown), and `docs/guide/keys.md`. Done when: `standard-tests` proves `< 50 ms` dispatch and intervening input latency, attempt-1 and retry intervening-publication survival, rolled-back small-window preservation, worker failure recovery, delayed-tick and delayed-render deadline discard, `Escape` precedence, non-`BUSY` immediate refusal, `CALC_MEMORY` rollback, idle-window invalidation/expiry, executable Scientific undo/redo behavior, and single accessible announcement. Cheaper substitute: dropping retries, passing `0u` on attempt 1, or leaving `WM_DESTROYCLIPBOARD` blocking on the UI thread. Source: `docs/reviews/01-calculator/D01-T02-s16.md` gap 6.
 - [x] Verify unchanged calculation state, copy-result notices, `< 50 ms` dispatch and intervening input latency across contention, `250 ms` `WM_DESTROYCLIPBOARD`, `1800 ms` post-deadline `WM_RENDERFORMAT`, and 2 MB oversized retrieval, actual tick-driven retry completion, real `IUIAutomation5` notification delivery (and silence on retry/cancel), History/Programmer contention tests (`tests/standard_tests.c:4413-4424,6887-6898`), `calculator_clip_workers_live() == 0`, and `calc_live_bytes() == 0`. Done when: `tests.test_window.Window.test_clipboard_isolated` and `Engine.test_standard` exit 0 with fresh binaries, non-skipped `OK`, separate dispatch versus completion assertions, and recorded executable contention metrics. Cheaper substitute: skipping isolated transport tests, stubbing UIA delivery, or retaining `dt >= 900` synchronous assertions.
-- [ ] Commit: `calculator: async busy clipboard retry`
+- [x] Commit: `calculator: async busy clipboard retry`
 
 **Test checkpoint:** Build fresh binaries against the pinned SDK with `bosun run -- python3 ../SDK/tools/app_build.py . --no-test`, run `IMPOSSIBLE_BUILD=build/linux PATH="$PATH:/mnt/c/Python314:/mnt/c/Windows/System32" bosun run -- python3 -m unittest tests.test_window.Window.test_clipboard_isolated tests.test_window.Window.test_clipboard_frames tests.test_engine.Engine.test_standard -v` with mandatory non-skipped `OK`, run `python3 -m unittest tests.test_public -v` (all tests `OK`), and run `python3 scripts/todo-graph.py validate`.
+
+> **Verified:** 2026-12-26 | §35 | d4c748f07616ccd3b623cf9ff46abf6721b30fa0
+> **Review:** `docs/reviews/d01-t02-s35.json`
 
 ## 36. Scientific diagnostic error hints
 

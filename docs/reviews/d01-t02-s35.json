@@ -1,0 +1,105 @@
+{
+  "ref": "D01 T02 \u00a735",
+  "title": "Busy clipboard async retry",
+  "implementation_sha": "d4c748f07616ccd3b623cf9ff46abf6721b30fa0",
+  "date": "2026-12-26",
+  "reviews": [
+    {
+      "round": 1,
+      "report": "docs/reviews/01-calculator/D01-T02-s35.md",
+      "verdict": "fixed",
+      "writer_model": "gemini-pro-orchestrator-neon"
+    }
+  ],
+  "checks": [
+    "bosun run -- python3 ../SDK/tools/app_build.py . --no-test -> exit 0 (SDK pin 7ef83b594bc9)",
+    "IMPOSSIBLE_BUILD=build/linux python3 -m unittest tests.test_window.Window.test_clipboard_isolated tests.test_window.Window.test_clipboard_frames tests.test_engine.Engine.test_standard -v -> 3/3 non-skipped OK (BENCH: clipboard_isolated max_dispatch_ms=15 max_input_ms=0)",
+    "python3 -m unittest tests.test_public -v -> 20/20 OK; python3 scripts/todo-graph.py validate -> valid: 57 sections; GH build.yml https://github.com/rizonesoft/Calculator/actions/runs/51922660364 (d4c748f07616) -> success"
+  ],
+  "completion": {
+    "report": "docs/reviews/01-calculator/D01-T02-s35.md",
+    "verdict": "completed",
+    "candidate": "0783c636ad77e5fee45cfb41bcdc0ade00153f2a",
+    "reviewer": "astra",
+    "model": "gpt-6.3-astra",
+    "filed": [],
+    "writer_model": "gemini-pro-orchestrator-neon"
+  },
+  "rounds_spent": 1,
+  "round_cap": 33,
+  "plan": {
+    "report": "docs/reviews/01-calculator/D01-T02-s35.md",
+    "candidate": "88d73d4f32d703ae8f7de18ba0666607da2ed388",
+    "reviewer": "astra",
+    "model": "gpt-6.3-astra",
+    "effort": "medium",
+    "lenses": [
+      "plan"
+    ],
+    "writer_model": "gemini-pro-orchestrator-neon"
+  },
+  "schedule_sha": "88d73d4f32d703ae8f7de18ba0666607da2ed388",
+  "schedule": {
+    "policy": "three-pass",
+    "pass_cap": 33,
+    "blocking": [
+      "P1",
+      "P2"
+    ],
+    "finding_classes": true,
+    "recurrence_cap": 3,
+    "replan_cap": 2,
+    "threat_model": true,
+    "plan": {
+      "effort": "medium",
+      "lenses": [
+        "plan"
+      ]
+    },
+    "rounds": [
+      {
+        "effort": "medium",
+        "lenses": [
+          "adversarial",
+          "integration",
+          "source-defect",
+          "consistency",
+          "quality",
+          "optimization",
+          "design"
+        ]
+      }
+    ],
+    "completion": {
+      "effort": "low",
+      "lenses": [
+        "plan-delivery",
+        "record",
+        "excellence"
+      ]
+    },
+    "reconciliation": {
+      "effort": "low",
+      "lenses": [
+        "adversarial",
+        "integration",
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "lenses": {
+      "thread-safety": "Which state is reached from two threads (UI, worker, callback, timer) without one lock or atomic owning it, and which lock order, wait, cancellation or teardown can deadlock or run after its owner is gone?",
+      "memory-safety": "Which pointer, reference, view, handle or iterator can outlive what it refers to, and which size, index or cast is trusted unchecked?"
+    }
+  },
+  "passes_spent": 4,
+  "pass_cap": 33,
+  "writer_model": "gemini-pro-orchestrator-neon",
+  "reconciliations": [
+    {
+      "run": "2026-12-26T08:24:51Z",
+      "candidate": "0783c636ad77e5fee45cfb41bcdc0ade00153f2a",
+      "writer_model": "gemini-pro-orchestrator-neon"
+    }
+  ]
+}
