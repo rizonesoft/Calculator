@@ -294,7 +294,7 @@ void programmer_to_store(const Calculator *a, Store *s);
 void programmer_from_store(Calculator *a, const Store *s);
 void programmer_paint(im_window *window, im_surface *surface, const Colors *c, im_allocator alloc, int dpi);
 int programmer_extra_height(const Calculator *a);
-int programmer_extra_height_for_scale(uint32_t ts);
+int programmer_extra_height_for(const Calculator *a, int main_w, uint32_t ts);
 void programmer_memory_key(im_window *window, MemoryKey key);
 void programmer_rebuild_expr(Calculator *a);
 bool programmer_copy_base_row(im_window *window, int base);

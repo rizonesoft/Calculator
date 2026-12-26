@@ -818,22 +818,6 @@ void programmer_activate(im_window *window, int control) {
     }
 }
 
-static void prog_layout_metrics_for_scale(uint32_t ts, int *row_h_out, int *strip_h_out, int *extra_prog_out) {
-    if (!ts) ts = 100;
-    int row_h = ts <= 100 ? 26 : (int)((im_scale_text_size(20 * IM_ONE, ts) + IM_ONE - 1) / IM_ONE) + 6;
-    if (ts > 100 && row_h < 32) row_h = 32;
-    else if (row_h < 26) row_h = 26;
-    int btn_h = ts <= 100 ? 32 : (int)((im_scale_text_size(20 * IM_ONE, ts) + IM_ONE - 1) / IM_ONE) + 12;
-    if (btn_h < 32) btn_h = 32;
-    int font_sz = (int)((im_scale_text_size(13 * IM_ONE, ts) + IM_ONE / 2) / IM_ONE);
-    int carry_h = font_sz + 8;
-    if (carry_h < 20) carry_h = 20;
-    int strip_h = ts >= 150 ? btn_h + 2 + carry_h : btn_h;
-    if (row_h_out) *row_h_out = row_h;
-    if (strip_h_out) *strip_h_out = strip_h;
-    if (extra_prog_out) *extra_prog_out = 4 * (row_h - 26) + (strip_h - 32);
-}
-
 typedef struct {
     int row_h;
     int btn_h;
@@ -850,58 +834,82 @@ typedef struct {
     im_rect word_rect;
 } ProgStripLayout;
 
-static im_fixed measure_prog_text(const Calculator *a, const char *text, int size, int weight) {
+static bool measure_prog_text(const Calculator *a, const char *text, int size, int weight, im_fixed *out) {
+    if (!text || !*text) {
+        if (out) *out = 0;
+        return true;
+    }
     im_text_style style = calculator_style(a, weight, false);
     style.font_size = size * IM_ONE;
     im_text_layout layout;
-    if (!text || !*text || !im_text_layout_build(&layout, im_host_allocator((im_host *)&a->host), text, txt_len(text), &style))
-        return 0;
+    if (!im_text_layout_build(&layout, im_host_allocator((im_host *)&a->host), text, txt_len(text), &style))
+        return false;
     im_fixed unit = IM_ONE / 64;
-    im_fixed w = (layout.width + unit - 1) / unit * unit;
+    if (out) *out = (layout.width + unit - 1) / unit * unit;
     im_text_layout_destroy(&layout);
-    return w;
+    return true;
 }
 
-static im_fixed measure_prog_text_tabular(const Calculator *a, const char *text, int size, int weight) {
+static bool measure_prog_text_tabular(const Calculator *a, const char *text, int size, int weight, im_fixed *out) {
+    if (!text || !*text) {
+        if (out) *out = 0;
+        return true;
+    }
     static const im_opentype_feature tabular = {IM_OT_TAG('t', 'n', 'u', 'm'), 1};
     im_text_style style = calculator_style(a, weight, false);
     style.features = &tabular;
     style.feature_count = 1;
     style.font_size = size * IM_ONE;
     im_text_layout layout;
-    if (!text || !*text || !im_text_layout_build(&layout, im_host_allocator((im_host *)&a->host), text, txt_len(text), &style))
-        return 0;
+    if (!im_text_layout_build(&layout, im_host_allocator((im_host *)&a->host), text, txt_len(text), &style))
+        return false;
     im_fixed unit = IM_ONE / 64;
-    im_fixed w = (layout.width + unit - 1) / unit * unit;
+    if (out) *out = (layout.width + unit - 1) / unit * unit;
     im_text_layout_destroy(&layout);
-    return w;
+    return true;
 }
 
 static void ensure_strip_widths(const Calculator *a, uint32_t ts, int size, im_fixed *word_w, im_fixed *signed_w,
                                 im_fixed *carry_w) {
     ProgUi *ui = &((Calculator *)a)->prog_ui;
-    if (ui->strip_cache_scale != ts || ui->strip_cache_dpi != a->dpi || ui->strip_cache_bits != a->prog.bits ||
-        ui->strip_cache_signed != a->prog.is_signed || !ui->strip_word_w || !ui->strip_signed_w ||
-        !ui->strip_carry_w) {
-        ui->strip_word_w = measure_prog_text(a, word_name(a->prog.bits), size, 400) + 46 * IM_ONE;
-        ui->strip_signed_w = measure_prog_text(a, a->prog.is_signed ? "Signed" : "Unsigned", size, 400) + 20 * IM_ONE;
-        im_fixed c0 = measure_prog_text_tabular(a, "Carry 0", size, 400);
-        im_fixed c1 = measure_prog_text_tabular(a, "Carry 1", size, 600);
+    im_fixed min_cw = (im_fixed)(((int64_t)62 * size + 6) / 13) * IM_ONE;
+    if (ui->strip_cache_scale == ts && ui->strip_cache_dpi == a->dpi && ui->strip_cache_bits == a->prog.bits &&
+        ui->strip_cache_signed == a->prog.is_signed && ui->strip_word_w && ui->strip_signed_w && ui->strip_carry_w) {
+        if (word_w) *word_w = ui->strip_word_w;
+        if (signed_w) *signed_w = ui->strip_signed_w;
+        if (carry_w) *carry_w = ui->strip_carry_w;
+        return;
+    }
+    im_fixed mw = 0, ms = 0, c0 = 0, c1 = 0;
+    bool ok_w = measure_prog_text(a, word_name(a->prog.bits), size, 400, &mw);
+    bool ok_s = measure_prog_text(a, a->prog.is_signed ? "Signed" : "Unsigned", size, 400, &ms);
+    bool ok_c0 = measure_prog_text_tabular(a, "Carry 0", size, 400, &c0);
+    bool ok_c1 = measure_prog_text_tabular(a, "Carry 1", size, 600, &c1);
+    im_fixed ww = ok_w ? mw + 46 * IM_ONE : (im_fixed)(((int64_t)94 * size + 6) / 13) * IM_ONE;
+    im_fixed sw = ok_s ? ms + 20 * IM_ONE : (im_fixed)(((int64_t)75 * size + 6) / 13) * IM_ONE;
+    im_fixed cw = min_cw;
+    if (ok_c0 && ok_c1) {
         im_fixed meas = (c0 > c1 ? c0 : c1) + 16 * IM_ONE;
-        im_fixed min_cw = (im_fixed)(((int64_t)62 * size + 6) / 13) * IM_ONE;
-        ui->strip_carry_w = meas > min_cw ? meas : min_cw;
+        cw = meas > min_cw ? meas : min_cw;
+    }
+    if (ok_w && ok_s && ok_c0 && ok_c1) {
+        ui->strip_word_w = ww;
+        ui->strip_signed_w = sw;
+        ui->strip_carry_w = cw;
         ui->strip_cache_scale = ts;
         ui->strip_cache_dpi = a->dpi;
         ui->strip_cache_bits = a->prog.bits;
         ui->strip_cache_signed = a->prog.is_signed;
+    } else {
+        ui->strip_cache_scale = 0;
     }
-    if (word_w) *word_w = ui->strip_word_w;
-    if (signed_w) *signed_w = ui->strip_signed_w;
-    if (carry_w) *carry_w = ui->strip_carry_w;
+    if (word_w) *word_w = ww;
+    if (signed_w) *signed_w = sw;
+    if (carry_w) *carry_w = cw;
 }
 
-static void prog_strip_layout(const Calculator *a, ProgStripLayout *out) {
-    uint32_t ts = a->row.text_scale ? a->row.text_scale : 100;
+static void prog_strip_layout_for(const Calculator *a, int main_w, uint32_t ts, ProgStripLayout *out) {
+    if (!ts) ts = 100;
     int row_h = ts <= 100 ? 26 : (int)((im_scale_text_size(20 * IM_ONE, ts) + IM_ONE - 1) / IM_ONE) + 6;
     if (ts > 100 && row_h < 32) row_h = 32;
     else if (row_h < 26) row_h = 26;
@@ -912,7 +920,6 @@ static void prog_strip_layout(const Calculator *a, ProgStripLayout *out) {
     if (carry_h < 20) carry_h = 20;
 
     int y = 156 + a->row.extra + 4 * row_h + 5;
-    int main_w = calculator_main_width_dip(a);
     im_fixed ww = 0, sw = 0, cw = 0;
     ensure_strip_widths(a, ts, font_sz, &ww, &sw, &cw);
 
@@ -946,6 +953,11 @@ static void prog_strip_layout(const Calculator *a, ProgStripLayout *out) {
     }
 }
 
+static void prog_strip_layout(const Calculator *a, ProgStripLayout *out) {
+    uint32_t ts = a->row.text_scale ? a->row.text_scale : 100;
+    prog_strip_layout_for(a, calculator_main_width_dip(a), ts, out);
+}
+
 static void prog_layout_metrics(const Calculator *a, int *row_h_out, int *strip_h_out, int *extra_prog_out) {
     ProgStripLayout sl;
     prog_strip_layout(a, &sl);
@@ -954,10 +966,10 @@ static void prog_layout_metrics(const Calculator *a, int *row_h_out, int *strip_
     if (extra_prog_out) *extra_prog_out = sl.extra_prog;
 }
 
-int programmer_extra_height_for_scale(uint32_t ts) {
-    int extra = 0;
-    prog_layout_metrics_for_scale(ts, NULL, NULL, &extra);
-    return extra;
+int programmer_extra_height_for(const Calculator *a, int main_w, uint32_t ts) {
+    ProgStripLayout sl;
+    prog_strip_layout_for(a, main_w, ts, &sl);
+    return sl.extra_prog;
 }
 
 int programmer_extra_height(const Calculator *a) {

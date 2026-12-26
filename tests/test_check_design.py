@@ -337,6 +337,65 @@ class Compare(unittest.TestCase):
             page.evaluate("S.tab='History'; render();")
             page.locator(".list .ent b").nth(0).click()  # Programmer history -> resets Carry 0
             self.assertEqual(carry.inner_text().strip(), "Carry 0")
+            # Round 1 Finding 3: signed minimum / -1 matches engine/prog.c (returns 0x80, preserves Carry 1, no error).
+            page.evaluate("S.pane=false; run('C'); Object.assign(S.p,{bits:8,signed:true,base:16}); for (const k of ['F','F','+','1','=','8','0','\u00f7','F','F','=']) run(k);")
+            self.assertEqual(page.locator(".res").inner_text().strip(), "80")
+            self.assertEqual(carry.inner_text().strip(), "Carry 1")
+            self.assertEqual(page.evaluate("S.err"), "")
+            # Round 1 Finding 4: Hex C button and keyboard 'c' recover from error state like other digits.
+            page.evaluate("run('1'); run('\u00f7'); run('0'); run('=');")
+            self.assertEqual(page.locator(".res").inner_text().strip(), "Cannot divide by zero")
+            page.locator("button[data-k='C#']").click()
+            self.assertEqual(page.evaluate("S.err"), "")
+            self.assertEqual(page.locator(".res").inner_text().strip(), "C")
+            self.assertEqual(carry.inner_text().strip(), "Carry 0")
+            page.evaluate("run('1'); run('\u00f7'); run('0'); run('=');")
+            page.keyboard.press("c")
+            self.assertEqual(page.evaluate("S.err"), "")
+            self.assertEqual(page.locator(".res").inner_text().strip(), "C")
+            # Round 1 Finding 8: NOT / bit edit / recall keep pending op intact (afterOp separated from fresh).
+            page.evaluate("run('C'); Object.assign(S.p,{bits:8,signed:false,base:16}); for (const k of ['F','F','+','F','F','NOT']) run(k);")
+            page.locator("button[data-k='ROL']").click(button="right")
+            page.get_by_role("menuitem", name="Rotate left through carry").click()
+            page.evaluate("run('1'); run('=');")
+            self.assertEqual(page.locator(".res").inner_text().strip(), "FE")
+            self.assertEqual(carry.inner_text().strip(), "Carry 1")
+            # Bit toggle after pending op preserves pending op (FF + (FF ^ 1) = FF + FE = 0x1FD -> FD, Carry 1).
+            page.evaluate("run('C'); Object.assign(S.p,{bits:8,signed:false,base:16,view:'bits'}); for (const k of ['F','F','+']) run(k);")
+            page.get_by_role("button", name="Bit 0", exact=True).click()
+            page.evaluate("run('=');")
+            self.assertEqual(page.locator(".res").inner_text().strip(), "FD")
+            self.assertEqual(carry.inner_text().strip(), "Carry 1")
+            # Round 1 Finding 9: Collision-driven .prow wrap when strip exceeds container width; zero overlap.
+            page.evaluate("Object.assign(S.p,{bits:64,signed:false,view:'keys'}); render();")
+            page.evaluate("() => { const w = document.querySelector('.prow'); w.style.width = '250px'; const cs = [...w.children]; fitProgStrip(w, cs[0], cs[1], cs[3], cs[4], cs[5]); }")
+            self.assertTrue(page.locator(".prow").evaluate("el => el.classList.contains('wrapped')"))
+            boxes = page.evaluate("""() => {
+                const w = document.querySelector('.prow');
+                const r = sel => { const b = w.querySelector(sel).getBoundingClientRect(); return {l:b.left,r:b.right,t:b.top,b:b.bottom}; };
+                return {keys: r('[aria-label=Keypad]'), bits: r('[aria-label=Bits]'), carry: r('.carry'), sig: r('[aria-label="Signed or unsigned"]'), word: r('[aria-label="Word size"]')};
+            }""")
+            overlap = lambda a, b: a["l"] < b["r"] and b["l"] < a["r"] and a["t"] < b["b"] and b["t"] < a["b"]
+            for k in ("keys", "bits", "sig", "word"):
+                self.assertFalse(overlap(boxes["carry"], boxes[k]), f"carry overlaps {k}")
+            self.assertGreaterEqual(boxes["carry"]["t"], boxes["bits"]["b"])
+            page.evaluate("render();")
+            # Round 1 Finding 10: Shift+F10 focuses menuitem, ArrowDown+Enter selects RCL, Escape restores focus.
+            page.evaluate("run('C'); Object.assign(S.p,{bits:8,signed:false,base:16}); for (const k of ['F','F','+','1','=']) run(k);")
+            rol = page.locator("button[data-k='ROL']")
+            rol.focus()
+            page.keyboard.press("Shift+F10")
+            self.assertEqual(page.evaluate("document.activeElement?.getAttribute('role')"), "menuitem")
+            page.keyboard.press("Escape")
+            self.assertEqual(page.locator(".fly").count(), 0)
+            self.assertEqual(page.evaluate("document.activeElement?.dataset?.k"), "ROL")
+            page.keyboard.press("Shift+F10")
+            page.keyboard.press("ArrowDown")
+            page.keyboard.press("Enter")
+            self.assertEqual(page.evaluate("S.p.op"), "RCL")
+            page.evaluate("run('1'); run('=');")
+            self.assertEqual(page.locator(".res").inner_text().strip(), "1")
+            self.assertEqual(carry.inner_text().strip(), "Carry 0")
             browser.close()
 
 
