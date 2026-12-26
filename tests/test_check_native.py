@@ -101,7 +101,7 @@ class Native(unittest.TestCase):
         return log.getvalue()
 
     def test_all_and_selected(self):
-        self.assertIn("30 frames", self.check(states=[], ok=True))
+        self.assertIn(f"{len(LAYOUT) * 2} frames", self.check(states=[], ok=True))
         self.check("single", ("History Pane", "Standard"), ok=True)
         calls = [line.split(" ", 1) for line in (self.home / "calls").read_text(encoding="utf-8").splitlines()]
         self.assertEqual([key for key, _ in calls],
