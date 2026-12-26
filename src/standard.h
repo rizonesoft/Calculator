@@ -225,6 +225,7 @@ typedef struct {
     const char *clip_notice_keep;
     ClipJob *cancelled_copy;
     ClipWorker *clip_worker;
+    im_window *window;
     bool switching_small;
     /* At most one UTF-8 group separator (15 bytes) per digit (7 bytes). */
     char shown[22 * (NUM_TEXT_MAX + STD_ENTRY_DIGITS + 1)], expression[22 * (HISTORY_EXPR_MAX + 2)];

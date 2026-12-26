@@ -546,11 +546,8 @@ void programmer_free(Calculator *a) {
 
 void programmer_set_grouping(Calculator *a, bool grouping) {
     if (!a) return;
-    a->grouping = grouping;
-    if (a->page == PROGRAMMER_PAGE) programmer_present(a);
-    else if (a->page == SCIENTIFIC_PAGE) scientific_present(a);
-    else if (standard_page(a)) calculator_present_value(a);
-    side_pane_on_list_mutation(&(im_window){.user = a});
+    im_window tmp = {.user = a};
+    calculator_set_grouping(a->window ? a->window : &tmp, grouping);
 }
 
 void programmer_on_recall(Calculator *a) {

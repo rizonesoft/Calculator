@@ -552,9 +552,12 @@ static void transfer(Stream *r, Store *s) {
             sci_prev_off = extra.pos;
             sci_prev_len = length;
         } else if (tag == EXT_LIVE_PREVIEW) {
-            require(&extra, !seen_live_preview && length == 1 && data[extra.pos] <= 1);
+            require(&extra, !seen_live_preview && length == 1);
             seen_live_preview = true;
-            live_preview_val = data[extra.pos] != 0;
+            if (!extra.error) {
+                require(&extra, data[extra.pos] <= 1);
+                if (!extra.error) live_preview_val = data[extra.pos] != 0;
+            }
         } else {
             unknown_bytes += 8 + (size_t)length;
         }

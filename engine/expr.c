@@ -953,8 +953,16 @@ SciPreviewStatus sci_preview(const Scientific *s, const SciPreviewBudget *budget
     Num r = eval_internal_budget(eval_text, eval_len, s->angle, &s->ans, true, false, max_ops, &ep, &ops_aborted);
     int err = num_err(&r);
     if (!err && !ab.aborted && out && cap) {
-        if (calc_should_abort()) err = CALC_ABORTED;
-        else err = num_to_text(&r, out, cap);
+        if (ab.should_abort && ab.should_abort(ab.ctx)) {
+            ab.aborted = true;
+            err = CALC_ABORTED;
+        } else {
+            err = num_to_text(&r, out, cap);
+            if (!err && !ab.aborted && ab.should_abort && ab.should_abort(ab.ctx)) {
+                ab.aborted = true;
+                err = CALC_ABORTED;
+            }
+        }
     }
     bool aborted = ab.aborted || ops_aborted || err == CALC_ABORTED;
     calc_set_abort(prev);

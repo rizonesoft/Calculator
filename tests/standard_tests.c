@@ -1378,6 +1378,9 @@ static bool mem_redraw_mon(unsigned index, im_monitor *out) {
     return true;
 }
 
+static im_number_format regional;
+static im_host_result read_region(void *ctx, im_number_format *out);
+
 static bool s33_sched_fail(im_window *w, uint32_t delay) {
     (void)w;
     (void)delay;
@@ -1439,8 +1442,13 @@ static void scientific_live_preview_redraw_check(int theme, int scale) {
         type(&w, "5");
         TEST(txt_eq(a.expression, "= 7"));
         redraw(&w, &kept, &fresh, true);
-        /* Clipped long preview scroll */
-        system_style.text_scale_percent = 225;
+        /* Clipped long preview scroll (wide regional grouping overflows at minimum 11 DIP) */
+        im_number_format_default(&regional);
+        regional.primary_group = 1;
+        regional.secondary_group = 1;
+        txt_set(regional.grouping_sep, sizeof regional.grouping_sep, " , ");
+        a.host.number_format = read_region;
+        w.event(&w, &(im_event){.kind = IM_NUMBER_FORMAT_CHANGED});
         key(&w, 27, 0);
         type(&w, "-12345678901234567890123456789012-1");
         part_count = 0;
@@ -1454,7 +1462,9 @@ static void scientific_live_preview_redraw_check(int theme, int scale) {
         part_count = 0;
         key(&w, 37, IM_MOD_CTRL | IM_MOD_SHIFT);
         redraw(&w, &kept, &fresh, true);
-        system_style.text_scale_percent = 100;
+        im_number_format_default(&regional);
+        w.event(&w, &(im_event){.kind = IM_NUMBER_FORMAT_CHANGED});
+        a.host.number_format = NULL;
         part_count = 0;
         kept.full_redraw = true;
         w.paint(&w, &kept);
@@ -1492,12 +1502,20 @@ static void scientific_live_preview_redraw_check(int theme, int scale) {
                                 .pointer_id = 1, .x = ar.x + ar.w / 2, .y = ar.y + ar.h / 2});
         TEST(a.sci.angle == ANGLE_RAD && !txt_eq(a.expression, "= 0.5"));
         redraw(&w, &kept, &fresh, true);
-        /* Notice show and expiry */
+        /* Notice show and expiry (COPIED and COPY_FAILED) */
         part_count = 0;
         calculator_message(&w, COPIED, "Copied");
         redraw(&w, &kept, &fresh, true);
         part_count = 0;
         clock_ms += 1000;
+        w.tick(&w);
+        TEST(!a.notice && a.expression[0] != 0);
+        redraw(&w, &kept, &fresh, true);
+        part_count = 0;
+        calculator_message(&w, COPY_FAILED, "Copy failed");
+        redraw(&w, &kept, &fresh, true);
+        part_count = 0;
+        clock_ms += 1500;
         w.tick(&w);
         TEST(!a.notice && a.expression[0] != 0);
         redraw(&w, &kept, &fresh, true);
@@ -1803,17 +1821,21 @@ static void guide_window_keys(void) {
             }
             if (mods == (IM_MOD_CTRL | IM_MOD_SHIFT) && (code == 35 || code == 36 || code == 37 || code == 39)) {
                 TEST(window && !does);
-                im_appearance saved_style = system_style;
+                im_number_format saved_reg = regional;
                 Calculator pa;
                 im_window pw;
                 TEST(calculator_init(&pa, &pw));
                 pa.host.appearance = appearance;
                 pa.host.now_ms = test_time;
+                pa.host.number_format = read_region;
                 pa.schedule = schedule;
                 pa.invalidate = collect;
-                im_appearance_defaults(&system_style);
-                system_style.text_scale_percent = 225;
+                im_number_format_default(&regional);
+                regional.primary_group = 1;
+                regional.secondary_group = 1;
+                txt_set(regional.grouping_sep, sizeof regional.grouping_sep, " , ");
                 TEST(calculator_switch(&pw, SCIENTIFIC_PAGE));
+                pw.event(&pw, &(im_event){.kind = IM_NUMBER_FORMAT_CHANGED});
                 type(&pw, "-12345678901234567890123456789012-1");
                 TEST(paint_at(&pw, 100) && pa.preview_overflow > 0);
                 if (code == 36 || code == 39) pa.preview_scroll = (code == 36) ? 0 : pa.preview_overflow;
@@ -1822,7 +1844,7 @@ static void guide_window_keys(void) {
                 key(&pw, code, mods);
                 TEST(pa.preview_scroll != before);
                 calculator_free(&pa);
-                system_style = saved_style;
+                regional = saved_reg;
                 continue;
             }
             if (does != (window || button)) {
@@ -9123,6 +9145,58 @@ static void pane_release_item(im_window *w, const RowItem *it) {
     w->event(w, &(im_event){.kind = IM_POINTER_UP, .x = cx, .y = cy, .mouse_button = IM_MOUSE_BUTTON_PRIMARY});
 }
 
+static bool s33_busy_try_set(im_window *w, const char *text, size_t n, uint32_t seq,
+                             const volatile int32_t *cancel, bool *out_committed) {
+    (void)w; (void)text; (void)n; (void)seq; (void)cancel;
+    if (out_committed) *out_committed = false;
+    return false;
+}
+
+static uint32_t s33_real_now_ms(void *ctx) {
+    return pane_now_ms((im_window *)ctx);
+}
+
+typedef struct {
+    volatile int32_t stop;
+    int32_t failed;
+} S33AllocWorkerCtx;
+
+static void s33_alloc_worker(void *ctx) {
+    S33AllocWorkerCtx *c = ctx;
+    for (int i = 0; i < 4000 && !__atomic_load_n(&c->stop, __ATOMIC_ACQUIRE); i++) {
+        void *p = calc_alloc(32);
+        if (!p) {
+            __atomic_store_n(&c->failed, 1, __ATOMIC_RELEASE);
+            return;
+        }
+        calc_free(p);
+    }
+}
+
+static bool s33_paint_canvas(im_window *w, int width_dip, int percent, im_canvas *out) {
+    int cw = (width_dip * percent + 50) / 100;
+    int base_h = pages[((Calculator *)w->user)->page].height + (system_style.text_scale_percent > 100 ? 64 : 0);
+    int ch = (base_h * percent + 50) / 100;
+    *out = (im_canvas){.width = cw, .height = ch, .scale = (float)percent / 100, .full_redraw = true};
+    out->pixels = im_alloc((size_t)cw * ch * sizeof(uint32_t));
+    if (!out->pixels) return false;
+    w->paint(w, out);
+    return true;
+}
+
+static int s33_count_non_bg(const im_canvas *c, int x0, int y0, int x1, int y1, uint32_t bg) {
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > c->width) x1 = c->width;
+    if (y1 > c->height) y1 = c->height;
+    int hits = 0;
+    for (int y = y0; y < y1; y++)
+        for (int x = x0; x < x1; x++)
+            if ((c->pixels[(size_t)y * c->width + x] & 0x00ffffffu) != (bg & 0x00ffffffu))
+                hits++;
+    return hits;
+}
+
 static void s33_click_angle(im_window *w) {
     Calculator *a = w->user;
     PadRect ar;
@@ -9228,6 +9302,59 @@ static void scientific_live_preview_tests(void) {
     calculator_set_grouping(&w, true);
     TEST(txt_eq(a.shown, "2,345,000"));
 
+    /* Finding 6: programmer_set_grouping delegates to calculator_set_grouping on Scientific. */
+    key(&w, 27, 0);
+    type(&w, "1000*2345");
+    TEST(paint_at(&w, 100) && txt_eq(a.expression, "= 2,345,000"));
+    part_count = 0;
+    programmer_set_grouping(&a, false);
+    TEST(part_count > 0 && txt_eq(a.expression, "= 2345000"));
+    part_count = 0;
+    programmer_set_grouping(&a, true);
+    TEST(part_count > 0 && txt_eq(a.expression, "= 2,345,000"));
+
+    /* Finding 4: disabling grouping also updates History and Memory side-pane displays. */
+    type(&w, "=");
+    key(&w, 'M', IM_MOD_CTRL); /* MS */
+    TEST(history_count(&a.history) > 0 && a.calc.memory->count > 0);
+    a.pane.open = true;
+    a.pane.docked = true;
+    a.pane.tab = PANE_TAB_HISTORY;
+    side_pane_sync_layout(&w);
+    calculator_set_grouping(&w, false);
+    im_canvas spc;
+    TEST(s33_paint_canvas(&w, pages[SCIENTIFIC_PAGE].width + 240, 100, &spc));
+    bool hist_ungrouped = false, hist_grouped = false;
+    for (int i = 0; i < a.pane.layout_count; i++) {
+        if (!a.pane.layout_items[i].text) continue;
+        if (txt_eq(a.pane.layout_items[i].text, "2345000")) hist_ungrouped = true;
+        if (txt_eq(a.pane.layout_items[i].text, "2,345,000")) hist_grouped = true;
+    }
+    im_free(spc.pixels);
+    TEST(hist_ungrouped && !hist_grouped);
+    a.pane.tab = PANE_TAB_MEMORY;
+    side_pane_sync_layout(&w);
+    TEST(s33_paint_canvas(&w, pages[SCIENTIFIC_PAGE].width + 240, 100, &spc));
+    bool mem_ungrouped = false, mem_grouped = false;
+    for (int i = 0; i < a.pane.layout_count; i++) {
+        if (!a.pane.layout_items[i].text) continue;
+        if (txt_eq(a.pane.layout_items[i].text, "2345000")) mem_ungrouped = true;
+        if (txt_eq(a.pane.layout_items[i].text, "2,345,000")) mem_grouped = true;
+    }
+    im_free(spc.pixels);
+    TEST(mem_ungrouped && !mem_grouped);
+    calculator_set_grouping(&w, true);
+    TEST(s33_paint_canvas(&w, pages[SCIENTIFIC_PAGE].width + 240, 100, &spc));
+    bool mem_regrouped = false;
+    for (int i = 0; i < a.pane.layout_count; i++)
+        if (a.pane.layout_items[i].text && txt_eq(a.pane.layout_items[i].text, "2,345,000")) mem_regrouped = true;
+    im_free(spc.pixels);
+    TEST(mem_regrouped);
+    a.pane.open = false;
+    a.pane.docked = false;
+    history_clear(&a.history);
+    memory_clear(a.calc.memory);
+
     /* Notice preservation across COPIED and COPY_FAILED, angle, regional format, disable, expiry, cancel, and both schedule-failure paths. */
     key(&w, 27, 0);
     type(&w, "sin(30)");
@@ -9238,46 +9365,109 @@ static void scientific_live_preview_tests(void) {
     clock_ms += 1000;
     w.tick(&w);
     TEST(!a.notice && !txt_eq(a.expression, "= 0.5") && a.expression[0] == '=');
+    im_canvas nc;
+    TEST(s33_paint_canvas(&w, pages[SCIENTIFIC_PAGE].width, 100, &nc));
+    TEST(a.body_count > 0 && a.body[0].text && txt_eq(a.body[0].text, a.expression));
+    im_free(nc.pixels);
     s33_click_angle(&w); /* back to DEG */
     TEST(txt_eq(a.expression, "= 0.5"));
 
-    calculator_message(&w, COPY_FAILED, "Copy failed");
-    calculator_set_live_preview(&w, false);
-    TEST(a.notice && a.expression[0] == 0);
-    clock_ms += 1500;
-    w.tick(&w);
-    TEST(!a.notice && a.expression[0] == 0);
-    calculator_set_live_preview(&w, true);
-    TEST(txt_eq(a.expression, "= 0.5"));
-
-    /* Ordinary schedule failure clears notice and reveals updated preview immediately. */
+    /* Ordinary schedule failure clears COPIED notice and reveals updated preview immediately on first painted frame. */
     a.schedule = s33_sched_fail;
     calculator_message(&w, COPIED, "Copied");
     calculator_schedule_next(&w);
     TEST(!a.notice && txt_eq(a.expression, "= 0.5"));
-
-    /* Pending clipboard failure retains COPY_FAILED via clip_notice_keep while updating underlying preview. */
-    a.clip.active = true;
-    a.notice = "Copy failed";
-    a.notice_kind = COPY_FAILED;
-    a.clip_notice_keep = a.notice;
-    a.notice_until = im_host_now_ms(&a.host) + 1200;
-    calculator_schedule_next(&w);
-    s33_click_angle(&w);
-    TEST(a.notice == a.clip_notice_keep && a.expression[0] == '=' && !txt_eq(a.expression, "= 0.5"));
-    a.clip.active = false;
-    a.clip_notice_keep = NULL;
-    a.notice = NULL;
+    TEST(s33_paint_canvas(&w, pages[SCIENTIFIC_PAGE].width, 100, &nc));
+    TEST(a.body_count > 0 && a.body[0].text && txt_eq(a.body[0].text, "= 0.5"));
+    im_free(nc.pixels);
     a.schedule = schedule;
+
+    /* Finding 10: real clipboard retry schedule failure retains COPY_FAILED across angle, format, and disable changes. */
+    im_host_result (*saved_set)(void *, const char *, size_t) = a.host.clipboard_set_utf8;
+    im_clipboard_error (*saved_err)(void) = a.clipboard_error;
+    uint32_t (*saved_seq)(void) = a.clipboard_sequence;
+    bool (*saved_try_set)(im_window *, const char *, size_t, uint32_t, const volatile int32_t *, bool *) = a.clip_try_set;
+    a.host.clipboard_set_utf8 = write_text;
+    a.clipboard_error = test_clipboard_error;
+    a.clipboard_sequence = test_clipboard_sequence;
+    a.clip_try_set = s33_busy_try_set;
+    test_clip_seq = 1u;
+    test_clip_err = IM_CLIPBOARD_ERR_BUSY;
+    busy = true;
+    a.schedule = s33_sched_fail;
+    key(&w, 'C', IM_MOD_CTRL);
+    a.schedule = schedule;
+    TEST(a.notice && a.notice_kind == COPY_FAILED && txt_eq(a.notice, "Copy failed. Try again."));
+    const char *keep_msg = a.notice;
+    s33_click_angle(&w); /* RAD while COPY_FAILED covers preview */
+    TEST(a.notice == keep_msg && a.expression[0] == '=' && !txt_eq(a.expression, "= 0.5"));
+    char expected_rad[sizeof a.expression];
+    txt_set(expected_rad, sizeof expected_rad, a.expression);
+    clock_ms += 1500;
+    w.tick(&w);
+    TEST(!a.notice && txt_eq(a.expression, expected_rad));
+    /* First uncovered painted frame shows latest RAD preview immediately. */
+    TEST(s33_paint_canvas(&w, pages[SCIENTIFIC_PAGE].width, 100, &nc));
+    TEST(a.body_count > 0 && a.body[0].text && txt_eq(a.body[0].text, expected_rad));
+    im_free(nc.pixels);
+    /* Re-trigger real COPY_FAILED and disable preview while covered; first uncovered frame is empty. */
+    a.schedule = s33_sched_fail;
+    key(&w, 'C', IM_MOD_CTRL);
+    a.schedule = schedule;
+    TEST(a.notice && a.notice_kind == COPY_FAILED && txt_eq(a.notice, "Copy failed. Try again."));
+    keep_msg = a.notice;
+    calculator_set_live_preview(&w, false);
+    TEST(a.notice == keep_msg && a.expression[0] == 0);
+    clock_ms += 1500;
+    w.tick(&w);
+    TEST(!a.notice && a.expression[0] == 0);
+    TEST(s33_paint_canvas(&w, pages[SCIENTIFIC_PAGE].width, 100, &nc));
+    TEST(!(a.body_count > 0 && a.body[0].text && a.body[0].text[0] == '='));
+    im_free(nc.pixels);
+    busy = false;
+    a.schedule = schedule;
+    a.host.clipboard_set_utf8 = saved_set;
+    a.clipboard_error = saved_err;
+    a.clipboard_sequence = saved_seq;
+    a.clip_try_set = saved_try_set;
+    calculator_set_live_preview(&w, true);
     s33_click_angle(&w); /* back to DEG */
     TEST(txt_eq(a.expression, "= 0.5"));
 
-    /* Independent 32 DIP clipped preview hit target (mouse/touch/pen tap + drag, Ctrl+Shift+arrows) at text_scale=225. */
+    /* Finding 1: background allocator thread runs concurrently with UI sci_preview without racing on active_abort. */
+    {
+        S33AllocWorkerCtx wctx = {0};
+        im_thread *wt = NULL;
+        TEST(im_thread_start(&wt, s33_alloc_worker, &wctx) == IM_STATUS_OK && wt);
+        Scientific sc_t;
+        TEST(sci_init(&sc_t, NULL, NULL));
+        sci_insert_at(&sc_t, "9^9999");
+        SciPreviewBudget tb = {.max_allocs = 3};
+        char tout[NUM_TEXT_MAX];
+        for (int iter = 0; iter < 50; iter++)
+            TEST(sci_preview(&sc_t, &tb, tout, sizeof tout, NULL) == PREVIEW_BUDGET && !tout[0]);
+        sci_free(&sc_t);
+        __atomic_store_n(&wctx.stop, 1, __ATOMIC_RELEASE);
+        TEST(im_thread_join(&wt) == IM_STATUS_OK && !wctx.failed);
+    }
+
+    /* Findings 5, 12, 14: clipped preview at minimum 11 DIP, leading-preserving resize, and 32 DIP hit target. */
+    im_number_format saved_reg = regional;
+    im_number_format_default(&regional);
+    regional.primary_group = 1;
+    regional.secondary_group = 1;
+    txt_set(regional.grouping_sep, sizeof regional.grouping_sep, " , ");
+    w.event(&w, &(im_event){.kind = IM_NUMBER_FORMAT_CHANGED});
     key(&w, 27, 0);
     type(&w, "-12345678901234567890123456789012-1");
-    system_style.text_scale_percent = 225;
-    TEST(paint_at(&w, 100));
-    TEST(a.preview_overflow > 0);
+    /* Finding 14: fits wide first, then shrinking to min width preserves leading '=' and sign. */
+    im_canvas wc;
+    TEST(s33_paint_canvas(&w, 1200, 100, &wc));
+    im_free(wc.pixels);
+    TEST(a.preview_overflow == 0);
+    TEST(s33_paint_canvas(&w, pages[SCIENTIFIC_PAGE].width, 100, &wc));
+    im_free(wc.pixels);
+    TEST(a.preview_overflow > 0 && a.preview_scroll == a.preview_overflow);
     PadRect er, rr, rt;
     TEST(calculator_bounds(&a, EXPR_ROW, &er));
     TEST(calculator_bounds(&a, RESULT, &rr));
@@ -9302,13 +9492,22 @@ static void scientific_live_preview_tests(void) {
     w.event(&w, &(im_event){.kind = IM_POINTER_UP, .pointer_kind = IM_POINTER_KIND_PEN,
                             .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .pointer_id = 33, .x = er.x + er.w - 20, .y = pen_y});
     TEST(a.sci.caret == caret_before && a.sci_preview_evals == evals_before && a.preview_scroll < a.preview_overflow);
-    /* Touch drag left/right pans within [0, preview_overflow]. */
-    w.event(&w, &(im_event){.kind = IM_TOUCH_DOWN, .pointer_id = 34, .x = er.x + 200, .y = pen_y});
-    w.event(&w, &(im_event){.kind = IM_TOUCH_MOVE, .pointer_id = 34, .x = er.x + 120, .y = pen_y});
-    w.event(&w, &(im_event){.kind = IM_TOUCH_UP, .pointer_id = 34, .x = er.x + 120, .y = pen_y});
+    /* Finding 12: touch drag pans preview_scroll right and left within [0, preview_overflow] without moving caret. */
+    key(&w, 35, IM_MOD_CTRL | IM_MOD_SHIFT);
+    TEST(a.preview_scroll == 0);
+    im_fixed scroll_before_drag = a.preview_scroll;
+    w.event(&w, &(im_event){.kind = IM_TOUCH_DOWN, .pointer_id = 34, .x = er.x + 120, .y = pen_y});
+    w.event(&w, &(im_event){.kind = IM_TOUCH_MOVE, .pointer_id = 34, .x = er.x + 200, .y = pen_y});
+    w.event(&w, &(im_event){.kind = IM_TOUCH_UP, .pointer_id = 34, .x = er.x + 200, .y = pen_y});
+    im_fixed scroll_after_right = a.preview_scroll;
+    TEST(scroll_after_right > scroll_before_drag && scroll_after_right <= a.preview_overflow);
+    w.event(&w, &(im_event){.kind = IM_TOUCH_DOWN, .pointer_id = 35, .x = er.x + 200, .y = pen_y});
+    w.event(&w, &(im_event){.kind = IM_TOUCH_MOVE, .pointer_id = 35, .x = er.x + 160, .y = pen_y});
+    w.event(&w, &(im_event){.kind = IM_TOUCH_UP, .pointer_id = 35, .x = er.x + 160, .y = pen_y});
+    TEST(a.preview_scroll < scroll_after_right && a.preview_scroll >= 0);
     TEST(a.sci.caret == caret_before && a.sci_preview_evals == evals_before);
 
-    /* Four High Contrast palettes + live DPI 96..288 + text_scale 100/200/225 independent assertions. */
+    /* Finding 8: Four High Contrast palettes with real pixel ink, bounds, caret, stationary keys, and reachable digits. */
     static const uint32_t hc_bg[4] = {0xff202020, 0xfffffaef, 0xff2d323e, 0xff000000};
     static const uint32_t hc_fg[4] = {0xffffffff, 0xff3d3d3d, 0xffb6f6f0, 0xffffffff};
     static const uint32_t hc_hi[4] = {0xff8ee3f0, 0xff903909, 0xffa1bfde, 0xff1aebff};
@@ -9322,26 +9521,89 @@ static void scientific_live_preview_tests(void) {
         system_style.palette.slot[IM_SLOT_COLOR_BUTTON_TEXT] = hc_fg[hi];
         system_style.palette.slot[IM_SLOT_COLOR_HIGHLIGHT] = hc_hi[hi];
         system_style.text_scale_percent = (uint32_t)ts_vals[hi % 3];
-        TEST(paint_at(&w, dpi_vals[hi]) && !a.failed && a.expression[0] == '=');
+        calculator_set_live_preview(&w, true);
+        im_canvas hc_lead, hc_trail, hc_off;
+        key(&w, 36, IM_MOD_CTRL | IM_MOD_SHIFT); /* leading */
+        TEST(s33_paint_canvas(&w, pages[SCIENTIFIC_PAGE].width, dpi_vals[hi], &hc_lead) && !a.failed);
+        PadRect keys_on[64];
+        int kcount = pad_count(PAD_SCI);
+        TEST(kcount <= 64);
+        for (int ki = 0; ki < kcount; ki++) TEST(calculator_bounds(&a, ki, &keys_on[ki]));
+        TEST(a.expression[0] == '=' && a.preview_overflow > 0);
+        TEST(a.body_count > 0 && a.body[0].text && txt_eq(a.body[0].text, a.expression));
+        TEST((a.body[0].ink & 0x00ffffffu) != (hc_bg[hi] & 0x00ffffffu));
+        int ex0 = a.body[0].x / IM_ONE;
+        int ey0 = a.body[0].y / IM_ONE;
+        int ex1 = (a.body[0].x + a.body[0].width) / IM_ONE;
+        int ey1 = (a.body[0].y + a.body[0].height) / IM_ONE;
+        TEST(s33_count_non_bg(&hc_lead, ex0, ey0, ex1, ey1, hc_bg[hi]) > 10);
+        PadRect hrr;
+        TEST(calculator_bounds(&a, RESULT, &hrr));
+        TEST(s33_count_non_bg(&hc_lead, hrr.x + hrr.w - 16 * a.dpi / 96, hrr.y, hrr.x + hrr.w, hrr.y + hrr.h, hc_bg[hi]) > 0);
+        key(&w, 35, IM_MOD_CTRL | IM_MOD_SHIFT); /* trailing */
+        TEST(s33_paint_canvas(&w, pages[SCIENTIFIC_PAGE].width, dpi_vals[hi], &hc_trail) && !a.failed);
+        int diff_px = 0;
+        for (int y = ey0; y < ey1 && y < hc_lead.height; y++)
+            for (int x = ex0; x < ex1 && x < hc_lead.width; x++)
+                if (hc_lead.pixels[(size_t)y * hc_lead.width + x] != hc_trail.pixels[(size_t)y * hc_trail.width + x])
+                    diff_px++;
+        TEST(diff_px > 10);
+        im_free(hc_lead.pixels);
+        im_free(hc_trail.pixels);
+        /* Stationary keys with preview disabled at the same DPI and text scale. */
+        calculator_set_live_preview(&w, false);
+        TEST(s33_paint_canvas(&w, pages[SCIENTIFIC_PAGE].width, dpi_vals[hi], &hc_off) && !a.failed);
+        im_free(hc_off.pixels);
+        for (int ki = 0; ki < kcount; ki++) {
+            PadRect koff;
+            TEST(calculator_bounds(&a, ki, &koff));
+            TEST(koff.x == keys_on[ki].x && koff.y == keys_on[ki].y && koff.w == keys_on[ki].w && koff.h == keys_on[ki].h);
+        }
     }
+    calculator_set_live_preview(&w, true);
+    regional = saved_reg;
+    w.event(&w, &(im_event){.kind = IM_NUMBER_FORMAT_CHANGED});
     im_appearance_defaults(&system_style);
 
-    /* Repeatable 10-expression corpus verifying event-to-painted latency < 100 ms per expression. */
+    /* Finding 7: repeatable 10-expression corpus with real monotonic wall clock (< 100 ms per expression). */
     static const char *const corpus[10] = {
         "2+3", "10*20+5", "sin(30)+cos(60)", "sqrt(144)+2^8", "50%+1.5",
         "6!/120", "log(1000)+ln(1)", "3.14159*2", "(12+8)*(9-4)", "1000/8",
     };
-    a.host.now_ms = NULL; /* use real wall clock for latency measurement */
-    uint32_t max_ms = 0;
+    uint32_t (*saved_now)(void *) = a.host.now_ms;
+    void *saved_ctx = a.host.ctx;
+    a.host.now_ms = s33_real_now_ms;
+    a.host.ctx = &w;
+    uint32_t dts[10], max_ms = 0;
     for (int ci = 0; ci < 10; ci++) {
         key(&w, 27, 0);
-        uint32_t t0 = im_host_now_ms(&a.host);
+        uint32_t t0 = pane_now_ms(&w);
+        TEST(t0 > 0);
         type(&w, corpus[ci]);
         TEST(a.expression[0] == '=' && paint_at(&w, 100) && !a.failed);
-        uint32_t dt = im_host_now_ms(&a.host) - t0;
+        uint32_t t1 = pane_now_ms(&w);
+        TEST(t1 >= t0);
+        uint32_t dt = t1 - t0;
+        dts[ci] = dt;
         if (dt > max_ms) max_ms = dt;
         TEST(dt < 100u);
     }
+    for (int i = 0; i < 9; i++)
+        for (int j = i + 1; j < 10; j++)
+            if (dts[j] < dts[i]) { uint32_t tmp = dts[i]; dts[i] = dts[j]; dts[j] = tmp; }
+    uint32_t med_ms = (dts[4] + dts[5]) / 2;
+    {
+        im_text rep = {0};
+        im_add(&rep, "sci preview corpus (10 exprs): median_ms=");
+        im_add_number(&rep, med_ms, 1);
+        im_add(&rep, " max_ms=");
+        im_add_number(&rep, max_ms, 1);
+        im_add(&rep, " (budget <100ms, vs Qalculate!)\n");
+        im_print(rep.data);
+        im_text_free(&rep);
+    }
+    a.host.now_ms = saved_now;
+    a.host.ctx = saved_ctx;
     /* Expensive expressions stay responsive and allow subsequent editing and Equals. */
     key(&w, 27, 0);
     type(&w, "1000!");

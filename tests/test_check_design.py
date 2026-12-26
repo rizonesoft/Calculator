@@ -107,8 +107,7 @@ class Compare(unittest.TestCase):
                 page.get_by_role("button", name=label, exact=True).click()
             self.assertEqual(page.locator(".expr").inner_text().strip(), "= 0.5")
             page.get_by_role("button", name="Switch degrees and radians").click()
-            self.assertNotEqual(page.locator(".expr").inner_text().strip(), "= 0.5")
-            self.assertTrue(page.locator(".expr").inner_text().strip().startswith("= "))
+            self.assertEqual(page.locator(".expr").inner_text().strip(), "= \u22120.98803162409286")
             page.get_by_role("button", name="Switch degrees and radians").click()
             self.assertEqual(page.locator(".expr").inner_text().strip(), "= 0.5")
             # Navigate to Settings, verify Live preview switch reachable at 360 px width, toggle off.
@@ -119,16 +118,32 @@ class Compare(unittest.TestCase):
             self.assertIsNotNone(box)
             sw.click()
             self.assertEqual(sw.get_attribute("aria-checked"), "false")
-            # Return to Scientific: expression preserved, preview hidden.
+            # Return to Scientific: expression and editing caret preserved, preview hidden.
             page.evaluate("go('Scientific')")
             self.assertEqual(page.locator(".res").inner_text().strip(), "sin(30)")
             self.assertEqual(page.locator(".expr").inner_text().strip(), "")
-            # Toggle back on: expression preserved, preview restored.
+            caret_off = page.evaluate("""() => {
+                const r = document.querySelector('.res');
+                const s = getComputedStyle(r, '::after');
+                return {editing: r.classList.contains('editing'), w: s.width, bg: s.backgroundColor};
+            }""")
+            self.assertTrue(caret_off["editing"])
+            self.assertEqual(caret_off["w"], "2px")
+            self.assertNotIn(caret_off["bg"], ("", "transparent", "rgba(0, 0, 0, 0)"))
+            # Toggle back on: expression and editing caret preserved, preview restored.
             page.evaluate("go('Settings')")
             page.get_by_role("switch", name="Live preview").click()
             page.evaluate("go('Scientific')")
             self.assertEqual(page.locator(".res").inner_text().strip(), "sin(30)")
             self.assertEqual(page.locator(".expr").inner_text().strip(), "= 0.5")
+            caret_on = page.evaluate("""() => {
+                const r = document.querySelector('.res');
+                const s = getComputedStyle(r, '::after');
+                return {editing: r.classList.contains('editing'), w: s.width, bg: s.backgroundColor};
+            }""")
+            self.assertTrue(caret_on["editing"])
+            self.assertEqual(caret_on["w"], "2px")
+            self.assertNotIn(caret_on["bg"], ("", "transparent", "rgba(0, 0, 0, 0)"))
             browser.close()
 
 

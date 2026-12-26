@@ -60,6 +60,7 @@ typedef struct {
     bool aborted;
 } CalcAbort;
 
+void calc_set_thread_id(uint64_t (*fn)(void));          /* optional thread-id hook for per-thread abort slots */
 CalcAbort *calc_set_abort(CalcAbort *abort);            /* returns previous context for scoped restore */
 bool calc_should_abort(void);
 

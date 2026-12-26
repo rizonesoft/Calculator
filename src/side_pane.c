@@ -74,7 +74,8 @@ static void format_history_expr(const Calculator *a, const HistoryEntry *entry, 
     } else if (entry->mode == HISTORY_PROGRAMMER) {
         programmer_format_history_expr(a, entry, out, cap);
     } else {
-        calculator_format_text(&a->format, entry->expression, out, cap);
+        im_number_format fmt = calculator_effective_format(a);
+        calculator_format_text(&fmt, entry->expression, out, cap);
         txt_cat(out, cap, " =");
     }
 }
@@ -85,7 +86,8 @@ static void format_history_val(const Calculator *a, const HistoryEntry *entry, c
                     .bits = entry->word.bits, .is_signed = entry->word.is_signed};
         programmer_format_value(a, &tmp, entry->word.base, a->grouping, out, cap);
     } else {
-        calculator_format_value(&a->format, &entry->exact, entry->places, out, cap);
+        im_number_format fmt = calculator_effective_format(a);
+        calculator_format_value(&fmt, &entry->exact, entry->places, out, cap);
     }
 }
 
@@ -95,7 +97,8 @@ static void format_memory_val(const Calculator *a, int index, char *out, size_t 
         if (cap) out[0] = 0;
         return;
     }
-    calculator_format_value(&a->format, v, memory_places(a->calc.memory, index), out, cap);
+    im_number_format fmt = calculator_effective_format(a);
+    calculator_format_value(&fmt, v, memory_places(a->calc.memory, index), out, cap);
 }
 
 static im_fixed memory_action_size(const Calculator *a) {
@@ -1436,7 +1439,8 @@ static bool memory_entry_arith(im_window *window, int index, MemoryKey key) {
     }
     const Num *updated = memory_get(a->calc.memory, index);
     char formatted[22 * (NUM_TEXT_MAX + STD_ENTRY_DIGITS + 1)];
-    calculator_format_value(&a->format, updated, memory_places(a->calc.memory, index), formatted, sizeof formatted);
+    im_number_format fmt = calculator_effective_format(a);
+    calculator_format_value(&fmt, updated, memory_places(a->calc.memory, index), formatted, sizeof formatted);
     im_host_announce(&a->host, formatted[0] ? formatted : "Memory updated");
     return true;
 }

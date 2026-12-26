@@ -163,24 +163,28 @@ static void scientific_paint_preview(Paint *p, PadRect box, uint32_t color) {
     int space = box.w - 2 * inset;
     if (space <= 0) return;
     uint32_t ts = a->row.text_scale ? a->row.text_scale : 100;
+    int box_h_dip = (box.h * 96) / p->dpi;
+    int max_dip = box_h_dip * 5 / 6;
+    if (max_dip < 11) max_dip = 11;
     int target = ts <= 100 ? 15 : (int)((im_scale_text_size(15 * IM_ONE, ts) + IM_ONE / 2) / IM_ONE);
+    if (target > max_dip) target = max_dip;
+    if (target < 11) target = 11;
     int minimum = 11;
-    if (ts > 100) {
-        int scaled_min = (int)((im_scale_text_size(11 * IM_ONE, ts) + IM_ONE / 2) / IM_ONE);
-        int cap_h = (box.h * 96 / p->dpi) - 2;
-        minimum = scaled_min < cap_h ? scaled_min : cap_h;
-        if (minimum < 11) minimum = 11;
-    }
     im_text_layout layout = {0};
-    int size = target;
-    for (; size >= minimum; size--) {
-        style.font_size = px(p, size) * IM_ONE;
+    int high = target, low = minimum;
+    for (int i = target;; i = low + (high - low + 1) / 2) {
+        style.font_size = px(p, i) * IM_ONE;
         if (!im_text_layout_build(&layout, p->alloc, text, bytes, &style)) {
             a->failed = true;
             return;
         }
-        bool fits_h = layout.height <= box.h * IM_ONE || size == minimum;
-        if ((layout.width <= space * IM_ONE && fits_h) || size == minimum) break;
+        if (layout.width <= space * IM_ONE && layout.height <= box.h * IM_ONE) {
+            if (i == high) break;
+            low = i;
+        } else {
+            if (i == low) break;
+            high = i - 1;
+        }
         im_text_layout_destroy(&layout);
     }
     im_surface viewport = p->surface;
@@ -218,7 +222,7 @@ static void scientific_paint_preview(Paint *p, PadRect box, uint32_t color) {
         im_fill_argb(&p->surface, rail, corners(0), p->colors.accent);
     } else {
         a->preview_scroll = 0;
-        a->preview_show_leading = false;
+        a->preview_show_leading = true;
     }
     RowItem *item = &a->body[a->body_count++];
     *item = (RowItem){.name = text, .text = text, .control = NO_CONTROL,

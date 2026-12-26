@@ -4831,10 +4831,35 @@ static void test_s33_scientific_live_preview(void) {
     sci_insert_at(&sc, "sin(12345.6789)+cos(98765.4321)");
     CHECK(sci_preview(&sc, &b_cb, out, sizeof out, NULL) == PREVIEW_BUDGET && !out[0]);
 
+    /* Finding 3: always-true should_abort aborts short expression immediately. */
+    calls_left = 0;
+    Num v_short = {0};
+    sci_clear(&sc);
+    sci_insert_at(&sc, "2+3");
+    CHECK(sci_preview(&sc, &b_cb, out, sizeof out, &v_short) == PREVIEW_BUDGET && !out[0] &&
+          num_err(&v_short) == CALC_OK && v_short.n.m.n == 0 && v_short.d.n == 0);
+
+    /* Finding 3: should_abort returning true only on the final post-formatting check aborts cleanly. */
+    int eval_checks = 0;
+    SciPreviewBudget b_probe = {.should_abort = abort_after_calls, .ctx = &eval_checks};
+    eval_checks = 100000;
+    CHECK(sci_preview(&sc, &b_probe, out, sizeof out, NULL) == PREVIEW_OK);
+    int total_cb_calls = 100000 - eval_checks;
+    CHECK(total_cb_calls >= 2);
+    calls_left = total_cb_calls - 1;
+    Num v_final = {0};
+    CHECK(sci_preview(&sc, &b_cb, out, sizeof out, &v_final) == PREVIEW_BUDGET && !out[0] &&
+          num_err(&v_final) == CALC_OK && v_final.n.m.n == 0 && v_final.d.n == 0);
+
     /* OOM sweep across evaluation and formatting against pre-preview baseline with active state. */
     sci_clear(&sc);
     sci_set_angle(&sc, ANGLE_DEG);
     sci_insert_at(&sc, "sin(30)+√(16)×2^3");
+    Scientific oom_before = sc;
+    oom_before.ans = num_copy(&sc.ans);
+    oom_before.prev_ans = sc.has_prev_ans ? num_copy(&sc.prev_ans) : (Num){0};
+    size_t oom_hist = history_count(&h);
+    uint64_t oom_mem_gen = mem.gen;
     size_t baseline = calc_live_bytes();
     CHECK(baseline > 0);
     calc_fail_allocation(0, false);
@@ -4843,6 +4868,8 @@ static void test_s33_scientific_live_preview(void) {
     long total_allocs = calc_allocation_count();
     num_free(&probe);
     CHECK(calc_live_bytes() == baseline && total_allocs > 0);
+    CalcAbort oom_outer = {.max_allocs = 99999};
+    CalcAbort *oom_saved = calc_set_abort(&oom_outer);
     for (long k = 1; k <= total_allocs; k++) {
         Num v = {0};
         out[0] = 'X';
@@ -4853,7 +4880,13 @@ static void test_s33_scientific_live_preview(void) {
         CHECK(st == PREVIEW_MEMORY && !out[0]);
         CHECK(num_err(&v) == CALC_OK && v.n.m.n == 0 && v.d.n == 0);
         CHECK(calc_live_bytes() == baseline);
+        CHECK(sci_snapshot_equal(&sc, &oom_before));
+        CHECK(history_count(&h) == oom_hist && mem.gen == oom_mem_gen);
+        CHECK(calc_set_abort(&oom_outer) == &oom_outer && !oom_outer.aborted);
     }
+    CHECK(calc_set_abort(oom_saved) == &oom_outer && !oom_outer.aborted);
+    num_free(&oom_before.ans);
+    num_free(&oom_before.prev_ans);
 
     sci_free(&sc);
     memory_clear(&mem);
@@ -4887,11 +4920,16 @@ static void test_s33_scientific_live_preview(void) {
     calc_free(b_canon);
     store_free(dec_true);
 
-    /* Resealed malformed length (0, 2), out-of-range Boolean (2, 255), duplicate tag, and truncated record. */
+    /* Resealed malformed length (0 with EOF payload removed, and 2), out-of-range Boolean (2, 255), duplicate tag, and truncated record. */
     Store *bad = NULL;
-    b_off[n_off - 5] = 0;
-    seal_store(b_off, n_off);
-    CHECK(store_decode(b_off, n_off, &bad) == STORE_DAMAGED && !bad);
+    size_t n_zero = n_off - 1;
+    uint8_t *b_zero = calc_alloc(n_zero);
+    CHECK(b_zero);
+    memcpy(b_zero, b_off, n_zero);
+    b_zero[n_zero - 4] = 0;
+    seal_store(b_zero, n_zero);
+    CHECK(store_decode(b_zero, n_zero, &bad) == STORE_DAMAGED && !bad);
+    calc_free(b_zero);
     b_off[n_off - 5] = 2;
     seal_store(b_off, n_off);
     CHECK(store_decode(b_off, n_off, &bad) == STORE_DAMAGED && !bad);

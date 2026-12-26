@@ -40,16 +40,63 @@ static void release_budget(void) {
 static long allocations, fail_number;
 static bool fail_onwards;
 static size_t live_bytes, byte_limit;
-static CalcAbort *active_abort;
+typedef struct {
+    _Atomic uint64_t tid;
+    _Atomic uintptr_t ptr;
+} AbortSlot;
+enum { CALC_ABORT_SLOTS = 16 };
+static AbortSlot abort_slots[CALC_ABORT_SLOTS];
+static atomic_flag abort_lock = ATOMIC_FLAG_INIT;
+static _Atomic uintptr_t thread_id_fn;
+
+void calc_set_thread_id(uint64_t (*fn)(void)) {
+    atomic_store_explicit(&thread_id_fn, (uintptr_t)fn, memory_order_release);
+}
+
+static uint64_t current_tid(void) {
+    uint64_t (*fn)(void) = (uint64_t (*)(void))atomic_load_explicit(&thread_id_fn, memory_order_acquire);
+    if (!fn) return 1u;
+    uint64_t id = fn();
+    return id ? id : 1u;
+}
+
+static CalcAbort *get_thread_abort(void) {
+    uint64_t tid = current_tid();
+    for (int i = 0; i < CALC_ABORT_SLOTS; i++) {
+        if (atomic_load_explicit(&abort_slots[i].tid, memory_order_acquire) == tid)
+            return (CalcAbort *)atomic_load_explicit(&abort_slots[i].ptr, memory_order_relaxed);
+    }
+    return NULL;
+}
 
 CalcAbort *calc_set_abort(CalcAbort *abort) {
-    CalcAbort *prev = active_abort;
-    active_abort = abort;
+    uint64_t tid = current_tid();
+    while (atomic_flag_test_and_set_explicit(&abort_lock, memory_order_acquire)) {}
+    int found = -1, empty = -1;
+    for (int i = 0; i < CALC_ABORT_SLOTS; i++) {
+        uint64_t stid = atomic_load_explicit(&abort_slots[i].tid, memory_order_relaxed);
+        if (stid == tid) { found = i; break; }
+        if (stid == 0 && empty < 0) empty = i;
+    }
+    CalcAbort *prev = NULL;
+    if (found >= 0) {
+        prev = (CalcAbort *)atomic_load_explicit(&abort_slots[found].ptr, memory_order_relaxed);
+        if (abort) {
+            atomic_store_explicit(&abort_slots[found].ptr, (uintptr_t)abort, memory_order_relaxed);
+        } else {
+            atomic_store_explicit(&abort_slots[found].ptr, 0, memory_order_relaxed);
+            atomic_store_explicit(&abort_slots[found].tid, 0, memory_order_release);
+        }
+    } else if (abort && empty >= 0) {
+        atomic_store_explicit(&abort_slots[empty].ptr, (uintptr_t)abort, memory_order_relaxed);
+        atomic_store_explicit(&abort_slots[empty].tid, tid, memory_order_release);
+    }
+    atomic_flag_clear_explicit(&abort_lock, memory_order_release);
     return prev;
 }
 
 bool calc_should_abort(void) {
-    CalcAbort *ab = active_abort;
+    CalcAbort *ab = get_thread_abort();
     if (!ab) return false;
     if (ab->aborted) return true;
     if (ab->max_steps && ab->steps >= ab->max_steps) {
@@ -57,7 +104,7 @@ bool calc_should_abort(void) {
         return true;
     }
     ab->steps++;
-    if (ab->should_abort && (ab->steps & 63u) == 0 && ab->should_abort(ab->ctx)) {
+    if (ab->should_abort && (ab->steps & 63u) == 1u && ab->should_abort(ab->ctx)) {
         ab->aborted = true;
         return true;
     }
@@ -99,7 +146,7 @@ static void return_bytes(size_t bytes) {
 }
 
 void *calc_alloc(size_t bytes) {
-    CalcAbort *ab = active_abort;
+    CalcAbort *ab = get_thread_abort();
     if (ab) {
         if (ab->aborted) return NULL;
         if (ab->max_allocs && ab->allocs >= ab->max_allocs) {
@@ -107,7 +154,7 @@ void *calc_alloc(size_t bytes) {
             return NULL;
         }
         ab->allocs++;
-        if (ab->should_abort && (ab->allocs & 63u) == 0 && ab->should_abort(ab->ctx)) {
+        if (ab->should_abort && (ab->allocs & 63u) == 1u && ab->should_abort(ab->ctx)) {
             ab->aborted = true;
             return NULL;
         }
@@ -144,11 +191,12 @@ Big big_error(int err) {
 
 static Big alloc(uint32_t limbs) {
     Big b = {0};
-    if (active_abort && active_abort->aborted) return fail(CALC_ABORTED);
+    CalcAbort *ab = get_thread_abort();
+    if (ab && ab->aborted) return fail(CALC_ABORTED);
     if (limbs == 0) return b;
     if (limbs > BIG_MAX_BITS / 16 + 8) return fail(CALC_OVERFLOW);
     b.limbs = calc_alloc((size_t)limbs * sizeof(uint32_t));
-    if (!b.limbs) return fail(active_abort && active_abort->aborted ? CALC_ABORTED : CALC_MEMORY);
+    if (!b.limbs) return fail(ab && ab->aborted ? CALC_ABORTED : CALC_MEMORY);
     b.cap = limbs;
     return b;
 }

@@ -1041,7 +1041,8 @@ bool calculator_init(Calculator *a, im_window *window) {
                       .focus = NO_CONTROL,
                       .hover = NO_CONTROL,
                       .down = NO_CONTROL,
-                      .live_preview = true};
+                      .live_preview = true,
+                      .window = window};
     *window = (im_window){.title = L"Calculator",
                           .width = initial->width,
                           .height = initial->height,
@@ -1053,6 +1054,7 @@ bool calculator_init(Calculator *a, im_window *window) {
                           .event = calculator_event,
                           .tick = calculator_tick};
     im_number_format_default(&a->format);
+    calc_set_thread_id(im_thread_id);
     im_title_bar_init(&a->caption);
     a->set_caption = im_window_set_caption;
     a->set_minimum = im_window_set_min_size;
