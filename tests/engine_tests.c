@@ -4618,17 +4618,25 @@ static void test_per_entry_memory_arith(void) {
             break;
         }
     }
-    /* Scientific sci_memory_at: finished, editing, incomplete refusal, error state. */
+    /* Scientific sci_memory_at: finished, unfinished valid, incomplete refusal, error state. */
     Scientific sc;
     CHECK(sci_init(&sc, NULL, s.memory));
+    CHECK(memory_replace_at(s.memory, 0, &ten, 0) == CALC_OK);
     sci_insert_at(&sc, "2+3");
     CHECK(sci_equals(&sc) == CALC_OK);
     uint64_t sg = s.memory->gen;
     CHECK(sci_memory_at(&sc, MEM_ADD, 0) == CALC_OK && s.memory->gen == sg + 1);
+    CHECK(num_to_text(memory_get(s.memory, 0), txt, sizeof txt) == CALC_OK && txt_eq(txt, "15"));
+    sci_clear(&sc);
+    sci_insert_at(&sc, "2+3*4");
+    sg = s.memory->gen;
+    CHECK(sci_memory_at(&sc, MEM_ADD, 0) == CALC_OK && s.memory->gen == sg + 1);
+    CHECK(!sc.finished && txt_eq(sc.text, "2+3*4"));
+    CHECK(num_to_text(memory_get(s.memory, 0), txt, sizeof txt) == CALC_OK && txt_eq(txt, "29"));
     sci_clear(&sc);
     sci_insert_at(&sc, "4*");
     sg = s.memory->gen;
-    CHECK(sci_memory_at(&sc, MEM_SUBTRACT, 0) != CALC_OK && s.memory->gen == sg && !sc.error);
+    CHECK(sci_memory_at(&sc, MEM_SUBTRACT, 0) == CALC_SYNTAX && s.memory->gen == sg && !sc.error);
     sci_clear(&sc);
     sci_insert_at(&sc, "1/0");
     CHECK(sci_equals(&sc) == CALC_DIV_ZERO && sc.error == CALC_DIV_ZERO);

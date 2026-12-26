@@ -192,7 +192,7 @@ static im_fixed measure_row_parts(Calculator *a, im_allocator alloc, uint32_t in
     im_fixed total = 16 * IM_ONE + expr_h + val_h;
     if (pane->tab == PANE_TAB_MEMORY)
         total += 4 * IM_ONE + memory_action_size(a);
-    if (!with_actions && index < 1000) {
+    if ((!with_actions || pane->tab == PANE_TAB_MEMORY) && index < 1000) {
         int64_t ticks = ((int64_t)total * 16 + IM_ONE - 1) / IM_ONE;
         if (ticks > 0 && ticks <= UINT16_MAX) pane->cached_h[index] = (uint16_t)ticks;
     }
@@ -613,6 +613,10 @@ void side_pane_on_list_mutation(im_window *window) {
             if (found >= 0) {
                 pane->focus_index = found;
                 pane->actions_index = found;
+                if (pane->has_focus) {
+                    if (pane->focus_part > PANE_PART_ENTRY) scroll_action_into_view(window, found);
+                    else scroll_entry_into_view(window, found);
+                }
             } else {
                 pane->focus_part = PANE_PART_TAB_MEMORY;
                 pane->focus_index = -1;
@@ -1210,6 +1214,7 @@ static void recall_entry(im_window *window, int index) {
             prog_paste(&a->prog, word);
             programmer_on_recall(a);
         }
+        pane->last_action_was_memory = false;
         return;
     }
     if (a->page == SCIENTIFIC_PAGE) {
@@ -1258,6 +1263,7 @@ static void recall_entry(im_window *window, int index) {
             return;
         }
         scientific_commit_if_changed(a, &snap);
+        pane->last_action_was_memory = false;
         a->notice = NULL;
         scientific_present(a);
         return;
@@ -1295,6 +1301,7 @@ static void recall_entry(im_window *window, int index) {
         }
         a->places = memory_places(a->calc.memory, index);
     }
+    pane->last_action_was_memory = false;
     a->notice = NULL;
     calculator_present_value(a);
 }
@@ -1401,8 +1408,26 @@ static bool memory_entry_arith(im_window *window, int index, MemoryKey key) {
         a->scroll = 0;
         calculator_present_value(a);
     }
+    uint32_t new_count = (uint32_t)a->calc.memory->count;
     calculator_bump_list(a);
-    invalidate_height_cache(pane);
+    if (pane->cache_valid && pane->cache_tab == PANE_TAB_MEMORY && pane->list_count == new_count &&
+        pane->cache_width_dip == width_dip_of(a) && pane->cache_dpi == a->dpi &&
+        pane->cache_scale == a->row.text_scale && index >= 0 && (uint32_t)index < new_count &&
+        (uint32_t)index < 1000) {
+        pane->cache_gen = a->list_gen;
+        pane->cached_h[index] = 0;
+        im_fixed inner_w = pane->list_rect.right - pane->list_rect.left - 20 * IM_ONE;
+        if (inner_w < 16 * IM_ONE) inner_w = 16 * IM_ONE;
+        im_fixed rh = measure_row_parts(a, im_host_allocator(&a->host), (uint32_t)index, inner_w,
+                                        (int)index == pane->actions_index, NULL, NULL, NULL, 0, NULL, 0);
+        update_cached_row_height(a, (uint32_t)index, rh);
+        im_fixed vp_h = pane->list_rect.bottom - pane->list_rect.top;
+        if (vp_h < 0) vp_h = 0;
+        im_scroll_view_layout(&pane->scroll, pane->list_rect, pane->list_rect.right - pane->list_rect.left,
+                              vp_h + pane_max_view(pane), im_host_now_ms(&a->host));
+    } else {
+        invalidate_height_cache(pane);
+    }
     if (pane->has_focus && pane->focus_part >= PANE_PART_ENTRY) {
         pane->focus_index = index;
         pane->actions_index = index;
@@ -1410,24 +1435,9 @@ static bool memory_entry_arith(im_window *window, int index, MemoryKey key) {
         scroll_action_into_view(window, index);
     }
     const Num *updated = memory_get(a->calc.memory, index);
-    char raw[NUM_TEXT_MAX + STD_ENTRY_DIGITS + 1];
-    if (updated && num_to_text(updated, raw, sizeof raw) == CALC_OK) {
-        uint8_t up_places = memory_places(a->calc.memory, index);
-        if (up_places > 0) {
-            size_t i = raw[0] == '-';
-            while (raw[i] >= '0' && raw[i] <= '9') i++;
-            if (raw[i] == '.' || !raw[i]) {
-                if (!raw[i]) txt_cat_char(raw, sizeof raw, '.');
-                while (txt_len(raw) - i - 1 < (size_t)up_places && txt_len(raw) + 1 < sizeof raw)
-                    txt_cat_char(raw, sizeof raw, '0');
-            }
-        }
-        char formatted[22 * (NUM_TEXT_MAX + STD_ENTRY_DIGITS + 1)];
-        calculator_format_text(&a->format, raw, formatted, sizeof formatted);
-        im_host_announce(&a->host, formatted[0] ? formatted : "Memory updated");
-    } else {
-        im_host_announce(&a->host, "Memory updated");
-    }
+    char formatted[22 * (NUM_TEXT_MAX + STD_ENTRY_DIGITS + 1)];
+    calculator_format_value(&a->format, updated, memory_places(a->calc.memory, index), formatted, sizeof formatted);
+    im_host_announce(&a->host, formatted[0] ? formatted : "Memory updated");
     return true;
 }
 
@@ -2147,12 +2157,13 @@ bool side_pane_event(im_window *window, const im_event *e) {
         return inside;
     }
     if (e->kind == IM_POINTER_MOVE || e->kind == IM_TOUCH_MOVE) {
-        if (e->kind == IM_TOUCH_MOVE && pane->touch_holding) {
+        if (e->kind == IM_TOUCH_MOVE && pane->down_part != PANE_PART_NONE && e->pointer_id == pane->down_pointer) {
             int slop = px_from_dip(PANE_TOUCH_MOVE_SLOP_DIP * IM_ONE, a->dpi);
             int ddx = e->x - pane->touch_start_x, ddy = e->y - pane->touch_start_y;
             if (ddx * ddx + ddy * ddy > slop * slop) {
                 pane->touch_holding = false;
                 pane->down_part = PANE_PART_NONE;
+                pane->down_index = -1;
             }
         }
         if (e->kind == IM_TOUCH_MOVE && (inside || pane->scroll_touch_active)) {
@@ -2225,12 +2236,12 @@ bool side_pane_event(im_window *window, const im_event *e) {
         if (e->kind == IM_TOUCH_DOWN && rect_contains(pane->list_rect, dx, dy)) {
             pane->scroll_touch_active = true;
             pane->touch_origin_y_dip = dy;
+            pane->touch_start_x = e->x;
+            pane->touch_start_y = e->y;
             if (part == PANE_PART_ENTRY) {
                 pane->touch_holding = true;
                 pane->touch_long_fired = false;
                 pane->touch_hold_until = now_ms + PANE_TOUCH_HOLD_MS;
-                pane->touch_start_x = e->x;
-                pane->touch_start_y = e->y;
             }
             im_input_event in;
             if (im_win_event_to_input(e, &in)) {
@@ -2642,7 +2653,8 @@ void side_pane_paint(im_window *window, im_surface *surface, const Colors *c, im
             im_rect row_px = px_rect_from_dip(row_dip, dpi);
             bool hovered = pane->hover_part >= PANE_PART_ENTRY && pane->hover_index == (int)i;
             bool focused = pane->has_focus && pane->focus_part == PANE_PART_ENTRY && pane->focus_index == (int)i;
-            if (hovered || focused) {
+            bool mem_active = (pane->tab == PANE_TAB_MEMORY && with_actions);
+            if (hovered || focused || mem_active) {
                 im_fixed rr = px_from_dip(4 * IM_ONE, dpi) * IM_ONE;
                 uint32_t row_fill = contrast ? 0 : im_brush_over(&surface->palette, IM_BRUSH_SubtleFillColorSecondary, 0, 0, IM_ONE);
                 if (!contrast) {
@@ -2652,7 +2664,7 @@ void side_pane_paint(im_window *window, im_surface *surface, const Colors *c, im
                     im_stroke_argb(surface, row_px, (im_radii){rr, rr, rr, rr},
                                    px_from_dip(2 * IM_ONE, dpi) * IM_ONE, c->focus);
                 }
-                if (pane->tab == PANE_TAB_MEMORY && with_actions) {
+                if (mem_active) {
                     record_item(pane, (RowItem){
                         .name = "ent",
                         .x = row_dip.left,

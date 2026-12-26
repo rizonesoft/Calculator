@@ -48,7 +48,7 @@ Hold Backspace to repeat it.
 | Menu key, Shift+F10 | Opens the menu of the result once it is chosen; Esc closes it |
 | Esc in the small window | Clears a sum as `C` does, and goes back to the full window once nothing is there |
 | Alt+H | Opens or closes the history and memory pane |
-| Ctrl+Z | Undoes in the focused pane, the last Scientific edit, or Programmer narrowing when the pane lacks focus |
+| Ctrl+Z | Undoes in the focused pane, a recent memory M+ or M- update, Scientific edits, or Programmer narrowing |
 | Ctrl+Y, Ctrl+Shift+Z | Redoes Scientific edits when the history and memory pane does not have focus |
 
 Standard, Scientific, and Programmer have their buttons so far. In the Memory tab, `Left` and `Right` move between a row's `M+`, `M−`, `Copy`, and `Remove` actions, `Up` and `Down` keep `M+` or `M−` selected across rows, and `Ctrl+Z` undoes the last per-entry `M+` or `M−` update right after clicking or tapping it until the next calculator edit. In Scientific, `Ctrl+Z` undoes and `Ctrl+Y` or `Ctrl+Shift+Z` redoes multi-step edits (while History or Memory pane focus keeps `Ctrl+Z` on pane undo and suppresses Scientific redo; when Scientific has no undo entries, `Ctrl+Z` falls back to pane undo). In Programmer, `A` to `F` type hex digits, `& | ^ ~ < > % N O L R` trigger bitwise and shift operations, `F5` to `F8` switch bases, `F2` cycles word size, and `Ctrl+Z` undoes the last word-size narrowing (while History or Memory pane focus keeps `Ctrl+Z` on pane undo). The other pages open, and are [being built](../../README.md).
