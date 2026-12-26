@@ -82,7 +82,7 @@ Sections: 2 | Checklist items: 11
 
 ### Phase 99: Manual, operator only
 
-Sections: 8 | Checklist items: 29
+Sections: 9 | Checklist items: 33
 
 | Status | Reference   | Deliverable                         | Needs                     | Items |
 | ------ | ----------- | ----------------------------------- | ------------------------- | ----- |
@@ -94,7 +94,8 @@ Sections: 8 | Checklist items: 29
 | [ ]    | D01 T02 §36 | Scientific diagnostic error hints   | operator, display-session | 4     |
 | [ ]    | D01 T02 §37 | Programmer carry indicator          | operator, display-session | 3     |
 | [ ]    | D01 T02 §38 | Programmer persistent shift mode    | operator, display-session | 3     |
+| [ ]    | D01 T02 §39 | Scientific undo and redo commands   | operator, display-session | 4     |
 
-Progress: 28/54 verified sections, 8 withdrawn, 3 ready to run now.
+Progress: 28/55 verified sections, 8 withdrawn, 3 ready to run now.
 
-Checklist: 195/320 items completed (includes Commit items).
+Checklist: 195/324 items completed (includes Commit items).

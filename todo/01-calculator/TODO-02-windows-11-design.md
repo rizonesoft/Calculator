@@ -72,6 +72,7 @@ title: "TODO-02 -- Calculator on Windows 11"
 | 36 | §36 | Scientific diagnostic error hints | §16 | [ ] |
 | 37 | §37 | Programmer carry indicator | §17 | [ ] |
 | 38 | §38 | Programmer persistent shift mode | §17 | [ ] |
+| 39 | §39 | Scientific undo and redo commands | §34 | [ ] |
 
 ## 1. Keypads of the approved design
 
@@ -1439,6 +1440,31 @@ Scientific currently stores one-step undo snapshots for clear, paste, and recall
 - [ ] Commit: `calculator: programmer persistent shift mode`
 
 **Test checkpoint:** `python3 -m unittest tests.test_engine.Engine.test_standard` and `python3 tools/check_native.py "Programmer" "Programmer bits" --below-title` exit 0.
+
+## 39. Scientific undo and redo commands
+
+Scientific multilevel undo and redo currently expose keyboard shortcuts (`Ctrl+Z`, `Ctrl+Y`, and `Ctrl+Shift+Z`) documented in `docs/guide/keys.md`, with no visible Undo or Redo command chrome in the approved Scientific design. Adding discoverable Undo and Redo commands with accessible names, shortcut labels, and live enabled states alters the approved Windows 11 Scientific surface and needs operator approval first.
+
+**Phase:** 99
+**Needs:** operator, display-session
+**Surface:** yes
+**Fidelity:** `design/SPEC.md` "Pages" and "Acceptance", `design/frames/scientific-light.png`, `design/frames/scientific-dark.png`, `docs/design-proposals.md`.
+**Job:** let the user discover and invoke Scientific Undo and Redo with accessible names, shortcut labels, and live enabled states.
+**Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
+**Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent, Light, Dark, and High Contrast themes, keyboard and screen-reader focus traversal, and enabled/disabled synchronization with History/Memory pane focus.
+
+**Build order:**
+
+1. Approve Undo and Redo command placement, symbols, and shortcut labels in `design/SPEC.md`. Done when: `design/frames/scientific-{light,dark}.png` and `design/layout.json` reflect the approved commands.
+2. Render and wire accessible Undo and Redo commands in `src/scientific.c` and `src/window.c`. Done when: `standard-tests` and `check_native.py "Scientific" --below-title` verify live enabled states, focus traversal, shortcut labels, and pane precedence.
+
+- [ ] Obtain operator approval and update `design/SPEC.md` with exact Undo and Redo placement, Impossible Symbols IDs, shortcut labels, and contrast cues. Done when: operator approval is recorded in `docs/design-proposals.md` and `design/SPEC.md`. Cheaper substitute: adding unapproved chrome to `src/scientific.c`. Source: `docs/reviews/01-calculator/D01-T02-s34.md` gap 6.
+- [ ] Render and wire Scientific Undo and Redo commands in `src/scientific.c` and `src/window.c` using Impossible Symbols with UIA accessible names, shortcut labels, and live enabled states synced to `scientific_can_undo`, `scientific_can_redo`, and pane focus. Done when: commands invoke `scientific_restore_undo` and `scientific_restore_redo` when enabled, disable cleanly when empty, and yield to History/Memory pane undo when focused. Cheaper substitute: showing always-enabled buttons or omitting accessible names.
+- [ ] Verify Undo and Redo commands in `tests/standard_tests.c` and `check_native.py` across Light, Dark, High Contrast, 100 to 300 percent DPI, empty/populated stacks, OOM refusal, and pane focus precedence. Done when: `tests.test_engine.Engine.test_standard` and `python3 tools/check_native.py "Scientific" --below-title` exit 0. Cheaper substitute: testing keyboard shortcuts only.
+- [ ] Commit: `calculator: scientific undo and redo commands`
+
+**Test checkpoint:** `python3 -m unittest tests.test_engine.Engine.test_standard` and `python3 tools/check_native.py "Scientific" --below-title` exit 0.
 
 ## Verification
 
