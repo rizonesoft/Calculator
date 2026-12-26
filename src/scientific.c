@@ -921,6 +921,7 @@ typedef struct {
     size_t map[SCI_MAX_EXPRESSION + 1];
     size_t disp_len;
     size_t d_start, d_end, d_caret;
+    im_fixed w_start, w_end, w_caret;
     im_text_style style;
     int inset, inner_w, clip_x;
     im_fixed bar, pad_hl, gap_l, gap_r;
@@ -977,13 +978,17 @@ static bool sci_error_layout_compute(Calculator *a, PadRect r, im_allocator allo
     im_fixed total_w = full_out->width + out->extra + out->extra_eof;
     im_fixed space = out->inner_w * IM_ONE;
     out->spare = space - total_w;
+    out->w_start = prefix_width(a, out->disp, out->d_start, &out->style);
+    out->w_end = out->d_end == out->d_start ? out->w_start : prefix_width(a, out->disp, out->d_end, &out->style);
+    out->w_caret = out->d_caret == out->d_start ? out->w_start
+                 : out->d_caret == out->d_end   ? out->w_end
+                                                : prefix_width(a, out->disp, out->d_caret, &out->style);
+
     out->offset = 0;
     if (out->spare < 0) {
-        im_fixed err_w = prefix_width(a, out->disp, out->d_start, &out->style) +
-                         (out->d_start > out->d_caret ? out->extra : 0);
-        im_fixed err_end_w = prefix_width(a, out->disp, out->d_end, &out->style) +
-                             (out->d_end > out->d_caret ? out->extra : 0);
-        im_fixed caret_x = prefix_width(a, out->disp, out->d_caret, &out->style) +
+        im_fixed err_w = out->w_start + (out->d_start > out->d_caret ? out->extra : 0);
+        im_fixed err_end_w = out->w_end + (out->d_end > out->d_caret ? out->extra : 0);
+        im_fixed caret_x = out->w_caret +
                            (a->sci.has_error_pos && out->d_caret == out->d_end
                                 ? out->pad_hl + out->gap_l
                                 : (out->extra > 0 ? out->gap_l : 0));
@@ -1108,20 +1113,17 @@ void scientific_paint_error_expr(Calculator *a, im_surface *surface, const Color
     im_fixed box_top = ((text_y + (full.height - box_h) / 2 + IM_ONE / 2) / IM_ONE) * IM_ONE;
     im_fixed box_bot = box_top + box_h;
 
-    im_fixed ex0 = ((base_x + prefix_width(a, el.disp, el.d_start, &el.style) +
-                     (el.d_start > el.d_caret ? el.extra : 0) - el.pad_hl + IM_ONE / 2) /
+    im_fixed ex0 = ((base_x + el.w_start + (el.d_start > el.d_caret ? el.extra : 0) - el.pad_hl + IM_ONE / 2) /
                     IM_ONE) *
                    IM_ONE;
-    im_fixed ex1 = ((base_x + prefix_width(a, el.disp, el.d_end, &el.style) +
-                     (el.d_end > el.d_caret ? el.extra : 0) + el.pad_hl + IM_ONE / 2) /
+    im_fixed ex1 = ((base_x + el.w_end + (el.d_end > el.d_caret ? el.extra : 0) + el.pad_hl + IM_ONE / 2) /
                     IM_ONE) *
                    IM_ONE;
     im_fixed cx;
     if (a->sci.has_error_pos && a->sci.length && el.d_caret == el.d_end) {
         cx = ex1 + el.gap_l;
     } else {
-        im_fixed cw = prefix_width(a, el.disp, el.d_caret, &el.style);
-        cx = ((base_x + cw + (el.extra > 0 ? el.gap_l : -el.bar / 2) + IM_ONE / 2) / IM_ONE) * IM_ONE;
+        cx = ((base_x + el.w_caret + (el.extra > 0 ? el.gap_l : -el.bar / 2) + IM_ONE / 2) / IM_ONE) * IM_ONE;
     }
     if (ex0 < min_x) ex0 = min_x;
     if (ex1 > max_x) ex1 = max_x;

@@ -26,7 +26,7 @@ typedef struct {
 } Parser;
 
 static size_t snap_utf8_raw(const char *text, size_t len, size_t pos) {
-    if (pos > len) pos = len;
+    if (pos >= len) return len;
     while (pos > 0 && ((unsigned char)text[pos] & 0xC0) == 0x80) pos--;
     return pos;
 }
@@ -110,13 +110,13 @@ static void set_missing_diag(Parser *P, const char *fallback_pos) {
         trim_span(P, P->prev_op.start, P->prev_op.end, &a, &b);
         size_t caret = fallback_pos >= P->orig_end ? ptr_off(P, fallback_pos) : b;
         set_diag(P, SCI_DIAG_MISSING_OPERAND, SCI_SUB_AFTER_OP, 0, norm_op_label(P->prev_op.label), a, b, caret, true);
+    } else if (P->prev_op.sub == SCI_SUB_HERE || (fallback_pos < P->end && *fallback_pos == ',')) {
+        size_t pos = ptr_off(P, fallback_pos);
+        set_diag(P, SCI_DIAG_MISSING_OPERAND, SCI_SUB_HERE, 0, NULL, pos, pos, pos, true);
     } else if (P->prev_op.sub == SCI_SUB_EMPTY_PARENS) {
         size_t a = ptr_off(P, P->prev_op.start);
         size_t b = fallback_pos < P->orig_end ? ptr_off(P, fallback_pos + 1) : ptr_off(P, P->orig_end);
         set_diag(P, SCI_DIAG_MISSING_OPERAND, SCI_SUB_EMPTY_PARENS, 0, NULL, a, b, a + 1, true);
-    } else if (P->prev_op.sub == SCI_SUB_HERE) {
-        size_t pos = ptr_off(P, fallback_pos);
-        set_diag(P, SCI_DIAG_MISSING_OPERAND, SCI_SUB_HERE, 0, NULL, pos, pos, pos, true);
     }
 }
 
@@ -445,7 +445,12 @@ static Num parse_word(Parser *P) {
     }
     const char *open_p = P->p - 1;
     skip_space(P);
-    if (P->p < P->end && *P->p == ')') {
+    if (P->p >= P->end) {
+        set_diag(P, SCI_DIAG_MISSING_OPERAND, SCI_SUB_EMPTY_FUNC, 0, name, ptr_off(P, word_start),
+                 ptr_off(P, P->orig_end), ptr_off(P, P->orig_end), true);
+        return eof_err(P);
+    }
+    if (*P->p == ')') {
         if (P->p < P->orig_end) {
             set_diag(P, SCI_DIAG_WRONG_ARGC, SCI_SUB_NONE, two ? 2 : 1, name, ptr_off(P, word_start),
                      ptr_off(P, P->p + 1), ptr_off(P, P->p), true);

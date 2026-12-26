@@ -182,6 +182,23 @@ class Compare(unittest.TestCase):
             self.assertEqual(page.locator(".expr.sci-err").get_attribute("data-expr"), "sin(30+)+2^3")
             for label in ("M+", "M\u2212", "MS"):
                 self.assertTrue(page.locator(".mem button", has_text=label).is_disabled())
+            # Typing at the displayed correction caret fixes sin(30+)+2^3 in place.
+            page.get_by_role("button", name="0", exact=True).click()
+            self.assertEqual(page.locator(".res").inner_text().strip(), "sin(30+0)+2^3")
+            page.get_by_role("button", name="=", exact=True).click()
+            self.assertEqual(page.locator(".expr").inner_text().strip(), "sin(30+0)+2^3 =")
+            self.assertEqual(page.locator(".res").inner_text().strip(), "8.5")
+            # Evaluator diagnostics match native contract for root comma, fractional degree, and unary arg span.
+            def eval_err(expr, orig_len):
+                return page.evaluate(
+                    "([e, n]) => { try { evaluate(e, n); return null; }"
+                    " catch (err) { return {msg: err.message, start: err.start, end: err.end, caret: err.caret}; } }",
+                    [expr, orig_len],
+                )
+            self.assertEqual(eval_err("root(8,)", 7), {"msg": "Enter a number after ,", "start": 6, "end": 7, "caret": 7})
+            self.assertEqual(eval_err("root(-8,2.5)", 12), {"msg": "Invalid input", "start": 8, "end": 11, "caret": 11})
+            self.assertEqual(eval_err("sqrt(-1)", 8), {"msg": "sqrt requires value \u2265 0", "start": 5, "end": 7, "caret": 7})
+            page.evaluate("setState('Scientific error')")
             page.get_by_role("button", name="Switch degrees and radians").click()
             self.assertEqual(page.locator(".res.sci-err").count(), 0)
             browser.close()

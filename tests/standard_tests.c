@@ -10806,8 +10806,6 @@ static void scientific_diagnostic_tests(void) {
                 TEST(s33_paint_canvas(&w, pages[SCIENTIFIC_PAGE].width, dpi_vals[di], &cv) && !a.failed);
                 TEST(a.body_count >= 2 && a.body[1].text && txt_eq(a.body[1].text, a.shown));
                 TEST(a.body[1].ink == exp_c.ink);
-                int min_px = (11 * a.dpi + 48) / 96;
-                TEST(a.body[1].size >= min_px);
                 int inset = (7 * a.dpi + 48) / 96;
                 int bx = a.body[1].x / IM_ONE + inset;
                 int by = a.body[1].y / IM_ONE;
@@ -10819,9 +10817,32 @@ static void scientific_diagnostic_tests(void) {
                 ref_st.color = exp_c.ink;
                 ref_st.features = &tab;
                 ref_st.feature_count = 1;
-                ref_st.font_size = a.body[1].size * IM_ONE;
+                uint32_t ts = (uint32_t)ts_vals[ti];
+                int box_h_dip = (bh * 96) / a.dpi;
+                int max_dip = box_h_dip * 5 / 6;
+                if (max_dip < 11) max_dip = 11;
+                int target_dip = ts <= 100 ? 18 : (int)((im_scale_text_size(18 * IM_ONE, ts) + IM_ONE / 2) / IM_ONE);
+                if (target_dip > max_dip) target_dip = max_dip;
+                if (target_dip < 11) target_dip = 11;
+                int expected_dip = 11;
                 im_text_layout rl = {0};
-                TEST(im_text_layout_build(&rl, alloc, a.shown, txt_len(a.shown), &ref_st));
+                bool rl_built = false;
+                for (int cand_dip = target_dip; cand_dip >= 11; cand_dip--) {
+                    ref_st.font_size = ((cand_dip * a.dpi + 48) / 96) * IM_ONE;
+                    if (rl_built) {
+                        im_text_layout_destroy(&rl);
+                        rl_built = false;
+                    }
+                    TEST(im_text_layout_build(&rl, alloc, a.shown, txt_len(a.shown), &ref_st));
+                    rl_built = true;
+                    expected_dip = cand_dip;
+                    if (rl.width <= space * IM_ONE && rl.height <= bh * IM_ONE) break;
+                }
+                TEST(rl_built && expected_dip >= 11);
+                if (di == 0 && ts == 100) TEST(expected_dip == 18);
+                if (di == 0 && ts == 200) TEST(expected_dip > 18);
+                int expected_px = (expected_dip * a.dpi + 48) / 96;
+                TEST(a.body[1].size == expected_px);
                 TEST(rl.height <= bh * IM_ONE);
                 uint32_t *ref_px = im_alloc((size_t)space * bh * sizeof(uint32_t));
                 TEST(ref_px);
@@ -10986,7 +11007,8 @@ static void scientific_diagnostic_tests(void) {
     key(&w, 'Y', IM_MOD_CTRL);
     TEST(a.sci.angle == ANGLE_RAD && a.sci.error == CALC_OK && a.sci.error_diag.kind == SCI_DIAG_NONE);
 
-    /* 8. Generic paste refusal maps CALC_SYNTAX/SCI_DIAG_NONE to "Invalid input" and restores diagnostic on expiry. */
+    /* 8. Generic paste refusal maps CALC_SYNTAX/SCI_DIAG_NONE to "Invalid input" and restores diagnostic on expiry.
+     *    Unfinished function paste matches Equals contextual diagnostic. */
     key(&w, 27, 0);
     type(&w, "sin(30+)+2^3");
     key(&w, 13, 0);
@@ -10996,6 +11018,17 @@ static void scientific_diagnostic_tests(void) {
     TEST(a.notice && txt_eq(a.notice, "Invalid input"));
     TEST(a.sci.error == CALC_SYNTAX && txt_eq(a.sci.text, "sin(30+)+2^3") &&
          scientific_undo_count(&a) == ug6 && scientific_redo_count(&a) == rg6);
+    clock_ms += 1300;
+    calculator_tick(&w);
+    TEST(!a.notice && txt_eq(a.shown, "Enter a number after +"));
+    txt_set(clipboard, sizeof clipboard, "sin(");
+    key(&w, 'V', IM_MOD_CTRL);
+    TEST(a.notice && txt_eq(a.notice, "Enter a value for sin()"));
+    TEST(a.sci.error == CALC_SYNTAX && txt_eq(a.sci.text, "sin(30+)+2^3"));
+    txt_set(clipboard, sizeof clipboard, "root(");
+    key(&w, 'V', IM_MOD_CTRL);
+    TEST(a.notice && txt_eq(a.notice, "Enter a value for root()"));
+    TEST(a.sci.error == CALC_SYNTAX && txt_eq(a.sci.text, "sin(30+)+2^3"));
     clock_ms += 1300;
     calculator_tick(&w);
     TEST(!a.notice && txt_eq(a.shown, "Enter a number after +"));
@@ -11077,7 +11110,14 @@ static void scientific_diagnostic_tests(void) {
                             .pointer_id = 3, .x = 120, .y = cy10});
     w.event(&w, &(im_event){.kind = IM_POINTER_UP, .mouse_button = IM_MOUSE_BUTTON_PRIMARY,
                             .pointer_id = 3, .x = 120, .y = cy10});
-    TEST(!a.sci.error && a.sci.caret < a.sci.length);
+    TEST(!a.sci.error && a.sci.caret > 0 && a.sci.caret < 40);
+    size_t clicked_caret = a.sci.caret;
+    char before_click_ins[SCI_MAX_EXPRESSION + 1];
+    txt_set(before_click_ins, sizeof before_click_ins, a.sci.text);
+    type(&w, "X");
+    TEST(a.sci.caret == clicked_caret + 1 && a.sci.text[clicked_caret] == 'X' &&
+         memcmp(a.sci.text, before_click_ins, clicked_caret) == 0 &&
+         txt_eq(a.sci.text + clicked_caret + 1, before_click_ins + clicked_caret));
     system_style.text_scale_percent = 100;
 
     /* 11. Live DPI switch, live text_scale, notice/expiry, and diagnostic redraw parity. */

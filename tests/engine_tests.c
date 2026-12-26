@@ -5257,6 +5257,52 @@ static void test_scientific_diagnostics(void) {
     sci_diag_format(&pdiag, CALC_SYNTAX, msg, sizeof msg);
     CHECK_TEXT(msg, "sin expects 1 argument");
     CHECK(sci_snapshot_equal(&s, &before));
+    /* Unfinished function paste agrees with Equals contextual diagnostic. */
+    CHECK(sci_paste_expression_diag(&s, "sin(", 4, &pdiag) == CALC_UNFINISHED);
+    CHECK(pdiag.kind == SCI_DIAG_MISSING_OPERAND && pdiag.sub == SCI_SUB_EMPTY_FUNC);
+    sci_diag_format(&pdiag, CALC_UNFINISHED, msg, sizeof msg);
+    CHECK_TEXT(msg, "Enter a value for sin()");
+    CHECK(sci_snapshot_equal(&s, &before));
+    CHECK(sci_paste_expression_diag(&s, "root(", 5, &pdiag) == CALC_UNFINISHED);
+    CHECK(pdiag.kind == SCI_DIAG_MISSING_OPERAND && pdiag.sub == SCI_SUB_EMPTY_FUNC);
+    sci_diag_format(&pdiag, CALC_UNFINISHED, msg, sizeof msg);
+    CHECK_TEXT(msg, "Enter a value for root()");
+    CHECK(sci_snapshot_equal(&s, &before));
+    /* Exact-length non-NUL heap buffer must not read past length in snap_utf8_raw. */
+    {
+        char *exact = (char *)calc_alloc(2);
+        CHECK(exact != NULL);
+        if (exact) {
+            exact[0] = '1';
+            exact[1] = '+';
+            size_t ep = 0;
+            SciDiagDetail ed = {0};
+            CHECK(expr_validate_diag(exact, 2, &ep, &ed) == CALC_UNFINISHED);
+            CHECK(ed.kind == SCI_DIAG_MISSING_OPERAND && ed.sub == SCI_SUB_AFTER_OP);
+            CHECK(ed.span_start == 1 && ed.span_end == 2 && ed.caret_pos == 2);
+            Num er = expr_eval_diag(exact, 2, ANGLE_DEG, NULL, &ep, &ed);
+            CHECK(num_err(&er) == CALC_UNFINISHED);
+            num_free(&er);
+            calc_free(exact);
+        }
+    }
+    /* Missing operand before leading comma uses SCI_SUB_HERE. */
+    {
+        static const struct { const char *in; size_t pos; } here_cases[] = {
+            {",1", 0},
+            {"sin(,1)", 4},
+        };
+        for (size_t i = 0; i < sizeof here_cases / sizeof here_cases[0]; i++) {
+            sci_clear(&s);
+            sci_insert(&s, here_cases[i].in);
+            CHECK(sci_equals(&s) == CALC_SYNTAX);
+            CHECK(s.error_diag.kind == SCI_DIAG_MISSING_OPERAND && s.error_diag.sub == SCI_SUB_HERE);
+            CHECK(s.error_diag.has_span && s.error_diag.span_start == here_cases[i].pos &&
+                  s.error_diag.span_end == here_cases[i].pos && s.caret == here_cases[i].pos);
+            sci_diag_format(&s.error_diag, s.error, msg, sizeof msg);
+            CHECK_TEXT(msg, "Enter a number here");
+        }
+    }
     num_free(&before.ans);
 
     /* 7. CALC_MEMORY rollback during sci_equals preserves existing error_diag byte-identically. */
