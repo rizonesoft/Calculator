@@ -280,6 +280,10 @@ class Window(unittest.TestCase):
                 timeout=80, capture_output=True, text=True,
             )
             self.assertEqual(res.returncode, 0, (res.stdout or '') + (res.stderr or ''))
+            bench_lines = [ln for ln in (res.stdout or '').splitlines() if ln.startswith('BENCH: clipboard_isolated ')]
+            self.assertTrue(bench_lines, f'missing BENCH line in output:\n{res.stdout}')
+            for ln in bench_lines:
+                print(ln, flush=True)
 
     def test_native_window_walk(self):
         # Each walk also maximises, minimises and restores, and the window must return to its exact rectangle.

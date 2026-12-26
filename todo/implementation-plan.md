@@ -82,21 +82,22 @@ Sections: 2 | Checklist items: 11
 
 ### Phase 99: Manual, operator only
 
-Sections: 10 | Checklist items: 37
+Sections: 11 | Checklist items: 40
 
-| Status | Reference   | Deliverable                         | Needs                     | Items |
-| ------ | ----------- | ----------------------------------- | ------------------------- | ----- |
-| [ ]    | D01 T02 §28 | The operator's look                 | operator                  | 3     |
-| [ ]    | D01 T02 §32 | Per-entry memory arithmetic         | operator, display-session | 5     |
-| [ ]    | D01 T02 §33 | Scientific live preview             | operator, display-session | 5     |
-| [x]    | D01 T02 §34 | Scientific multilevel undo and redo | display-session           | 3     |
-| [ ]    | D01 T02 §35 | Busy clipboard async retry          | display-session           | 4     |
-| [ ]    | D01 T02 §36 | Scientific diagnostic error hints   | operator, display-session | 4     |
-| [ ]    | D01 T02 §37 | Programmer carry indicator          | operator, display-session | 3     |
-| [ ]    | D01 T02 §38 | Programmer persistent shift mode    | operator, display-session | 3     |
-| [ ]    | D01 T02 §39 | Scientific undo and redo commands   | operator, display-session | 4     |
-| [ ]    | D01 T02 §40 | Pending clipboard retry indicator   | operator, display-session | 3     |
+| Status | Reference   | Deliverable                                    | Needs                     | Items |
+| ------ | ----------- | ---------------------------------------------- | ------------------------- | ----- |
+| [ ]    | D01 T02 §28 | The operator's look                            | operator                  | 3     |
+| [ ]    | D01 T02 §32 | Per-entry memory arithmetic                    | operator, display-session | 5     |
+| [ ]    | D01 T02 §33 | Scientific live preview                        | operator, display-session | 5     |
+| [x]    | D01 T02 §34 | Scientific multilevel undo and redo            | display-session           | 3     |
+| [ ]    | D01 T02 §35 | Busy clipboard async retry                     | display-session           | 4     |
+| [ ]    | D01 T02 §36 | Scientific diagnostic error hints              | operator, display-session | 4     |
+| [ ]    | D01 T02 §37 | Programmer carry indicator                     | operator, display-session | 3     |
+| [ ]    | D01 T02 §38 | Programmer persistent shift mode               | operator, display-session | 3     |
+| [ ]    | D01 T02 §39 | Scientific undo and redo commands              | operator, display-session | 4     |
+| [ ]    | D01 T02 §40 | Pending clipboard retry indicator              | operator, display-session | 3     |
+| [ ]    | D01 T02 §41 | Cause-specific clipboard paste refusal notices | operator, display-session | 3     |
 
-Progress: 29/56 verified sections, 8 withdrawn, 2 ready to run now.
+Progress: 29/57 verified sections, 8 withdrawn, 2 ready to run now.
 
-Checklist: 199/328 items completed (includes Commit items).
+Checklist: 199/331 items completed (includes Commit items).

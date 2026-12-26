@@ -6236,6 +6236,11 @@ static void clipboard_isolated_tests(const char *sync_dir) {
     d_disp = im_host_now_ms(&a.host) - t0;
     if (d_disp > bench_max_dispatch) bench_max_dispatch = d_disp;
     TEST(d_disp < 50);
+    t_in = im_host_now_ms(&a.host);
+    w.event(&w, &(im_event){.kind = IM_POINTER_MOVE, .x = 120, .y = 220});
+    d_in = im_host_now_ms(&a.host) - t_in;
+    if (d_in > bench_max_input) bench_max_input = d_in;
+    TEST(d_in < 50);
     uint64_t dt_done = pump_until_clip_done(&w, 5000);
     TEST(dt_done >= 200 && iso_wait(&a.host, sync_dir, "rel-8", 5000) &&
          !clipboard_pending(&a) && a.notice && txt_eq(a.notice, "Copied") && iso_clipboard_is(&w, "12345"));
@@ -6249,6 +6254,11 @@ static void clipboard_isolated_tests(const char *sync_dir) {
     d_disp = im_host_now_ms(&a.host) - t0;
     if (d_disp > bench_max_dispatch) bench_max_dispatch = d_disp;
     TEST(d_disp < 50 && clipboard_pending(&a));
+    t_in = im_host_now_ms(&a.host);
+    w.event(&w, &(im_event){.kind = IM_POINTER_MOVE, .x = 120, .y = 220});
+    d_in = im_host_now_ms(&a.host) - t_in;
+    if (d_in > bench_max_input) bench_max_input = d_in;
+    TEST(d_in < 50 && clipboard_pending(&a));
     pump_until_clip_done(&w, 5000);
     TEST(!clipboard_pending(&a) && a.notice && txt_eq(a.notice, "Paste unavailable"));
     TEST(iso_wait(&a.host, sync_dir, "rel-9", 10000));
@@ -6264,6 +6274,11 @@ static void clipboard_isolated_tests(const char *sync_dir) {
     d_disp = im_host_now_ms(&a.host) - t0;
     if (d_disp > bench_max_dispatch) bench_max_dispatch = d_disp;
     TEST(d_disp < 50);
+    t_in = im_host_now_ms(&a.host);
+    w.event(&w, &(im_event){.kind = IM_POINTER_MOVE, .x = 120, .y = 220});
+    d_in = im_host_now_ms(&a.host) - t_in;
+    if (d_in > bench_max_input) bench_max_input = d_in;
+    TEST(d_in < 50);
     pump_until_clip_done(&w, 3000);
     TEST(!clipboard_pending(&a) && a.notice && txt_eq(a.notice, "Paste unavailable") && txt_eq(a.shown, "898"));
 
@@ -6274,6 +6289,11 @@ static void clipboard_isolated_tests(const char *sync_dir) {
     d_disp = im_host_now_ms(&a.host) - t0;
     if (d_disp > bench_max_dispatch) bench_max_dispatch = d_disp;
     TEST(d_disp < 50);
+    t_in = im_host_now_ms(&a.host);
+    w.event(&w, &(im_event){.kind = IM_POINTER_MOVE, .x = 120, .y = 220});
+    d_in = im_host_now_ms(&a.host) - t_in;
+    if (d_in > bench_max_input) bench_max_input = d_in;
+    TEST(d_in < 50);
     pump_until_clip_done(&w, 3000);
     TEST(!clipboard_pending(&a) && a.notice && txt_eq(a.notice, "Paste unavailable") && txt_eq(a.shown, "898"));
 

@@ -74,6 +74,7 @@ title: "TODO-02 -- Calculator on Windows 11"
 | 38 | §38 | Programmer persistent shift mode | §17 | [ ] |
 | 39 | §39 | Scientific undo and redo commands | §34 | [ ] |
 | 40 | §40 | Pending clipboard retry indicator | §35 | [ ] |
+| 41 | §41 | Cause-specific clipboard paste refusal notices | §35 | [ ] |
 
 ## 1. Keypads of the approved design
 
@@ -1505,6 +1506,30 @@ Scientific multilevel undo and redo currently expose keyboard shortcuts (`Ctrl+Z
 - [ ] Commit: `calculator: pending clipboard retry indicator`
 
 **Test checkpoint:** `python3 -m unittest tests.test_engine.Engine.test_standard` and `python3 tools/check_native.py "Standard" --below-title` exit 0.
+
+## 41. Cause-specific clipboard paste refusal notices
+
+`D01 T02 §35` reports the approved generic `"Paste unavailable"` message across materially different paste failures. Distinguishing unavailable, changed-during-retry, and oversized clipboard contents with actionable accessible guidance alters `design/SPEC.md` and needs operator approval first.
+
+**Phase:** 99
+**Needs:** operator, display-session
+**Surface:** yes
+**Fidelity:** `design/SPEC.md` "Pages" and "Acceptance", `design/frames/standard-light.png`, `design/frames/standard-dark.png`, `docs/design-proposals.md`.
+**Job:** tell the user why a clipboard paste was refused (unavailable, changed during retry, or oversized) with an actionable recovery cue.
+**Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
+**Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent, Light, Dark, and High Contrast themes, localized wording length, and single-announcement accessible delivery.
+
+**Build order:**
+
+1. Approve exact cause-specific paste refusal wording in `design/SPEC.md` (unavailable, changed, oversized). Done when: operator approval is recorded in `docs/design-proposals.md` and `design/SPEC.md`.
+2. Map `IM_CLIPBOARD_ERR_CHANGED` and `IM_CLIPBOARD_ERR_TOO_LARGE` in `src/clipboard.c` to the approved copy and verify single accessible delivery. Done when: `standard-tests` and `check_native.py` verify each distinct refusal message and single `im_host_announce` delivery across Light, Dark, and High Contrast themes.
+
+- [ ] Obtain operator approval and update `design/SPEC.md` with exact wording for unavailable, changed, and oversized clipboard paste refusal notices. Done when: operator approval is recorded in `docs/design-proposals.md` and `design/SPEC.md`. Cheaper substitute: replacing approved messages unapproved in `src/clipboard.c`. Source: `docs/reviews/01-calculator/D01-T02-s35.md` gap 3.
+- [ ] Map `IM_CLIPBOARD_ERR_CHANGED` and `IM_CLIPBOARD_ERR_TOO_LARGE` in `src/clipboard.c` to the approved cause-specific paste refusal notices while retaining single accessible delivery and unchanged calculation state. Done when: `tests.test_engine.Engine.test_standard` and `tests.test_window.Window.test_clipboard_isolated` verify distinct notices and single `im_host_announce` events per refusal. Cheaper substitute: keeping the generic message for all paste errors or announcing retries repeatedly.
+- [ ] Commit: `calculator: cause-specific clipboard paste refusal notices`
+
+**Test checkpoint:** `python3 -m unittest tests.test_engine.Engine.test_standard tests.test_window.Window.test_clipboard_isolated` exits 0.
 
 ## Verification
 
