@@ -102,7 +102,7 @@ A key acts on release. Leaving it, losing the focus or pressing Escape cancels i
 
 ## History and memory
 
-Two tabs in one pane: beside the keys, 240 wide, or over the lower 62 percent. Opening it makes a window that is too narrow wider, to the right and else to the left, until the page keeps its least width beside it (560 in Standard, 714 in Scientific, 640 in Programmer). Where the work area of the screen has no room for that, it lies over the keys. Closing it gives the width back. Made narrower than that by hand it goes over the keys, made wider it goes beside them. In the page the browser's window stands for the screen. Newest first, up to 1,000 entries in history and 100 in memory. A click on a result uses it again; Copy and Remove appear under the pointer, with the focus and by long press. Delete at the right clears the shown list. Empty lists say "There’s no history yet." and "There’s nothing saved in memory." Turning Keep history off asks first when there is one.
+Two tabs in one pane: beside the keys, 240 wide, or over the lower 62 percent. Opening it makes a window that is too narrow wider, to the right and else to the left, until the page keeps its least width beside it (560 in Standard, 714 in Scientific, 640 in Programmer). Where the work area of the screen has no room for that, it lies over the keys. Closing it gives the width back. Made narrower than that by hand it goes over the keys, made wider it goes beside them. In the page the browser's window stands for the screen. Newest first, up to 1,000 entries in history and 100 in memory. A click on a result uses it again; Copy and Remove appear under the pointer, with the focus and by long press. In the Memory tab (decided by Oliver Grant, 26 December 2026, request 1798278062216699-f9183d), every saved entry reserves a right-aligned action-strip row below the value (4 px below, 4 px gaps, 8 px bottom padding) so revealing actions never shifts entries below. Hovering, focusing, or long-pressing an entry shows four 32 x 32 DIP subtle buttons: M+ (12 px Semibold), M− (12 px Semibold), Copy (16 px symbol), and Remove (16 px Clear cross symbol, aligned vertically on the same axis as Clear all's bin), keeping the value unobscured at full row width (207 DIP in the 240 DIP pane). In an error state, M+ and M− are disabled (`TextFillColorDisabled`, or gray text in High Contrast). Delete at the right clears the shown list. Empty lists say "There’s no history yet." and "There’s nothing saved in memory." Turning Keep history off asks first when there is one.
 
 ## Navigation
 
@@ -155,6 +155,7 @@ Motion, sound, speed, scales, contrast and the screen reader are proved by the t
 | Standard | 8 × 120 =, 24 × 12 =, 960 + 288 =, × 1.15 =: 1,435.20 |
 | History pane | The same, with the pane beside the keys |
 | Memory pane | Two values, 1,435.20 and 288 |
+| Memory actions | Memory pane with the first saved value showing its M+, M−, Copy and Remove strip |
 | Narrow history | The pane over the keys, on a screen without room beside them |
 | Scientific | sin(30)+√(16)×2^3 = 32.5 in degrees |
 | Programmer | FF00 OR 2A in HEX, QWORD, signed |
