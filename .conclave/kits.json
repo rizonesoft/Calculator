@@ -418,7 +418,7 @@
     },
     "scripts/lib/todo_graph.py": {
       "kit": "todo",
-      "sha256": "ac76f32905fb06cb694f1b973fb1950a9fb8ed127b96089de48f14acab6bde08"
+      "sha256": "e78b4a3c2eefb67688b7619202cf09481318ef348767b68d69a40e5189ee917f"
     },
     "scripts/lib/unattended.py": {
       "kit": "unattended",
@@ -612,7 +612,7 @@
         "codex"
       ],
       "host": null,
-      "sdk_commit": "08c5ff95b50b9833ee6754dcfb03dee0f71c30d4"
+      "sdk_commit": "55357f4e7939f49ff8372c5e46e111a20265d3ac"
     },
     "unattended": {
       "agents": [
