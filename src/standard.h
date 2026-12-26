@@ -62,6 +62,7 @@ typedef struct {
     Angle angle;
     Num ans, prev_ans;
     bool has_prev_ans, has_error_pos;
+    SciDiagDetail error_diag;
     Angle prev_angle;
     int error;
     bool finished;
@@ -212,6 +213,8 @@ typedef struct {
     int places;
     const char *notice;
     NoticeKind notice_kind;
+    uint32_t notice_gen;
+    char notice_buf[128];
     im_clipboard_error (*clipboard_error)(void);
     uint32_t (*clipboard_sequence)(void);
     im_host_result (*default_clip_set)(IM_CONTEXT void *, const char *, size_t);

@@ -146,6 +146,46 @@ class Compare(unittest.TestCase):
             self.assertNotIn(caret_on["bg"], ("", "transparent", "rgba(0, 0, 0, 0)"))
             browser.close()
 
+    def test_scientific_error_negative_mutations(self):
+        state = "scientific-error"
+        layout = self.layouts[state]
+        frame = np.asarray(self.check.Image.open(self.check.FRAMES / f"{state}-dark.png").convert("RGB"))
+        self.assertIsNone(self.check.compare_frame(frame, frame, layout))
+        hint_item = next(i for i in layout["items"] if i.get("text") == "Enter a number after +")
+        hx, hy, hw, hh = (int(round(v)) for v in hint_item["box"])
+        bg = tuple(int(c) for c in np.median(frame[hy:hy + hh, hx:hx + 40].reshape(-1, 3), axis=0))
+        erased = frame.copy()
+        erased[hy:hy + hh, hx:hx + hw] = bg
+        self.assertIsNotNone(self.check.compare_frame(frame, erased, layout))
+        displaced = frame.copy()
+        band = frame[hy:hy + hh, hx:hx + hw].copy()
+        displaced[hy:hy + hh, hx:hx + hw] = bg
+        displaced[hy:hy + hh, hx:hx + hw - 120] = band[:, 120:]
+        self.assertIsNotNone(self.check.compare_frame(frame, displaced, layout))
+        expr_item = next(i for i in layout["items"] if i.get("text") == "sin(30+)+2^3")
+        ex, ey, ew, eh = (int(round(v)) for v in expr_item["box"])
+        ebg = np.median(frame[ey:ey + eh, ex:ex + 16].reshape(-1, 3), axis=0)
+        erased_marker = frame.copy()
+        erased_marker[ey:ey + eh, ex + ew - 150:ex + ew - 40] = ebg
+        self.assertIsNotNone(self.check.compare_frame(frame, erased_marker, layout))
+
+    @unittest.skipUnless(importlib.util.find_spec("playwright"), "needs Playwright")
+    def test_scientific_error_html_interactive(self):
+        from playwright.sync_api import sync_playwright
+        page_path = (ROOT / "design/calculator.html").as_uri()
+        with sync_playwright() as play:
+            browser = play.chromium.launch(args=["--disable-lcd-text", "--font-render-hinting=none"])
+            page = browser.new_page(viewport={"width": 1000, "height": 1000})
+            page.goto(page_path)
+            page.evaluate("setState('Scientific error')")
+            self.assertEqual(page.locator(".res.sci-err").inner_text().strip(), "Enter a number after +")
+            self.assertEqual(page.locator(".expr.sci-err").get_attribute("data-expr"), "sin(30+)+2^3")
+            for label in ("M+", "M\u2212", "MS"):
+                self.assertTrue(page.locator(".mem button", has_text=label).is_disabled())
+            page.get_by_role("button", name="Switch degrees and radians").click()
+            self.assertEqual(page.locator(".res.sci-err").count(), 0)
+            browser.close()
+
 
 if __name__ == "__main__":
     unittest.main()

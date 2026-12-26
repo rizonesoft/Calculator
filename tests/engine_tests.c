@@ -4681,9 +4681,18 @@ static bool abort_after_calls(void *ctx) {
     return false;
 }
 
+static bool sci_diag_eq_test(const SciDiagDetail *a, const SciDiagDetail *b) {
+    return a->kind == b->kind && a->sub == b->sub && a->expected_argc == b->expected_argc &&
+           a->has_span == b->has_span &&
+           (!a->has_span || (a->span_start == b->span_start && a->span_end == b->span_end &&
+                             a->caret_pos == b->caret_pos)) &&
+           txt_eq(a->subject, b->subject);
+}
+
 static bool sci_snapshot_equal(const Scientific *a, const Scientific *b) {
     if (a->length != b->length || a->caret != b->caret || a->error_pos != b->error_pos ||
-        a->has_error_pos != b->has_error_pos || a->angle != b->angle || a->has_prev_ans != b->has_prev_ans ||
+        a->has_error_pos != b->has_error_pos || !sci_diag_eq_test(&a->error_diag, &b->error_diag) ||
+        a->angle != b->angle || a->has_prev_ans != b->has_prev_ans ||
         a->prev_angle != b->prev_angle || a->error != b->error || a->finished != b->finished)
         return false;
     if (!txt_eq(a->text, b->text) || !txt_eq(a->display, b->display)) return false;
@@ -5058,10 +5067,176 @@ static void test_s33_scientific_live_preview(void) {
     CHECK(calc_live_bytes() == 0);
 }
 
+static void test_scientific_diagnostics(void) {
+    History h = {0};
+    Memory m = {0};
+    Scientific s;
+    CHECK(sci_init(&s, &h, &m));
+    char msg[128];
+
+    /* 1. Missing operand contextual messages, normalization, and empty parens/funcs. */
+    static const struct { const char *in; int err; size_t ep; const char *want; } miss[] = {
+        {"2+", CALC_UNFINISHED, 2, "Enter a number after +"},
+        {"2-", CALC_UNFINISHED, 2, "Enter a number after \xE2\x88\x92"},
+        {"2*", CALC_UNFINISHED, 2, "Enter a number after \xC3\x97"},
+        {"2/", CALC_UNFINISHED, 2, "Enter a number after \xC3\xB7"},
+        {"2^", CALC_UNFINISHED, 2, "Enter a number after ^"},
+        {"5 mod", CALC_UNFINISHED, 5, "Enter a number after mod"},
+        {"\xE2\x88\x9A", CALC_UNFINISHED, 3, "Enter a number after \xE2\x88\x9A"},
+        {"sin(30+)+2^3", CALC_SYNTAX, 7, "Enter a number after +"},
+        {"sin(30+", CALC_UNFINISHED, 7, "Enter a number after +"},
+        {"root(8,)", CALC_SYNTAX, 7, "Enter a number after ,"},
+        {"root(8,", CALC_UNFINISHED, 7, "Enter a number after ,"},
+        {"()", CALC_SYNTAX, 1, "Enter a value inside ()"},
+        {"(", CALC_SYNTAX, 1, "Enter a value inside ()"},
+        {"sin(", CALC_SYNTAX, 4, "Enter a value for sin()"},
+        {"sin", CALC_UNFINISHED, 3, "Enter a value for sin()"},
+    };
+    for (size_t i = 0; i < sizeof miss / sizeof miss[0]; i++) {
+        sci_clear(&s);
+        sci_insert(&s, miss[i].in);
+        CHECK(sci_equals(&s) == miss[i].err);
+        CHECK(s.error_pos == miss[i].ep && s.error_diag.kind == SCI_DIAG_MISSING_OPERAND);
+        sci_diag_format(&s.error_diag, s.error, msg, sizeof msg);
+        CHECK_TEXT(msg, miss[i].want);
+        CHECK_TEXT(s.display, calc_error_text(miss[i].err));
+        /* Auto-close restart parity: sci_diagnose_error_detail must agree identically. */
+        size_t dep = 0;
+        SciDiagDetail ddiag = {0};
+        CHECK(sci_diagnose_error_detail(&s, &dep, &ddiag));
+        CHECK(dep == s.error_pos && sci_diag_eq_test(&ddiag, &s.error_diag));
+    }
+
+    /* 2. Unknown function (normal and clamped > 12 letters with ellipsis). */
+    sci_clear(&s);
+    sci_insert(&s, "foo(1)");
+    CHECK(sci_equals(&s) == CALC_SYNTAX && s.error_pos == 0);
+    CHECK(s.error_diag.kind == SCI_DIAG_UNKNOWN_FUNCTION);
+    sci_diag_format(&s.error_diag, s.error, msg, sizeof msg);
+    CHECK_TEXT(msg, "Unknown function: foo");
+    CHECK(s.error_diag.has_span && s.error_diag.span_start == 0 && s.error_diag.span_end == 3);
+
+    sci_clear(&s);
+    sci_insert(&s, "abcdefghijklmno(1)");
+    CHECK(sci_equals(&s) == CALC_SYNTAX && s.error_pos == 0);
+    sci_diag_format(&s.error_diag, s.error, msg, sizeof msg);
+    CHECK_TEXT(msg, "Unknown function: abcdefghijkl\xE2\x80\xA6");
+
+    /* 3. Wrong argument count WITHOUT evaluating surplus arguments (finding 3). */
+    static const struct { const char *in; size_t ep; const char *want; } argc_cases[] = {
+        {"sin()", 4, "sin expects 1 argument"},
+        {"root()", 5, "root expects 2 arguments"},
+        {"root(8)", 0, "root expects 2 arguments"},
+        {"sin(1,2)", 0, "sin expects 1 argument"},
+        {"sin(1,1/0)", 0, "sin expects 1 argument"},
+        {"root(8,3,2)", 8, "root expects 2 arguments"},
+        {"root(8,3,1/0)", 8, "root expects 2 arguments"},
+        {"sin(root(8,3,1/0))", 12, "root expects 2 arguments"},
+        {"1+root(sin(1,1/0),2)", 7, "sin expects 1 argument"},
+    };
+    for (size_t i = 0; i < sizeof argc_cases / sizeof argc_cases[0]; i++) {
+        sci_clear(&s);
+        sci_insert(&s, argc_cases[i].in);
+        CHECK(sci_equals(&s) == CALC_SYNTAX);
+        CHECK(s.error_pos == argc_cases[i].ep && s.error_diag.kind == SCI_DIAG_WRONG_ARGC);
+        sci_diag_format(&s.error_diag, s.error, msg, sizeof msg);
+        CHECK_TEXT(msg, argc_cases[i].want);
+    }
+
+    /* 4. All 9 invalid domain cases + separate offending spans on nested/Unicode/long expressions. */
+    static const struct {
+        const char *in;
+        const char *want;
+        size_t span_s, span_e;
+    } dom[] = {
+        {"sqrt(-1)", "sqrt requires value \xE2\x89\xA5 0", 5, 7},
+        {"\xE2\x88\x9A(\xE2\x88\x92""4)", "sqrt requires value \xE2\x89\xA5 0", 3, 9},
+        {"ln(0)", "ln requires value > 0", 3, 4},
+        {"log(-2)", "log requires value > 0", 4, 6},
+        {"asin(2)", "asin requires \xE2\x88\x92""1 to 1", 5, 6},
+        {"acos(-2)", "acos requires \xE2\x88\x92""1 to 1", 5, 7},
+        {"(-1)!", "Factorial requires whole number \xE2\x89\xA5 0", 0, 5},
+        {"0.5!", "Factorial requires whole number \xE2\x89\xA5 0", 0, 4},
+        {"root(8,0)", "root degree cannot be 0", 7, 8},
+        {"root(-8,2)", "Even root requires value \xE2\x89\xA5 0", 5, 7},
+        {"(-2)^0.5", "Negative base needs integer power", 0, 8},
+        {"sin(sqrt(-1))+2", "sqrt requires value \xE2\x89\xA5 0", 9, 11},
+        {"1+\xE2\x88\x9A(\xE2\x88\x92""4)\xC3\x97""2", "sqrt requires value \xE2\x89\xA5 0", 5, 11},
+    };
+    for (size_t i = 0; i < sizeof dom / sizeof dom[0]; i++) {
+        sci_clear(&s);
+        sci_insert(&s, dom[i].in);
+        CHECK(sci_equals(&s) == CALC_INVALID);
+        CHECK(s.error_pos == s.length); /* existing error_pos contract preserved */
+        CHECK(s.error_diag.kind == SCI_DIAG_INVALID_DOMAIN && s.error_diag.has_span);
+        CHECK(s.error_diag.span_start == dom[i].span_s && s.error_diag.span_end == dom[i].span_e);
+        CHECK(s.caret == dom[i].span_e);
+        sci_diag_format(&s.error_diag, s.error, msg, sizeof msg);
+        CHECK_TEXT(msg, dom[i].want);
+    }
+
+    /* Fallback diagnostics for div0, overflow, and unexplained syntax error. */
+    sci_diag_format(NULL, CALC_SYNTAX, msg, sizeof msg);
+    CHECK_TEXT(msg, "Invalid input");
+    sci_diag_format(NULL, CALC_DIV_ZERO, msg, sizeof msg);
+    CHECK_TEXT(msg, "Cannot divide by zero");
+    sci_diag_format(NULL, CALC_OVERFLOW, msg, sizeof msg);
+    CHECK_TEXT(msg, "Overflow");
+
+    /* 5. sci_set_angle clears stale error state when angle changes. */
+    sci_clear(&s);
+    sci_set_angle(&s, ANGLE_DEG);
+    sci_insert(&s, "sqrt(-1)");
+    CHECK(sci_equals(&s) == CALC_INVALID && s.error_diag.kind == SCI_DIAG_INVALID_DOMAIN);
+    sci_set_angle(&s, ANGLE_DEG); /* no-op */
+    CHECK(s.error == CALC_INVALID && s.error_diag.kind == SCI_DIAG_INVALID_DOMAIN);
+    sci_set_angle(&s, ANGLE_RAD);
+    CHECK(s.error == CALC_OK && !s.has_error_pos && s.error_diag.kind == SCI_DIAG_NONE);
+
+    /* 6. expr_validate_diag & sci_paste_expression_diag refuse without mutating Scientific. */
+    sci_clear(&s);
+    sci_insert(&s, "2+3");
+    Scientific before = {0};
+    before = s;
+    before.ans = num_copy(&s.ans);
+    SciDiagDetail pdiag = {0};
+    CHECK(sci_paste_expression_diag(&s, "foo(1)", 6, &pdiag) == CALC_SYNTAX);
+    CHECK(pdiag.kind == SCI_DIAG_UNKNOWN_FUNCTION);
+    sci_diag_format(&pdiag, CALC_SYNTAX, msg, sizeof msg);
+    CHECK_TEXT(msg, "Unknown function: foo");
+    CHECK(sci_snapshot_equal(&s, &before));
+    CHECK(sci_paste_expression_diag(&s, "sin(1,2)", 8, &pdiag) == CALC_SYNTAX);
+    CHECK(pdiag.kind == SCI_DIAG_WRONG_ARGC);
+    sci_diag_format(&pdiag, CALC_SYNTAX, msg, sizeof msg);
+    CHECK_TEXT(msg, "sin expects 1 argument");
+    CHECK(sci_snapshot_equal(&s, &before));
+    num_free(&before.ans);
+
+    /* 7. CALC_MEMORY rollback during sci_equals preserves existing error_diag byte-identically. */
+    sci_clear(&s);
+    sci_insert(&s, "sin(30+)+2^3");
+    CHECK(sci_equals(&s) == CALC_SYNTAX && s.error_diag.kind == SCI_DIAG_MISSING_OPERAND);
+    Scientific snap = s;
+    snap.ans = num_copy(&s.ans);
+    for (int fail = 1; fail <= 6; fail++) {
+        calc_fail_allocation(fail, true);
+        int err = sci_equals(&s);
+        calc_fail_allocation(0, false);
+        if (err == CALC_MEMORY) CHECK(sci_snapshot_equal(&s, &snap));
+    }
+    num_free(&snap.ans);
+
+    sci_free(&s);
+    memory_clear(&m);
+    history_clear(&h);
+    CHECK(calc_live_bytes() == 0);
+}
+
 int im_main(void) {
     test_s15_foundation();
     test_s16_scientific_engine();
     test_s33_scientific_live_preview();
+    test_scientific_diagnostics();
     test_converter();
     test_converter_pairs();
     test_dates();

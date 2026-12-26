@@ -277,6 +277,7 @@ void calculator_message(im_window *window, NoticeKind kind, const char *text) {
     Calculator *app = window->user;
     app->notice_kind = kind;
     app->notice = text;
+    app->notice_gen++;
     uint32_t delay = kind == COPIED ? 900 : 1200;
     app->notice_until = im_host_now_ms(&app->host) + delay;
     if (text) im_host_announce(&app->host, text);
@@ -298,8 +299,7 @@ static void activate(im_window *window, int control) {
             sci_set_angle(&app->sci, old == ANGLE_DEG ? ANGLE_RAD : ANGLE_DEG);
             FirstRow row;
             if (!calculator_row(app, app->page, app->row.width, app->row.text_scale, &row)) {
-                sci_set_angle(&app->sci, old);
-                scientific_free_snapshot(app, &snap);
+                scientific_restore_snapshot_direct(app, &snap);
                 return;
             }
             app->row = row;
@@ -502,6 +502,7 @@ typedef struct {
     im_fixed scroll;
     const char *notice;
     NoticeKind kind;
+    uint32_t notice_gen;
     bool menu, pmenu, leading, live_preview, preview_show_leading;
     im_fixed preview_scroll, preview_overflow;
     bool pane_open, pane_docked, pane_focus, pane_disabled, pane_arith_disabled;
@@ -520,7 +521,7 @@ typedef struct {
 
 static Look look(const Calculator *a) {
     Look seen = {.page = a->page, .angle = a->sci.angle, .revision = a->revision, .scroll = a->scroll, .notice = a->notice,
-                 .kind = a->notice_kind, .leading = a->show_leading,
+                 .kind = a->notice_kind, .notice_gen = a->notice_gen, .leading = a->show_leading,
                  .live_preview = a->live_preview, .preview_show_leading = a->preview_show_leading,
                  .preview_scroll = a->preview_scroll, .preview_overflow = a->preview_overflow,
                  .menu = a->result_menu && a->result_menu->menu.depth,
@@ -572,7 +573,7 @@ static Change ask(im_window *w, const Look *old) {
     Calculator *a = w->user;
     Look now = look(a);
     bool readout = now.revision != old->revision || now.scroll != old->scroll || now.notice != old->notice ||
-                   now.kind != old->kind || now.leading != old->leading ||
+                   now.kind != old->kind || now.notice_gen != old->notice_gen || now.leading != old->leading ||
                    now.live_preview != old->live_preview ||
                    now.preview_show_leading != old->preview_show_leading ||
                    now.preview_scroll != old->preview_scroll ||
@@ -917,6 +918,7 @@ bool calculator_event(im_window *window, const im_event *e) {
     bool pane_hold_before = a->pane.touch_holding;
     bool pane_anim_before = a->pane.scroll_animating;
     const char *notice = a->notice;
+    uint32_t notice_gen = a->notice_gen;
     uint32_t deadline = a->notice_until;
     bool had_clip = clipboard_pending(a);
     uint32_t clip_gen = a->clip.gen;
@@ -991,7 +993,7 @@ bool calculator_event(im_window *window, const im_event *e) {
     bool contact = e->kind == IM_TOUCH_DOWN || e->kind == IM_TOUCH_UP || e->kind == IM_TOUCH_CANCEL;
     if ((contact && (a->result_menu || a->prog_ui.menu || a->pane.open)) || pane_hold_before != a->pane.touch_holding ||
         pane_anim_before != a->pane.scroll_animating || (e->kind == IM_POINTER_WHEEL && a->pane.open) ||
-        holding != repeats(a, a->down) || notice != a->notice || deadline != a->notice_until ||
+        holding != repeats(a, a->down) || notice != a->notice || notice_gen != a->notice_gen || deadline != a->notice_until ||
         had_clip != clipboard_pending(a) || clip_gen != a->clip.gen)
         calculator_schedule_next(window);
     /* A cancelled press needs the SDK's repaint even for a modifier with no action. */

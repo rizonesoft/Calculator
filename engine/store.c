@@ -213,11 +213,13 @@ static void scientific(Stream *r, Scientific *s, size_t *caret) {
     if (r->input) {
         s->caret = pos;
         *caret = pos;
-        if (s->error && !s->finished && length && sci_diagnose_error(s, &s->error_pos)) {
+        memset(&s->error_diag, 0, sizeof s->error_diag);
+        if (s->error && !s->finished && length && sci_diagnose_error_detail(s, &s->error_pos, &s->error_diag)) {
             s->has_error_pos = true;
         } else {
             s->error_pos = 0;
             s->has_error_pos = false;
+            memset(&s->error_diag, 0, sizeof s->error_diag);
         }
     }
     /* Clear resets the display but retains ans. A partially typed expression may

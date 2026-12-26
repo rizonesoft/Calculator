@@ -770,6 +770,85 @@ static bool scientific_unfinished_store(void) {
     s->extensions = NULL;
     s->extension_size = 0;
 
+    /* Round-trip every Scientific diagnostic category with unchanged v1 display ("Syntax error"). */
+    static const struct { const char *expr; int err; SciDiagKind kind; const char *msg; } diag_cases[] = {
+        {"sin(30+)", CALC_SYNTAX, SCI_DIAG_MISSING_OPERAND, "Enter a number after +"},
+        {"sin(30+", CALC_UNFINISHED, SCI_DIAG_MISSING_OPERAND, "Enter a number after +"},
+        {"sin(", CALC_SYNTAX, SCI_DIAG_MISSING_OPERAND, "Enter a value for sin()"},
+        {"sin()", CALC_SYNTAX, SCI_DIAG_WRONG_ARGC, "sin expects 1 argument"},
+        {"foo(1)", CALC_SYNTAX, SCI_DIAG_UNKNOWN_FUNCTION, "Unknown function: foo"},
+        {"sin(1,2)", CALC_SYNTAX, SCI_DIAG_WRONG_ARGC, "sin expects 1 argument"},
+        {"root(8,3,2)", CALC_SYNTAX, SCI_DIAG_WRONG_ARGC, "root expects 2 arguments"},
+        {"sqrt(-1)", CALC_INVALID, SCI_DIAG_INVALID_DOMAIN, "sqrt requires value \xE2\x89\xA5 0"},
+        {"ln(0)", CALC_INVALID, SCI_DIAG_INVALID_DOMAIN, "ln requires value > 0"},
+        {"asin(2)", CALC_INVALID, SCI_DIAG_INVALID_DOMAIN, "asin requires \xE2\x88\x92""1 to 1"},
+        {"(-1)!", CALC_INVALID, SCI_DIAG_INVALID_DOMAIN, "Factorial requires whole number \xE2\x89\xA5 0"},
+        {"root(8,0)", CALC_INVALID, SCI_DIAG_INVALID_DOMAIN, "root degree cannot be 0"},
+        {"(-2)^0.5", CALC_INVALID, SCI_DIAG_INVALID_DOMAIN, "Negative base needs integer power"},
+        {"1/0", CALC_DIV_ZERO, SCI_DIAG_NONE, "Cannot divide by zero"},
+    };
+    for (size_t i = 0; i < sizeof diag_cases / sizeof diag_cases[0]; i++) {
+        sci_clear(&s->scientific);
+        sci_insert(&s->scientific, diag_cases[i].expr);
+        CHECK(sci_equals(&s->scientific) == diag_cases[i].err);
+        s->caret = s->scientific.caret;
+        CHECK(txt_eq(s->scientific.display, calc_error_text(diag_cases[i].err)));
+        char before_msg[128], after_msg[128];
+        sci_diag_format(&s->scientific.error_diag, s->scientific.error, before_msg, sizeof before_msg);
+        CHECK(txt_eq(before_msg, diag_cases[i].msg));
+        t = cycle(s);
+        CHECK(t && t->scientific.error == diag_cases[i].err);
+        CHECK(t->scientific.error_diag.kind == diag_cases[i].kind);
+        CHECK(t->scientific.error_diag.has_span == s->scientific.error_diag.has_span);
+        CHECK(t->scientific.error_diag.span_start == s->scientific.error_diag.span_start &&
+              t->scientific.error_diag.span_end == s->scientific.error_diag.span_end);
+        CHECK(txt_eq(t->scientific.display, calc_error_text(diag_cases[i].err)));
+        sci_diag_format(&t->scientific.error_diag, t->scientific.error, after_msg, sizeof after_msg);
+        CHECK(txt_eq(after_msg, diag_cases[i].msg));
+        store_free(t);
+    }
+
+    /* Non-reproducible diagnostic fallback: forced CALC_MEMORY during load handles OOM cleanly without leaking,
+     * and v1 CALC_SYNTAX payload with display "Syntax error" reconstructs SCI_DIAG_MISSING_OPERAND. */
+    sci_clear(&s->scientific);
+    sci_insert(&s->scientific, "sqrt(-1)");
+    CHECK(sci_equals(&s->scientific) == CALC_INVALID);
+    s->caret = s->scientific.caret;
+    uint8_t *diag_enc = NULL;
+    size_t diag_n = 0;
+    CHECK(store_encode(s, &diag_enc, &diag_n) == STORE_OK);
+    Store *reloaded = NULL;
+    CHECK(store_decode(diag_enc, diag_n, &reloaded) == STORE_OK && reloaded);
+    CHECK(reloaded->scientific.error_diag.kind == SCI_DIAG_INVALID_DOMAIN);
+    store_free(reloaded);
+    for (int fail = 1; fail <= 6; fail++) {
+        Store *oom_t = NULL;
+        calc_fail_allocation(fail, true);
+        int st = store_decode(diag_enc, diag_n, &oom_t);
+        calc_fail_allocation(0, false);
+        if (st == STORE_OK) {
+            CHECK(oom_t);
+            store_free(oom_t);
+        } else {
+            CHECK(!oom_t);
+        }
+    }
+    calc_free(diag_enc);
+
+    sci_clear(&s->scientific);
+    sci_insert(&s->scientific, "sin(30+)+2^3");
+    CHECK(sci_equals(&s->scientific) == CALC_SYNTAX && txt_eq(s->scientific.display, "Syntax error"));
+    s->caret = s->scientific.caret;
+    uint8_t *syn_enc = NULL;
+    size_t syn_n = 0;
+    CHECK(store_encode(s, &syn_enc, &syn_n) == STORE_OK);
+    Store *syn_t = NULL;
+    CHECK(store_decode(syn_enc, syn_n, &syn_t) == STORE_OK && syn_t);
+    CHECK(syn_t->scientific.error == CALC_SYNTAX && txt_eq(syn_t->scientific.display, "Syntax error"));
+    CHECK(syn_t->scientific.error_diag.kind == SCI_DIAG_MISSING_OPERAND);
+    store_free(syn_t);
+    calc_free(syn_enc);
+
     store_free(s);
     return true;
 }

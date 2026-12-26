@@ -72,10 +72,19 @@ static bool num_exact_eq(const Num *a, const Num *b) {
     return a->n.neg == b->n.neg && big_exact_eq(&a->n.m, &b->n.m) && big_exact_eq(&a->d, &b->d);
 }
 
+static bool sci_diag_equal(const SciDiagDetail *a, const SciDiagDetail *b) {
+    return a->kind == b->kind && a->sub == b->sub && a->expected_argc == b->expected_argc &&
+           a->has_span == b->has_span &&
+           (!a->has_span || (a->span_start == b->span_start && a->span_end == b->span_end &&
+                             a->caret_pos == b->caret_pos)) &&
+           txt_eq(a->subject, b->subject);
+}
+
 static bool scientific_state_equal(const Scientific *s, const SciUndo *snap) {
     if (s->length != snap->length || s->caret != snap->caret || s->angle != snap->angle ||
         s->finished != snap->finished || s->error != snap->error ||
         s->has_error_pos != snap->has_error_pos || (s->has_error_pos && s->error_pos != snap->error_pos) ||
+        !sci_diag_equal(&s->error_diag, &snap->error_diag) ||
         s->has_prev_ans != snap->has_prev_ans || (s->has_prev_ans && s->prev_angle != snap->prev_angle))
         return false;
     if (memcmp(s->text, snap->text, s->length + 1) != 0) return false;
@@ -201,6 +210,7 @@ bool scientific_capture_undo(Calculator *a, SciUndo *out) {
     out->caret = a->sci.caret;
     out->error_pos = a->sci.error_pos;
     out->has_error_pos = a->sci.has_error_pos;
+    out->error_diag = a->sci.error_diag;
     out->angle = a->sci.angle;
     out->ans = ans_copy;
     out->prev_ans = prev_copy;
@@ -242,6 +252,7 @@ static void move_snapshot_to_sci(Scientific *s, SciUndo *u) {
     s->caret = u->caret;
     s->error_pos = u->error_pos;
     s->has_error_pos = u->has_error_pos;
+    s->error_diag = u->error_diag;
     s->angle = u->angle;
     s->ans = u->ans;
     s->prev_ans = u->prev_ans;
@@ -562,12 +573,10 @@ void scientific_present(Calculator *a) {
         a->preview_dragging = false;
     } else if (a->sci.error) {
         scientific_format_expr(&a->format, a->sci.text, a->sci.length, a->expression, sizeof a->expression, NULL);
-        if (a->sci.error == CALC_SYNTAX)
-            txt_set(a->shown, sizeof a->shown, "Invalid input");
-        else
-            txt_set(a->shown, sizeof a->shown, calc_error_text(a->sci.error));
+        sci_diag_format(&a->sci.error_diag, a->sci.error, a->shown, sizeof a->shown);
         a->scroll = 0;
         a->overflow = 0;
+        a->show_leading = true;
         a->preview_scroll = 0;
         a->preview_overflow = 0;
         a->preview_show_leading = false;
@@ -767,9 +776,7 @@ bool scientific_nav_key(im_window *window, const im_event *e) {
             calculator_notify(window, calc_error_text(CALC_MEMORY));
             return true;
         }
-        a->sci.error = CALC_OK;
-        a->sci.error_pos = 0;
-        a->sci.has_error_pos = false;
+        sci_clear_error(&a->sci);
         if (e->key == 37) sci_move_caret(&a->sci, -1);
         else if (e->key == 39) sci_move_caret(&a->sci, 1);
         else if (e->key == 36) sci_move_caret(&a->sci, -2);
@@ -854,9 +861,7 @@ bool scientific_click_result(im_window *window, int x_px) {
             calculator_notify(window, calc_error_text(CALC_MEMORY));
             return true;
         }
-        a->sci.error = CALC_OK;
-        a->sci.error_pos = 0;
-        a->sci.has_error_pos = false;
+        sci_clear_error(&a->sci);
         scientific_commit_if_changed(a, &snap);
         a->focus = RESULT;
         scientific_present(a);
@@ -904,7 +909,6 @@ typedef struct {
     im_text_style style;
     int inset, inner_w, clip_x;
     im_fixed bar, pad_hl, gap_l, gap_r;
-    im_fixed plus_lsb, plus_rsb;
     im_fixed extra, extra_eof;
     im_fixed spare, offset, base_x;
     bool eof_err;
@@ -925,7 +929,13 @@ static bool sci_error_layout_compute(Calculator *a, PadRect r, im_allocator allo
 
     size_t err_start = a->sci.error_pos <= a->sci.length ? a->sci.error_pos : a->sci.length;
     size_t err_end = next_utf8(a->sci.text, a->sci.length, err_start);
-    if (err_start < a->sci.length && a->sci.text[err_start] == ')' && err_start > 0) {
+    if (a->sci.error_diag.has_span && a->sci.error_diag.span_end <= a->sci.length &&
+        a->sci.error_diag.span_start <= a->sci.error_diag.span_end) {
+        err_start = a->sci.error_diag.span_start;
+        err_end = a->sci.error_diag.span_end;
+        if (err_start == err_end && err_start < a->sci.length)
+            err_end = next_utf8(a->sci.text, a->sci.length, err_start);
+    } else if (err_start < a->sci.length && a->sci.text[err_start] == ')' && err_start > 0) {
         err_end = err_start;
         err_start = prev_utf8(a->sci.text, err_start);
     }
@@ -939,32 +949,10 @@ static bool sci_error_layout_compute(Calculator *a, PadRect r, im_allocator allo
     out->gap_l = sci_px(a, 1) * IM_ONE;
     out->gap_r = sci_px(a, 2) * IM_ONE;
 
-    im_fixed next_lsb = 0;
-    if (a->sci.length && a->sci.has_error_pos) {
-        uint32_t err_cp = 0, next_cp = 0;
-        const im_font *ef = NULL, *nf = NULL;
-        im_glyph_metrics egm = {0}, ngm = {0};
-        if (im_utf8_decode(out->disp + out->d_start, out->d_end - out->d_start, &err_cp) &&
-            glyph_for_cp(&out->style, err_cp, &ef, &egm)) {
-            out->plus_lsb = im_font_scale_units(ef, egm.x_min, out->style.font_size);
-            out->plus_rsb = im_font_scale_units(ef, (int32_t)egm.advance_width - egm.x_max, out->style.font_size);
-        }
-        if (out->d_caret < out->disp_len &&
-            im_utf8_decode(out->disp + out->d_caret, out->disp_len - out->d_caret, &next_cp) &&
-            glyph_for_cp(&out->style, next_cp, &nf, &ngm)) {
-            next_lsb = im_font_scale_units(nf, ngm.x_min, out->style.font_size);
-        }
-    }
+    if (a->sci.length && out->d_caret > 0 && out->d_caret < out->disp_len && out->d_caret == out->d_end)
+        out->extra = out->pad_hl + out->gap_l + out->bar + out->gap_r;
 
-    if (a->sci.length && out->d_caret > 0 && out->d_caret < out->disp_len) {
-        im_fixed need_after_err = out->pad_hl + out->gap_l + out->bar + out->gap_r;
-        im_fixed nat_after_err = out->plus_rsb + out->style.letter_spacing + next_lsb;
-        if (nat_after_err < need_after_err)
-            out->extra = ((need_after_err - nat_after_err + IM_ONE - 1) / IM_ONE) * IM_ONE;
-    }
-
-    out->eof_err = a->sci.has_error_pos && a->sci.length > 0 && out->d_start == out->d_end &&
-                   out->d_start == out->disp_len;
+    out->eof_err = a->sci.has_error_pos && a->sci.length > 0 && out->d_end == out->disp_len;
     out->extra_eof = out->eof_err ? out->pad_hl + out->gap_l + out->bar : 0;
 
     im_fixed total_w = full_out->width + out->extra + out->extra_eof;
@@ -973,10 +961,12 @@ static bool sci_error_layout_compute(Calculator *a, PadRect r, im_allocator allo
     out->offset = 0;
     if (out->spare < 0) {
         im_fixed err_w = prefix_width(a, out->disp, out->d_start, &out->style);
+        im_fixed err_end_w = prefix_width(a, out->disp, out->d_end, &out->style);
         im_fixed pad = sci_px(a, 16) * IM_ONE;
-        im_fixed x = out->spare + err_w;
-        if (x < pad) out->offset = pad - x;
-        else if (x > space - pad) out->offset = space - pad - x;
+        im_fixed x0 = out->spare + err_w;
+        im_fixed x1 = out->spare + err_end_w;
+        if (x0 < pad) out->offset = pad - x0;
+        else if (x1 > space - pad) out->offset = space - pad - x1;
         if (out->offset < 0) out->offset = 0;
         if (out->offset > -out->spare) out->offset = -out->spare;
     }
@@ -1038,11 +1028,7 @@ bool scientific_click_expr_row(im_window *window, int x_px) {
         return true;
     }
     if (a->sci.finished) sci_reopen(&a->sci);
-    else {
-        a->sci.error = CALC_OK;
-        a->sci.error_pos = 0;
-        a->sci.has_error_pos = false;
-    }
+    else sci_clear_error(&a->sci);
     sci_set_caret(&a->sci, eng_pos);
     if (track_undo) scientific_commit_if_changed(a, &snap);
     a->focus = RESULT;
@@ -1091,11 +1077,11 @@ void scientific_paint_error_expr(Calculator *a, im_surface *surface, const Color
     im_fixed box_bot = box_top + box_h;
 
     im_fixed ex0 = ((base_x + prefix_width(a, el.disp, el.d_start, &el.style) +
-                     (el.d_start > el.d_caret ? el.extra : 0) + el.plus_lsb - el.pad_hl + IM_ONE / 2) /
+                     (el.d_start > el.d_caret ? el.extra : 0) - el.pad_hl + IM_ONE / 2) /
                     IM_ONE) *
                    IM_ONE;
     im_fixed ex1 = ((base_x + prefix_width(a, el.disp, el.d_end, &el.style) +
-                     (el.d_end > el.d_caret ? el.extra : 0) - el.plus_rsb + el.pad_hl + IM_ONE / 2) /
+                     (el.d_end > el.d_caret ? el.extra : 0) + el.pad_hl + IM_ONE / 2) /
                     IM_ONE) *
                    IM_ONE;
     im_fixed cx = ex1 + el.gap_l;

@@ -3,7 +3,14 @@
 #include <impossible/base.h>
 
 typedef struct {
-    const char *start, *p, *end;
+    const char *start;
+    const char *end;
+    const char *label;
+    SciDiagSub sub;
+} PrevOp;
+
+typedef struct {
+    const char *start, *p, *end, *orig_end;
     int depth;
     const char *number_end;     /* end of the last number literal, so 1 2 is not 1 times 2 */
     Angle angle;
@@ -14,7 +21,109 @@ typedef struct {
     bool syntax_only;
     uint32_t ops;
     uint32_t max_ops;
+    PrevOp prev_op;
+    SciDiagDetail diag;
 } Parser;
+
+static size_t snap_utf8_raw(const char *text, size_t len, size_t pos) {
+    if (pos > len) pos = len;
+    while (pos > 0 && ((unsigned char)text[pos] & 0xC0) == 0x80) pos--;
+    return pos;
+}
+
+static size_t ptr_off(const Parser *P, const char *q) {
+    size_t orig_len = (size_t)(P->orig_end - P->start);
+    if (!q || q < P->start) return 0;
+    size_t off = (size_t)(q - P->start);
+    return off <= orig_len ? off : orig_len;
+}
+
+static void trim_span(const Parser *P, const char *s, const char *e, size_t *out_s, size_t *out_e) {
+    while (s < e && (*s == ' ' || *s == '\t')) s++;
+    while (e > s && (e[-1] == ' ' || e[-1] == '\t')) e--;
+    size_t orig_len = (size_t)(P->orig_end - P->start);
+    size_t a = snap_utf8_raw(P->start, orig_len, ptr_off(P, s));
+    size_t b = snap_utf8_raw(P->start, orig_len, ptr_off(P, e));
+    if (b < a) b = a;
+    *out_s = a;
+    *out_e = b;
+}
+
+static void set_diag(Parser *P, SciDiagKind kind, SciDiagSub sub, uint8_t expected_argc, const char *subject,
+                     size_t span_start, size_t span_end, size_t caret_pos, bool has_span) {
+    if (P->diag.kind != SCI_DIAG_NONE) return;
+    size_t orig_len = (size_t)(P->orig_end - P->start);
+    P->diag.kind = kind;
+    P->diag.sub = sub;
+    P->diag.expected_argc = expected_argc;
+    P->diag.subject[0] = 0;
+    if (subject) {
+        size_t n = txt_len(subject);
+        if (n >= sizeof P->diag.subject) n = sizeof P->diag.subject - 1;
+        memcpy(P->diag.subject, subject, n);
+        P->diag.subject[n] = 0;
+    }
+    if (has_span) {
+        size_t a = snap_utf8_raw(P->start, orig_len, span_start);
+        size_t b = snap_utf8_raw(P->start, orig_len, span_end);
+        size_t c = snap_utf8_raw(P->start, orig_len, caret_pos);
+        if (b < a) b = a;
+        P->diag.span_start = a;
+        P->diag.span_end = b;
+        P->diag.caret_pos = c;
+        P->diag.has_span = true;
+    } else {
+        P->diag.span_start = 0;
+        P->diag.span_end = 0;
+        P->diag.caret_pos = 0;
+        P->diag.has_span = false;
+    }
+}
+
+static void clamp_unknown_name(const char *start, size_t raw_len, char *out, size_t cap) {
+    if (!cap) return;
+    size_t n = raw_len > 12 ? 12 : raw_len;
+    if (n >= cap) n = cap - 1;
+    for (size_t i = 0; i < n; i++) {
+        char ch = start[i];
+        out[i] = (ch >= 'A' && ch <= 'Z') ? (char)(ch + 32) : ch;
+    }
+    if (raw_len > 12 && n + 3 < cap) {
+        out[n++] = '\xE2';
+        out[n++] = '\x80';
+        out[n++] = '\xA6';
+    }
+    out[n] = 0;
+}
+
+static const char *norm_op_label(const char *tok) {
+    if (!tok) return "";
+    if (txt_eq(tok, "*")) return "\xC3\x97";
+    if (txt_eq(tok, "/")) return "\xC3\xB7";
+    if (txt_eq(tok, "-")) return "\xE2\x88\x92";
+    return tok;
+}
+
+static void set_missing_diag(Parser *P, const char *fallback_pos) {
+    if (P->prev_op.sub == SCI_SUB_AFTER_OP && P->prev_op.label && P->prev_op.label[0]) {
+        size_t a = 0, b = 0;
+        trim_span(P, P->prev_op.start, P->prev_op.end, &a, &b);
+        set_diag(P, SCI_DIAG_MISSING_OPERAND, SCI_SUB_AFTER_OP, 0, norm_op_label(P->prev_op.label), a, b, b, true);
+    } else if (P->prev_op.sub == SCI_SUB_EMPTY_PARENS) {
+        size_t a = ptr_off(P, P->prev_op.start);
+        size_t b = fallback_pos < P->orig_end ? ptr_off(P, fallback_pos + 1) : ptr_off(P, P->orig_end);
+        set_diag(P, SCI_DIAG_MISSING_OPERAND, SCI_SUB_EMPTY_PARENS, 0, NULL, a, b, a + 1, true);
+    } else if (P->prev_op.sub == SCI_SUB_HERE) {
+        size_t pos = ptr_off(P, fallback_pos);
+        set_diag(P, SCI_DIAG_MISSING_OPERAND, SCI_SUB_HERE, 0, NULL, pos, pos, pos, true);
+    }
+}
+
+static void set_domain_diag(Parser *P, SciDiagSub sub, const char *s, const char *e) {
+    size_t a = 0, b = 0;
+    trim_span(P, s, e, &a, &b);
+    set_diag(P, SCI_DIAG_INVALID_DOMAIN, sub, 0, NULL, a, b, b, true);
+}
 
 static bool parser_step(Parser *P) {
     if (P->max_ops && P->ops >= P->max_ops) return false;
@@ -227,26 +336,62 @@ static Num parse_number(Parser *P) {
     return v;
 }
 
-static Num call_function(Parser *P, const char *name, const char *word_start, Num a, Num b, int argc) {
+static Num call_function(Parser *P, const char *name, const char *word_start, const char *call_end,
+                         const char *arg1_start, const char *arg1_end, const char *arg2_start, const char *arg2_end,
+                         Num a, Num b, int argc) {
     bool two = txt_eq(name, "root");
     if (argc != (two ? 2 : 1)) {
+        size_t s0 = 0, s1 = 0;
+        trim_span(P, word_start, call_end, &s0, &s1);
+        size_t caret = call_end > word_start && call_end <= P->orig_end && call_end[-1] == ')'
+                           ? ptr_off(P, call_end - 1)
+                           : s1;
+        set_diag(P, SCI_DIAG_WRONG_ARGC, SCI_SUB_NONE, two ? 2 : 1, name, s0, s1, caret, true);
         num_free(&a);
         num_free(&b);
         return fail_at(P, CALC_SYNTAX, word_start);
     }
-    if (two) return eval_binary(P, num_root, a, b);
+    if (two) {
+        bool b_zero = !P->syntax_only && !num_err(&a) && !num_err(&b) && num_is_zero(&b);
+        Num r = eval_binary(P, num_root, a, b);
+        if (!P->syntax_only && num_err(&r) == CALC_INVALID) {
+            if (b_zero) set_domain_diag(P, SCI_DOM_ROOT_ZERO, arg2_start, arg2_end);
+            else set_domain_diag(P, SCI_DOM_ROOT_EVEN, arg1_start, arg1_end);
+        }
+        return r;
+    }
     num_free(&b);
-    if (txt_eq(name, "sqrt")) return eval_unary(P, num_sqrt, a);
+    if (txt_eq(name, "sqrt")) {
+        Num r = eval_unary(P, num_sqrt, a);
+        if (!P->syntax_only && num_err(&r) == CALC_INVALID) set_domain_diag(P, SCI_DOM_SQRT, arg1_start, arg1_end);
+        return r;
+    }
     if (txt_eq(name, "cbrt")) return eval_unary(P, cube, a);
     if (txt_eq(name, "abs")) return eval_unary(P, num_abs, a);
     if (txt_eq(name, "exp")) return eval_unary(P, num_exp, a);
-    if (txt_eq(name, "ln")) return eval_unary(P, num_ln, a);
-    if (txt_eq(name, "log")) return eval_unary(P, num_log10, a);
+    if (txt_eq(name, "ln")) {
+        Num r = eval_unary(P, num_ln, a);
+        if (!P->syntax_only && num_err(&r) == CALC_INVALID) set_domain_diag(P, SCI_DOM_LN, arg1_start, arg1_end);
+        return r;
+    }
+    if (txt_eq(name, "log")) {
+        Num r = eval_unary(P, num_log10, a);
+        if (!P->syntax_only && num_err(&r) == CALC_INVALID) set_domain_diag(P, SCI_DOM_LOG, arg1_start, arg1_end);
+        return r;
+    }
     if (txt_eq(name, "sin")) return with_angle(num_sin, P, a);
     if (txt_eq(name, "cos")) return with_angle(num_cos, P, a);
     if (txt_eq(name, "tan")) return with_angle(num_tan, P, a);
-    if (txt_eq(name, "asin")) return with_angle(num_asin, P, a);
-    if (txt_eq(name, "acos")) return with_angle(num_acos, P, a);
+    if (txt_eq(name, "asin")) {
+        Num r = with_angle(num_asin, P, a);
+        if (!P->syntax_only && num_err(&r) == CALC_INVALID) set_domain_diag(P, SCI_DOM_ASIN, arg1_start, arg1_end);
+        return r;
+    }
+    if (txt_eq(name, "acos")) {
+        Num r = with_angle(num_acos, P, a);
+        if (!P->syntax_only && num_err(&r) == CALC_INVALID) set_domain_diag(P, SCI_DOM_ACOS, arg1_start, arg1_end);
+        return r;
+    }
     if (txt_eq(name, "atan")) return with_angle(num_atan, P, a);
     num_free(&a);
     return fail_at(P, CALC_SYNTAX, word_start);
@@ -267,24 +412,81 @@ static Num parse_word(Parser *P) {
     const char *word_start = P->p;
     char name[16];
     size_t n = word_at(P->p, P->end, name, sizeof name);
-    if (n >= sizeof name) return fail_at(P, CALC_SYNTAX, word_start);
+    if (n >= sizeof name) {
+        char clamped[16];
+        clamp_unknown_name(word_start, n, clamped, sizeof clamped);
+        set_diag(P, SCI_DIAG_UNKNOWN_FUNCTION, SCI_SUB_NONE, 0, clamped, ptr_off(P, word_start),
+                 ptr_off(P, word_start + n), ptr_off(P, word_start + n), true);
+        return fail_at(P, CALC_SYNTAX, word_start);
+    }
     P->p += n;
+    const char *word_end = P->p;
     if (txt_eq(name, "pi")) return num_pi();
     if (txt_eq(name, "e")) return num_e();
     if (txt_eq(name, "ans")) return P->ans ? num_copy(P->ans) : num_zero();
-    if (!is_function_name(name)) return fail_at(P, CALC_SYNTAX, word_start);
+    if (!is_function_name(name)) {
+        char clamped[16];
+        clamp_unknown_name(word_start, n, clamped, sizeof clamped);
+        set_diag(P, SCI_DIAG_UNKNOWN_FUNCTION, SCI_SUB_NONE, 0, clamped, ptr_off(P, word_start),
+                 ptr_off(P, word_end), ptr_off(P, word_end), true);
+        return fail_at(P, CALC_SYNTAX, word_start);
+    }
+    bool two = txt_eq(name, "root");
     if (txt_eq(name, "log") && P->end - P->p >= 3 && P->p[0] == '1' && P->p[1] == '0' && P->p[2] == '(') P->p += 2;
     skip_space(P);
-    if (!match(P, "(")) return P->p >= P->end ? eof_err(P) : fail_at(P, CALC_SYNTAX, P->p);
+    if (!match(P, "(")) {
+        set_diag(P, SCI_DIAG_MISSING_OPERAND, SCI_SUB_EMPTY_FUNC, 0, name, ptr_off(P, word_start),
+                 ptr_off(P, word_end), ptr_off(P, P->p), true);
+        return P->p >= P->end ? eof_err(P) : fail_at(P, CALC_SYNTAX, P->p);
+    }
+    const char *open_p = P->p - 1;
+    skip_space(P);
+    if (P->p < P->end && *P->p == ')') {
+        if (P->p < P->orig_end) {
+            set_diag(P, SCI_DIAG_WRONG_ARGC, SCI_SUB_NONE, two ? 2 : 1, name, ptr_off(P, word_start),
+                     ptr_off(P, P->p + 1), ptr_off(P, P->p), true);
+        } else {
+            set_diag(P, SCI_DIAG_MISSING_OPERAND, SCI_SUB_EMPTY_FUNC, 0, name, ptr_off(P, word_start),
+                     ptr_off(P, P->orig_end), ptr_off(P, P->orig_end), true);
+        }
+        return fail_at(P, CALC_SYNTAX, P->p);
+    }
+    PrevOp saved = P->prev_op;
+    P->prev_op = (PrevOp){open_p, open_p + 1, "(", SCI_SUB_EMPTY_PARENS};
+    const char *arg1_start = P->p;
     Num a = parse_expr(P), b = num_zero();
+    const char *arg1_end = P->p;
+    const char *arg2_start = NULL, *arg2_end = NULL;
     int argc = 1;
     skip_space(P);
-    if (!num_err(&a) && match(P, ",")) {
+    if (!num_err(&a) && P->p < P->end && *P->p == ',') {
+        if (!two) {
+            set_diag(P, SCI_DIAG_WRONG_ARGC, SCI_SUB_NONE, 1, name, ptr_off(P, word_start), ptr_off(P, P->p + 1),
+                     ptr_off(P, P->p), true);
+            P->prev_op = saved;
+            num_free(&a);
+            num_free(&b);
+            return fail_at(P, CALC_SYNTAX, word_start);
+        }
+        const char *comma = P->p++;
+        P->prev_op = (PrevOp){comma, comma + 1, ",", SCI_SUB_AFTER_OP};
         num_free(&b);
+        skip_space(P);
+        arg2_start = P->p;
         b = parse_expr(P);
+        arg2_end = P->p;
         argc = 2;
         skip_space(P);
+        if (!num_err(&b) && P->p < P->end && *P->p == ',') {
+            set_diag(P, SCI_DIAG_WRONG_ARGC, SCI_SUB_NONE, 2, name, ptr_off(P, P->p), ptr_off(P, P->p + 1),
+                     ptr_off(P, P->p), true);
+            P->prev_op = saved;
+            num_free(&a);
+            num_free(&b);
+            return fail_at(P, CALC_SYNTAX, P->p);
+        }
     }
+    P->prev_op = saved;
     if (!num_err(&a) && !num_err(&b) && !match(P, ")")) {
         num_free(&a);
         num_free(&b);
@@ -296,18 +498,31 @@ static Num parse_word(Parser *P) {
         num_free(&b);
         return bad;
     }
-    return call_function(P, name, word_start, a, b, argc);
+    return call_function(P, name, word_start, P->p, arg1_start, arg1_end, arg2_start, arg2_end, a, b, argc);
 }
 
 static Num parse_primary(Parser *P) {
     if (calc_should_abort()) return fail_at(P, CALC_ABORTED, P->p);
     skip_space(P);
-    if (P->p >= P->end) return eof_err(P);
+    if (P->p >= P->end) {
+        set_missing_diag(P, P->end);
+        return eof_err(P);
+    }
     char c = *P->p;
     if (is_digit(c) || c == '.') return parse_number(P);
     if (c == '(') {
-        P->p++;
+        const char *open_p = P->p++;
+        skip_space(P);
+        if (P->p < P->end && *P->p == ')') {
+            set_diag(P, SCI_DIAG_MISSING_OPERAND, SCI_SUB_EMPTY_PARENS, 0, NULL, ptr_off(P, open_p),
+                     P->p < P->orig_end ? ptr_off(P, P->p + 1) : ptr_off(P, P->orig_end), ptr_off(P, open_p + 1),
+                     true);
+            return fail_at(P, CALC_SYNTAX, P->p);
+        }
+        PrevOp saved = P->prev_op;
+        P->prev_op = (PrevOp){open_p, open_p + 1, "(", SCI_SUB_EMPTY_PARENS};
         Num v = parse_expr(P);
+        P->prev_op = saved;
         skip_space(P);
         if (!num_err(&v) && !match(P, ")")) {
             num_free(&v);
@@ -322,21 +537,35 @@ static Num parse_primary(Parser *P) {
             P->depth--;
             return fail_at(P, CALC_SYNTAX, rad);
         }
+        PrevOp saved = P->prev_op;
+        P->prev_op = (PrevOp){rad, P->p, "\xE2\x88\x9A", SCI_SUB_AFTER_OP};
+        skip_space(P);
+        const char *arg_s = P->p;
         Num arg = parse_primary(P);
+        const char *arg_e = P->p;
+        P->prev_op = saved;
         P->depth--;
-        return eval_unary(P, num_sqrt, arg);
+        Num r = eval_unary(P, num_sqrt, arg);
+        if (!P->syntax_only && num_err(&r) == CALC_INVALID) set_domain_diag(P, SCI_DOM_SQRT, arg_s, arg_e);
+        return r;
     }
     if (is_letter(c)) return parse_word(P);
+    if (c == ')' || c == ',') set_missing_diag(P, P->p);
     return fail_at(P, CALC_SYNTAX, P->p);
 }
 
 static Num parse_postfix(Parser *P) {
+    skip_space(P);
+    const char *op_start = P->p;
     Num v = parse_primary(P);
     for (;;) {
         skip_space(P);
         if (num_err(&v)) return v;
-        if (match(P, "!")) v = eval_unary(P, num_fact, v);
-        else if (match(P, "%")) v = eval_percent(P, v);
+        if (match(P, "!")) {
+            const char *bang_end = P->p;
+            v = eval_unary(P, num_fact, v);
+            if (!P->syntax_only && num_err(&v) == CALC_INVALID) set_domain_diag(P, SCI_DOM_FACT, op_start, bang_end);
+        } else if (match(P, "%")) v = eval_percent(P, v);
         else if (match(P, "²")) {
             if (P->syntax_only) {
                 int ev = num_err(&v);
@@ -356,10 +585,21 @@ static Num parse_postfix(Parser *P) {
 }
 
 static Num parse_power(Parser *P) {
+    skip_space(P);
+    const char *base_start = P->p;
     Num base = parse_postfix(P);
     skip_space(P);
-    if (num_err(&base) || !match(P, "^")) return base;
-    return eval_binary(P, num_pow, base, parse_unary(P));      /* the exponent may have its own sign and power */
+    if (num_err(&base)) return base;
+    const char *op_start = P->p;
+    if (!match(P, "^")) return base;
+    PrevOp saved = P->prev_op;
+    P->prev_op = (PrevOp){op_start, P->p, "^", SCI_SUB_AFTER_OP};
+    Num exp = parse_unary(P);
+    const char *exp_end = P->p;
+    P->prev_op = saved;
+    Num r = eval_binary(P, num_pow, base, exp);      /* the exponent may have its own sign and power */
+    if (!P->syntax_only && num_err(&r) == CALC_INVALID) set_domain_diag(P, SCI_DOM_POW_NEG, base_start, exp_end);
+    return r;
 }
 
 static Num parse_unary(Parser *P) {
@@ -368,10 +608,19 @@ static Num parse_unary(Parser *P) {
         return fail_at(P, CALC_SYNTAX, P->p);
     }
     skip_space(P);
+    const char *op_start = P->p;
     Num r;
-    if (match(P, "-") || match(P, "\xE2\x88\x92")) r = eval_unary(P, num_neg, parse_unary(P));   /* hyphen or minus sign */
-    else if (match(P, "+")) r = parse_unary(P);
-    else r = parse_power(P);
+    if (match(P, "-") || match(P, "\xE2\x88\x92")) {
+        PrevOp saved = P->prev_op;
+        P->prev_op = (PrevOp){op_start, P->p, "\xE2\x88\x92", SCI_SUB_AFTER_OP};
+        r = eval_unary(P, num_neg, parse_unary(P));   /* hyphen or minus sign */
+        P->prev_op = saved;
+    } else if (match(P, "+")) {
+        PrevOp saved = P->prev_op;
+        P->prev_op = (PrevOp){op_start, P->p, "+", SCI_SUB_AFTER_OP};
+        r = parse_unary(P);
+        P->prev_op = saved;
+    } else r = parse_power(P);
     P->depth--;
     return r;
 }
@@ -392,17 +641,23 @@ static Num parse_term(Parser *P) {
         skip_space(P);
         if (num_err(&left)) return left;
         Binary fn;
+        const char *op_start = P->p;
+        const char *op_label = NULL;
         char name[8];
         word_at(P->p, P->end, name, sizeof name);
-        if (match(P, "*") || match(P, "\xC3\x97")) fn = num_mul;
-        else if (match(P, "/") || match(P, "\xC3\xB7")) fn = num_div;
+        if (match(P, "*") || match(P, "\xC3\x97")) { fn = num_mul; op_label = "\xC3\x97"; }
+        else if (match(P, "/") || match(P, "\xC3\xB7")) { fn = num_div; op_label = "\xC3\xB7"; }
         else if (txt_eq(name, "mod")) {
             P->p += 3;
             fn = num_mod;
+            op_label = "mod";
         }
         else if (starts_operand(P) && !(right_after_number(P) && (is_digit(*P->p) || *P->p == '.'))) fn = num_mul;
         else return left;
+        PrevOp saved = P->prev_op;
+        if (op_label) P->prev_op = (PrevOp){op_start, P->p, op_label, SCI_SUB_AFTER_OP};
         left = eval_binary(P, fn, left, parse_unary(P));
+        P->prev_op = saved;
     }
 }
 
@@ -416,25 +671,34 @@ static Num parse_expr(Parser *P) {
         skip_space(P);
         if (num_err(&left)) break;
         Binary fn;
-        if (match(P, "+")) fn = num_add;
-        else if (match(P, "-") || match(P, "\xE2\x88\x92")) fn = num_sub;
+        const char *op_start = P->p;
+        const char *op_label = NULL;
+        if (match(P, "+")) { fn = num_add; op_label = "+"; }
+        else if (match(P, "-") || match(P, "\xE2\x88\x92")) { fn = num_sub; op_label = "\xE2\x88\x92"; }
         else break;
+        PrevOp saved = P->prev_op;
+        P->prev_op = (PrevOp){op_start, P->p, op_label, SCI_SUB_AFTER_OP};
         left = eval_binary(P, fn, left, parse_term(P));
+        P->prev_op = saved;
     }
     P->depth--;
     return left;
 }
 
-static Num eval_internal_budget(const char *text, size_t length, Angle angle, const Num *ans,
-                                bool distinguish_unfinished, bool syntax_only, uint32_t max_ops,
-                                size_t *out_error_pos, bool *out_ops_aborted) {
+static Num eval_internal_budget_diag(const char *text, size_t length, size_t orig_len, Angle angle, const Num *ans,
+                                     bool distinguish_unfinished, bool syntax_only, uint32_t max_ops,
+                                     size_t *out_error_pos, bool *out_ops_aborted, bool *out_has_err,
+                                     SciDiagDetail *out_diag) {
     if (out_ops_aborted) *out_ops_aborted = false;
+    if (out_has_err) *out_has_err = false;
+    if (out_diag) memset(out_diag, 0, sizeof *out_diag);
     if (length > SCI_MAX_EXPRESSION) {
         if (out_error_pos) *out_error_pos = length;
         return num_error(CALC_OVERFLOW);
     }
-    Parser P = {text, text, text + length, 0, NULL, angle, ans, 0, false, distinguish_unfinished, syntax_only, 0,
-                max_ops};
+    if (orig_len > length) orig_len = length;
+    Parser P = {text, text, text + length, text + orig_len, 0, NULL, angle, ans, 0, false, distinguish_unfinished,
+                syntax_only, 0, max_ops, {0}, {0}};
     Num r = parse_expr(&P);
     skip_space(&P);
     if (!num_err(&r) && P.p != P.end) {
@@ -443,12 +707,22 @@ static Num eval_internal_budget(const char *text, size_t length, Angle angle, co
     }
     if (out_error_pos) *out_error_pos = P.has_err ? P.err_pos : length;
     if (out_ops_aborted && num_err(&r) == CALC_ABORTED) *out_ops_aborted = true;
+    if (out_has_err) *out_has_err = P.has_err;
+    if (out_diag && num_err(&r)) *out_diag = P.diag;
     return r;
+}
+
+static Num eval_internal_budget(const char *text, size_t length, Angle angle, const Num *ans,
+                                bool distinguish_unfinished, bool syntax_only, uint32_t max_ops,
+                                size_t *out_error_pos, bool *out_ops_aborted) {
+    return eval_internal_budget_diag(text, length, length, angle, ans, distinguish_unfinished, syntax_only, max_ops,
+                                     out_error_pos, out_ops_aborted, NULL, NULL);
 }
 
 static Num eval_internal(const char *text, size_t length, Angle angle, const Num *ans,
                          bool distinguish_unfinished, bool syntax_only, size_t *out_error_pos) {
-    return eval_internal_budget(text, length, angle, ans, distinguish_unfinished, syntax_only, 0, out_error_pos, NULL);
+    return eval_internal_budget_diag(text, length, length, angle, ans, distinguish_unfinished, syntax_only, 0,
+                                     out_error_pos, NULL, NULL, NULL);
 }
 
 Num expr_eval(const char *text, size_t length, Angle angle, const Num *ans) {
@@ -459,15 +733,80 @@ Num expr_eval_at(const char *text, size_t length, Angle angle, const Num *ans, s
     return eval_internal(text, length, angle, ans, true, false, out_error_pos);
 }
 
-int expr_validate(const char *text, size_t length, size_t *out_error_pos) {
+Num expr_eval_diag(const char *text, size_t length, Angle angle, const Num *ans, size_t *out_error_pos,
+                   SciDiagDetail *out_diag) {
+    return eval_internal_budget_diag(text, length, length, angle, ans, true, false, 0, out_error_pos, NULL, NULL,
+                                     out_diag);
+}
+
+int expr_validate_diag(const char *text, size_t length, size_t *out_error_pos, SciDiagDetail *out_diag) {
+    if (out_diag) memset(out_diag, 0, sizeof *out_diag);
     if (!text) {
         if (out_error_pos) *out_error_pos = 0;
         return CALC_SYNTAX;
     }
-    Num r = eval_internal(text, length, ANGLE_DEG, NULL, true, true, out_error_pos);
+    Num r = eval_internal_budget_diag(text, length, length, ANGLE_DEG, NULL, true, true, 0, out_error_pos, NULL, NULL,
+                                      out_diag);
     int err = num_err(&r);
     num_free(&r);
     return err;
+}
+
+int expr_validate(const char *text, size_t length, size_t *out_error_pos) {
+    return expr_validate_diag(text, length, out_error_pos, NULL);
+}
+
+void sci_diag_format(const SciDiagDetail *diag, int fallback_error, char *out, size_t cap) {
+    if (!out || !cap) return;
+    out[0] = 0;
+    if (diag && diag->kind == SCI_DIAG_MISSING_OPERAND) {
+        if (diag->sub == SCI_SUB_AFTER_OP && diag->subject[0]) {
+            txt_set(out, cap, "Enter a number after ");
+            txt_cat(out, cap, diag->subject);
+            return;
+        }
+        if (diag->sub == SCI_SUB_EMPTY_PARENS) {
+            txt_set(out, cap, "Enter a value inside ()");
+            return;
+        }
+        if (diag->sub == SCI_SUB_EMPTY_FUNC && diag->subject[0]) {
+            txt_set(out, cap, "Enter a value for ");
+            txt_cat(out, cap, diag->subject);
+            txt_cat(out, cap, "()");
+            return;
+        }
+        txt_set(out, cap, "Enter a number here");
+        return;
+    }
+    if (diag && diag->kind == SCI_DIAG_UNKNOWN_FUNCTION) {
+        if (diag->subject[0]) {
+            txt_set(out, cap, "Unknown function: ");
+            txt_cat(out, cap, diag->subject);
+            return;
+        }
+        txt_set(out, cap, "Unknown function");
+        return;
+    }
+    if (diag && diag->kind == SCI_DIAG_WRONG_ARGC) {
+        txt_set(out, cap, diag->subject[0] ? diag->subject : "Function");
+        txt_cat(out, cap, diag->expected_argc == 2 ? " expects 2 arguments" : " expects 1 argument");
+        return;
+    }
+    if (diag && diag->kind == SCI_DIAG_INVALID_DOMAIN) {
+        switch (diag->sub) {
+        case SCI_DOM_SQRT: txt_set(out, cap, "sqrt requires value \xE2\x89\xA5 0"); return;
+        case SCI_DOM_LN: txt_set(out, cap, "ln requires value > 0"); return;
+        case SCI_DOM_LOG: txt_set(out, cap, "log requires value > 0"); return;
+        case SCI_DOM_ASIN: txt_set(out, cap, "asin requires \xE2\x88\x92""1 to 1"); return;
+        case SCI_DOM_ACOS: txt_set(out, cap, "acos requires \xE2\x88\x92""1 to 1"); return;
+        case SCI_DOM_FACT: txt_set(out, cap, "Factorial requires whole number \xE2\x89\xA5 0"); return;
+        case SCI_DOM_ROOT_ZERO: txt_set(out, cap, "root degree cannot be 0"); return;
+        case SCI_DOM_ROOT_EVEN: txt_set(out, cap, "Even root requires value \xE2\x89\xA5 0"); return;
+        case SCI_DOM_POW_NEG: txt_set(out, cap, "Negative base needs integer power"); return;
+        default: break;
+        }
+    }
+    txt_set(out, cap, fallback_error == CALC_SYNTAX ? "Invalid input" : calc_error_text(fallback_error));
 }
 
 static bool numeric_char(char c) {
@@ -555,8 +894,19 @@ void sci_free(Scientific *s) {
     s->has_prev_ans = false;
 }
 
+void sci_clear_error(Scientific *s) {
+    if (!s) return;
+    s->error = CALC_OK;
+    s->error_pos = 0;
+    s->has_error_pos = false;
+    memset(&s->error_diag, 0, sizeof s->error_diag);
+}
+
 void sci_set_angle(Scientific *s, Angle angle) {
+    if (!s) return;
+    bool changed = s->angle != angle;
     s->angle = angle;
+    if (changed && !s->finished && s->error) sci_clear_error(s);
 }
 
 void sci_reopen(Scientific *s) {
@@ -568,9 +918,7 @@ void sci_reopen(Scientific *s) {
         s->prev_ans = (Num){0};
         s->has_prev_ans = false;
     }
-    s->error = CALC_OK;
-    s->error_pos = 0;
-    s->has_error_pos = false;
+    sci_clear_error(s);
     if (num_to_text(&s->ans, s->display, sizeof s->display) != CALC_OK)
         txt_set(s->display, sizeof s->display, "0");
 }
@@ -594,6 +942,7 @@ static bool continues_result(const char *text) {
 static void clear_error_pos(Scientific *s) {
     s->error_pos = 0;
     s->has_error_pos = false;
+    memset(&s->error_diag, 0, sizeof s->error_diag);
 }
 
 static int sci_insert_internal(Scientific *s, const char *text, bool allow_continue) {
@@ -767,11 +1116,12 @@ static bool is_self_contained_group(const char *text, size_t length) {
     return depth == 0;
 }
 
-int sci_paste_expression(Scientific *s, const char *text, size_t length) {
+int sci_paste_expression_diag(Scientific *s, const char *text, size_t length, SciDiagDetail *out_diag) {
+    if (out_diag) memset(out_diag, 0, sizeof *out_diag);
     if (!s || !text || !length) return CALC_SYNTAX;
     if (!valid_utf8_text(text, length)) return CALC_SYNTAX;
     size_t ep = 0;
-    int err = expr_validate(text, length, &ep);
+    int err = expr_validate_diag(text, length, &ep, out_diag);
     if (err) return err;
     size_t used = s->finished ? 0 : s->length;
     bool wrap = !s->finished && s->length > 0;
@@ -797,64 +1147,101 @@ int sci_paste_expression(Scientific *s, const char *text, size_t length) {
     return sci_insert_internal(s, buf, false);
 }
 
-bool sci_diagnose_error(const Scientific *s, size_t *out_pos) {
-    if (!s || s->finished || !s->error || !s->length) return false;
-    int depth = 0;
-    for (size_t i = 0; i < s->length; i++) {
-        if (s->text[i] == '(') depth++;
-        if (s->text[i] == ')') depth--;
-        if (depth < 0) break;
-    }
-    char closed[SCI_MAX_EXPRESSION + 1];
-    const char *eval_text = s->text;
-    size_t eval_len = s->length;
-    if (depth > 0 && (size_t)depth <= SCI_MAX_EXPRESSION - s->length) {
-        memcpy(closed, s->text, s->length);
-        for (int i = 0; i < depth; i++) closed[s->length + (size_t)i] = ')';
-        eval_len = s->length + (size_t)depth;
-        closed[eval_len] = 0;
-        eval_text = closed;
-    }
-    size_t ep = eval_len;
-    Num r = eval_internal(eval_text, eval_len, s->angle, &s->ans, true, false, &ep);
-    int err = num_err(&r);
-    num_free(&r);
-    if (!err || err == CALC_MEMORY) return false;
-    if (ep > s->length) ep = s->length;
-    if (out_pos) *out_pos = snap_caret(s, ep);
-    return true;
+int sci_paste_expression(Scientific *s, const char *text, size_t length) {
+    return sci_paste_expression_diag(s, text, length, NULL);
 }
 
-int sci_equals(Scientific *s) {
-    if (s->length == 0) return CALC_OK;
+static bool sci_eval_with_diag(const Scientific *s, Num *out_val, char closed[SCI_MAX_EXPRESSION + 1],
+                               size_t *out_eval_len, bool *out_auto_closed, size_t *out_ep, bool *out_has_err,
+                               SciDiagDetail *out_diag, int *out_err) {
     int depth = 0;
     for (size_t i = 0; i < s->length; i++) {
         if (s->text[i] == '(') depth++;
         if (s->text[i] == ')') depth--;
         if (depth < 0) break;
     }
-    char closed[SCI_MAX_EXPRESSION + 1];
     const char *eval_text = s->text;
     size_t eval_len = s->length;
+    bool auto_closed = false;
     if (depth > 0) {
         if ((size_t)depth > SCI_MAX_EXPRESSION - s->length) {
-            s->finished = false;
-            s->error = CALC_OVERFLOW;
-            s->error_pos = s->length;
-            s->caret = s->length;
-            s->has_error_pos = true;
-            txt_set(s->display, sizeof s->display, calc_error_text(CALC_OVERFLOW));
-            return CALC_OVERFLOW;
+            *out_err = CALC_OVERFLOW;
+            *out_ep = s->length;
+            *out_has_err = false;
+            if (out_diag) memset(out_diag, 0, sizeof *out_diag);
+            *out_auto_closed = false;
+            *out_eval_len = s->length;
+            *out_val = num_error(CALC_OVERFLOW);
+            return false;
         }
         memcpy(closed, s->text, s->length);
         for (int i = 0; i < depth; i++) closed[s->length + (size_t)i] = ')';
         eval_len = s->length + (size_t)depth;
         closed[eval_len] = 0;
         eval_text = closed;
+        auto_closed = true;
     }
     size_t ep = eval_len;
-    Num r = eval_internal(eval_text, eval_len, s->angle, &s->ans, true, false, &ep);
+    bool has_err = false;
+    SciDiagDetail diag = {0};
+    Num r = eval_internal_budget_diag(eval_text, eval_len, s->length, s->angle, &s->ans, true, false, 0, &ep, NULL,
+                                      &has_err, &diag);
     int err = num_err(&r);
+    if (err && err != CALC_MEMORY && depth > 0 && err == CALC_SYNTAX && ep == s->length &&
+        needs_operand_at(s->text, s->length, false))
+        err = CALC_UNFINISHED;
+    *out_val = r;
+    *out_eval_len = eval_len;
+    *out_auto_closed = auto_closed;
+    *out_ep = ep;
+    *out_has_err = has_err;
+    if (out_diag) *out_diag = diag;
+    *out_err = err;
+    return true;
+}
+
+bool sci_diagnose_error_detail(const Scientific *s, size_t *out_pos, SciDiagDetail *out_diag) {
+    if (out_diag) memset(out_diag, 0, sizeof *out_diag);
+    if (!s || s->finished || !s->error || !s->length) return false;
+    char closed[SCI_MAX_EXPRESSION + 1];
+    size_t eval_len = 0, ep = s->length;
+    bool auto_closed = false, has_err = false;
+    SciDiagDetail diag = {0};
+    int err = CALC_OK;
+    Num r = {0};
+    sci_eval_with_diag(s, &r, closed, &eval_len, &auto_closed, &ep, &has_err, &diag, &err);
+    num_free(&r);
+    if (!err || err == CALC_MEMORY) return false;
+    if (ep > s->length) ep = s->length;
+    if (out_pos) *out_pos = snap_caret(s, ep);
+    if (out_diag) *out_diag = diag;
+    return true;
+}
+
+bool sci_diagnose_error(const Scientific *s, size_t *out_pos) {
+    return sci_diagnose_error_detail(s, out_pos, NULL);
+}
+
+int sci_equals(Scientific *s) {
+    if (s->length == 0) return CALC_OK;
+    char closed[SCI_MAX_EXPRESSION + 1];
+    size_t eval_len = 0, ep = s->length;
+    bool auto_closed = false, has_err = false;
+    SciDiagDetail diag = {0};
+    int err = CALC_OK;
+    Num r = {0};
+    if (!sci_eval_with_diag(s, &r, closed, &eval_len, &auto_closed, &ep, &has_err, &diag, &err)) {
+        num_free(&r);
+        s->finished = false;
+        s->error = CALC_OVERFLOW;
+        s->error_pos = s->length;
+        s->caret = s->length;
+        s->has_error_pos = true;
+        memset(&s->error_diag, 0, sizeof s->error_diag);
+        txt_set(s->display, sizeof s->display, calc_error_text(CALC_OVERFLOW));
+        return CALC_OVERFLOW;
+    }
+    const char *eval_text = auto_closed ? closed : s->text;
     char shown[NUM_TEXT_MAX];
     if (!err) err = num_to_text(&r, shown, sizeof shown);
     if (err == CALC_MEMORY) {                  /* nothing is changed when memory runs out */
@@ -862,12 +1249,12 @@ int sci_equals(Scientific *s) {
         return err;
     }
     if (err) {
-        if (depth > 0 && err == CALC_SYNTAX && ep == s->length && needs_operand_at(s->text, s->length, false))
-            err = CALC_UNFINISHED;
         s->finished = false;
         s->error = err;
         s->error_pos = ep <= s->length ? ep : s->length;
-        s->caret = snap_caret(s, s->error_pos);
+        s->error_diag = diag;
+        size_t caret_target = (!has_err && diag.has_span) ? diag.caret_pos : s->error_pos;
+        s->caret = snap_caret(s, caret_target);
         s->has_error_pos = true;
         txt_set(s->display, sizeof s->display, calc_error_text(err));
         num_free(&r);
@@ -878,7 +1265,7 @@ int sci_equals(Scientific *s) {
         num_free(&r);
         return err;
     }
-    if (eval_text == closed) {
+    if (auto_closed) {
         memcpy(s->text, closed, eval_len + 1);
         s->length = eval_len;
     }

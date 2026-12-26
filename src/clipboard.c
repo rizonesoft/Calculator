@@ -514,17 +514,23 @@ static bool apply_pasted_text(im_window *window, const char *text, size_t len) {
             calculator_notify(window, calc_error_text(CALC_MEMORY));
             return true;
         }
+        SciDiagDetail diag = {0};
         if (!err) err = sci_recall_at(&a->sci, &value);
         else if (!sci_ctrl && (err == CALC_SYNTAX || err == CALC_DIV_ZERO)) {
             char norm[SCI_MAX_EXPRESSION + 16];
             size_t norm_len = 0;
             err = normalize_sci_expr(&a->format, text, len, norm, sizeof norm, &norm_len);
-            if (!err) err = sci_paste_expression(&a->sci, norm, norm_len);
+            if (!err) err = sci_paste_expression_diag(&a->sci, norm, norm_len, &diag);
         }
         num_free(&value);
         if (err) {
             scientific_free_snapshot(a, &snap);
-            calculator_notify(window, calc_error_text(err));
+            if (diag.kind != SCI_DIAG_NONE) {
+                sci_diag_format(&diag, err, a->notice_buf, sizeof a->notice_buf);
+                calculator_notify(window, a->notice_buf);
+            } else {
+                calculator_notify(window, calc_error_text(err));
+            }
             return true;
         }
         scientific_commit_if_changed(a, &snap);

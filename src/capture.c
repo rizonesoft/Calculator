@@ -341,7 +341,9 @@ static bool scientific_error_example(im_window *w) {
     capture_click_key(w, 5); /* sin( */
     if (!capture_type(w, "30+)+2^3")) return false;
     capture_click_key(w, 40); /* = */
-    return !a->sci.finished && a->sci.error && a->sci.has_error_pos;
+    return !a->sci.finished && a->sci.error == CALC_SYNTAX && a->sci.has_error_pos &&
+           a->sci.error_diag.kind == SCI_DIAG_MISSING_OPERAND &&
+           txt_eq(a->shown, "Enter a number after +") && a->sci.error_pos == 7 && a->sci.caret == 7;
 }
 
 static bool programmer_example(im_window *w) {

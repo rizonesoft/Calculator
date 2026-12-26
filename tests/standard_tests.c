@@ -1667,6 +1667,72 @@ static void partial_redraw(int theme) {
     memory_arith_redraw_check(theme, 200);
     scientific_live_preview_redraw_check(theme, 100);
     scientific_live_preview_redraw_check(theme, 200);
+    {
+        /* §36: partial-vs-full redraw parity across Scientific diagnostic error entry, angle clear, and undo. */
+        Calculator ea;
+        im_window ew;
+        if (calculator_init(&ea, &ew)) {
+            ea.host.appearance = appearance;
+            ea.host.now_ms = s33_now_ms;
+            ea.schedule = schedule;
+            ea.invalidate = collect;
+            dress(&ew, theme);
+            ea.dpi = 96;
+            ea.width = pages[SCIENTIFIC_PAGE].width;
+            ea.height = pages[SCIENTIFIC_PAGE].height;
+            im_canvas kept = {.width = ea.width, .height = ea.height, .scale = 1.0f};
+            size_t sz = (size_t)kept.width * kept.height * sizeof(uint32_t);
+            kept.pixels = im_alloc(sz);
+            im_canvas fresh = kept;
+            fresh.pixels = im_alloc(sz);
+            if (kept.pixels && fresh.pixels) {
+                TEST(calculator_switch(&ew, SCIENTIFIC_PAGE));
+                kept.full_redraw = true;
+                ew.paint(&ew, &kept);
+                kept.full_redraw = false;
+                part_count = 0;
+                type(&ew, "sin(30+)+2^3");
+                part_count = 0;
+                kept.full_redraw = true;
+                ew.paint(&ew, &kept);
+                kept.full_redraw = false;
+                part_count = 0;
+                key(&ew, 13, 0);
+                TEST(txt_eq(ea.shown, "Enter a number after +"));
+                TEST(part_count > 0);
+                redraw(&ew, &kept, &fresh, true);
+                part_count = 0;
+                key(&ew, 37, 0);
+                TEST(!ea.sci.error && ea.sci.error_diag.kind == SCI_DIAG_NONE);
+                TEST(part_count > 0);
+                redraw(&ew, &kept, &fresh, true);
+                part_count = 0;
+                key(&ew, 'Z', IM_MOD_CTRL);
+                TEST(ea.sci.error == CALC_SYNTAX && txt_eq(ea.shown, "Enter a number after +"));
+                TEST(part_count > 0);
+                redraw(&ew, &kept, &fresh, true);
+                part_count = 0;
+                {
+                    PadRect ar;
+                    TEST(calculator_bounds(&ea, PAGE_ACTION, &ar));
+                    bool hd = ew.event(&ew, &(im_event){.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_PRIMARY,
+                                                        .pointer_id = 7, .x = ar.x + ar.w / 2, .y = ar.y + ar.h / 2});
+                    TEST(part_count > 0);
+                    redraw(&ew, &kept, &fresh, hd);
+                    part_count = 0;
+                    bool hu = ew.event(&ew, &(im_event){.kind = IM_POINTER_UP, .mouse_button = IM_MOUSE_BUTTON_PRIMARY,
+                                                        .pointer_id = 7, .x = ar.x + ar.w / 2, .y = ar.y + ar.h / 2});
+                    TEST(!ea.sci.error && ea.sci.error_diag.kind == SCI_DIAG_NONE);
+                    redraw(&ew, &kept, &fresh, hu);
+                }
+            }
+            im_free(kept.pixels);
+            im_free(fresh.pixels);
+            calculator_free(&ea);
+        } else {
+            TEST(false);
+        }
+    }
     reads = writes = 0;
     clock_ms = 0;
     TEST(calc_live_bytes() == 0);
@@ -6653,6 +6719,14 @@ static bool num_eq_exact(const Num *x, const Num *y) {
     return x->n.neg == y->n.neg && big_eq_exact(&x->n.m, &y->n.m) && big_eq_exact(&x->d, &y->d);
 }
 
+static bool sci_diag_eq_std(const SciDiagDetail *x, const SciDiagDetail *y) {
+    return x->kind == y->kind && x->sub == y->sub && x->expected_argc == y->expected_argc &&
+           x->has_span == y->has_span &&
+           (!x->has_span || (x->span_start == y->span_start && x->span_end == y->span_end &&
+                             x->caret_pos == y->caret_pos)) &&
+           txt_eq(x->subject, y->subject);
+}
+
 static bool sci_undo_eq(const SciUndo *x, const SciUndo *y) {
     if (!x || !y) return x == y;
     return x->valid == y->valid &&
@@ -6662,6 +6736,7 @@ static bool sci_undo_eq(const SciUndo *x, const SciUndo *y) {
            x->angle == y->angle &&
            x->has_prev_ans == y->has_prev_ans &&
            x->has_error_pos == y->has_error_pos &&
+           sci_diag_eq_std(&x->error_diag, &y->error_diag) &&
            x->prev_angle == y->prev_angle &&
            x->error == y->error &&
            x->finished == y->finished &&
@@ -6774,6 +6849,7 @@ static void scientific_undo_redo_tests(void) {
             Angle angle, prev_angle;
             Num ans, prev_ans;
             bool finished, has_error_pos, has_prev_ans;
+            SciDiagDetail error_diag;
             int error;
         } StepSnap;
         static StepSnap steps[21];
@@ -6798,6 +6874,7 @@ static void scientific_undo_redo_tests(void) {
             TEST(num_err(&steps[_si].prev_ans) == CALC_OK); \
             steps[_si].finished = a.sci.finished; \
             steps[_si].has_error_pos = a.sci.has_error_pos; \
+            steps[_si].error_diag = a.sci.error_diag; \
             steps[_si].has_prev_ans = a.sci.has_prev_ans; \
             steps[_si].error = a.sci.error; \
         } while (0)
@@ -6815,6 +6892,7 @@ static void scientific_undo_redo_tests(void) {
                  (!a.sci.has_prev_ans || num_eq_exact(&a.sci.prev_ans, &steps[_ci].prev_ans)) && \
                  a.sci.finished == steps[_ci].finished && \
                  a.sci.has_error_pos == steps[_ci].has_error_pos && \
+                 sci_diag_eq_std(&a.sci.error_diag, &steps[_ci].error_diag) && \
                  a.sci.error == steps[_ci].error); \
         } while (0)
         SAVE_STEP(0);
@@ -7122,6 +7200,7 @@ static void scientific_undo_redo_tests(void) {
         Angle cur_angle = a.sci.angle, cur_prev_angle = a.sci.prev_angle;
         int cur_error = a.sci.error;
         bool cur_finished = a.sci.finished, cur_has_prev = a.sci.has_prev_ans, cur_has_err_pos = a.sci.has_error_pos;
+        SciDiagDetail cur_diag = a.sci.error_diag;
         Num cur_ans = num_copy(&a.sci.ans);
         Num cur_prev_ans = num_copy(&a.sci.prev_ans);
         TEST(num_err(&cur_ans) == CALC_OK && num_err(&cur_prev_ans) == CALC_OK);
@@ -7140,6 +7219,7 @@ static void scientific_undo_redo_tests(void) {
                      a.sci.caret == cur_caret && a.sci.angle == cur_angle &&
                      a.sci.prev_angle == cur_prev_angle && a.sci.error == cur_error &&
                      a.sci.error_pos == cur_error_pos && a.sci.has_error_pos == cur_has_err_pos &&
+                     sci_diag_eq_std(&a.sci.error_diag, &cur_diag) &&
                      a.sci.finished == cur_finished && a.sci.has_prev_ans == cur_has_prev &&
                      num_eq_exact(&a.sci.ans, &cur_ans) && num_eq_exact(&a.sci.prev_ans, &cur_prev_ans) &&
                      a.notice && txt_eq(a.notice, calc_error_text(CALC_MEMORY)));
@@ -7410,10 +7490,10 @@ static void scientific_tests(void) {
     /* Plan review #9: result-row error presentation across all error classes with retained editable expression. */
     static const struct { const char *expr, *want_expr, *msg; int err; } err_cases[] = {
         {"1/0", "1÷0", "Cannot divide by zero", CALC_DIV_ZERO},
-        {"sqrt(-1)", "sqrt(−1)", "Invalid input", CALC_INVALID},
-        {"1+2+3+4+5+sin(30+)+6+7+8", "1+2+3+4+5+sin(30+)+6+7+8", "Invalid input", CALC_SYNTAX},
+        {"sqrt(-1)", "sqrt(−1)", "sqrt requires value \xE2\x89\xA5 0", CALC_INVALID},
+        {"1+2+3+4+5+sin(30+)+6+7+8", "1+2+3+4+5+sin(30+)+6+7+8", "Enter a number after +", CALC_SYNTAX},
         {"10^1234", "10^1234", "Overflow", CALC_OVERFLOW},
-        {"sin(30+", "sin(30+", "Unfinished expression", CALC_UNFINISHED},
+        {"sin(30+", "sin(30+", "Enter a number after +", CALC_UNFINISHED},
     };
     for (int ei = 0; ei < 5; ei++) {
         key(&w, 27, 0);
@@ -9222,6 +9302,7 @@ static bool s33_sci_undo_equal(const SciUndo *x, const SciUndo *y) {
     if (!x || !y) return false;
     if (x->valid != y->valid || x->length != y->length || x->caret != y->caret ||
         x->error_pos != y->error_pos || x->has_error_pos != y->has_error_pos ||
+        !sci_diag_eq_std(&x->error_diag, &y->error_diag) ||
         x->angle != y->angle || x->has_prev_ans != y->has_prev_ans ||
         x->prev_angle != y->prev_angle || x->error != y->error || x->finished != y->finished)
         return false;
@@ -9235,7 +9316,8 @@ static bool s33_sci_undo_equal(const SciUndo *x, const SciUndo *y) {
 static bool s33_sci_equal(const Scientific *x, const Scientific *y) {
     if (!x || !y) return false;
     if (x->length != y->length || x->caret != y->caret || x->error_pos != y->error_pos ||
-        x->has_error_pos != y->has_error_pos || x->angle != y->angle ||
+        x->has_error_pos != y->has_error_pos || !sci_diag_eq_std(&x->error_diag, &y->error_diag) ||
+        x->angle != y->angle ||
         x->has_prev_ans != y->has_prev_ans || x->prev_angle != y->prev_angle ||
         x->error != y->error || x->finished != y->finished)
         return false;
@@ -10568,6 +10650,256 @@ static void memory_entry_arith_tests(void) {
     TEST(calc_live_bytes() == 0);
 }
 
+static void scientific_diagnostic_tests(void) {
+    Calculator a;
+    im_window w;
+    TEST(calculator_init(&a, &w));
+    a.host.appearance = appearance;
+    a.host.now_ms = test_time;
+    a.host.number_format = read_region;
+    a.host.clipboard_get_utf8 = read_text;
+    a.schedule = schedule;
+    a.invalidate = collect;
+    a.set_minimum = a.set_client = take_size;
+    im_number_format_default(&regional);
+    im_appearance_defaults(&system_style);
+    dress(&w, 0);
+    a.dpi = 96;
+    TEST(calculator_switch(&w, SCIENTIFIC_PAGE));
+    a.width = pages[SCIENTIFIC_PAGE].width;
+    a.height = pages[SCIENTIFIC_PAGE].height;
+
+    /* 1. Capture baseline keypad bounds (stationary keys invariant). */
+    PadRect base_keys[64];
+    int kcount = pad_count(PAD_SCI);
+    TEST(kcount <= 64);
+    for (int ki = 0; ki < kcount; ki++) TEST(calculator_bounds(&a, ki, &base_keys[ki]));
+
+    /* 2. Paint all diagnostic categories and verify exact copy, non-overlapping bounds, stationary keys. */
+    static const struct { const char *expr; const char *msg; SciDiagKind kind; } cases[] = {
+        {"sin(30+)+2^3", "Enter a number after +", SCI_DIAG_MISSING_OPERAND},
+        {"foo(1)", "Unknown function: foo", SCI_DIAG_UNKNOWN_FUNCTION},
+        {"sin(1,2)", "sin expects 1 argument", SCI_DIAG_WRONG_ARGC},
+        {"root(8,3,1/0)", "root expects 2 arguments", SCI_DIAG_WRONG_ARGC},
+        {"sin(sqrt(-1))+2", "sqrt requires value \xE2\x89\xA5 0", SCI_DIAG_INVALID_DOMAIN},
+        {"1+\xE2\x88\x9A(\xE2\x88\x92""4)\xC3\x97""2", "sqrt requires value \xE2\x89\xA5 0", SCI_DIAG_INVALID_DOMAIN},
+        {"1+2+3+4+5+sqrt(-1)+6+7+8", "sqrt requires value \xE2\x89\xA5 0", SCI_DIAG_INVALID_DOMAIN},
+    };
+    for (size_t ci = 0; ci < sizeof cases / sizeof cases[0]; ci++) {
+        key(&w, 27, 0);
+        if (ci == 5) {
+            txt_set(clipboard, sizeof clipboard, cases[ci].expr);
+            key(&w, 'V', IM_MOD_CTRL);
+        } else {
+            type(&w, cases[ci].expr);
+        }
+        key(&w, 13, 0);
+        TEST(!a.sci.finished && a.sci.error && a.sci.error_diag.kind == cases[ci].kind);
+        TEST(txt_eq(a.shown, cases[ci].msg));
+        TEST(paint_at(&w, 100));
+        TEST(!calculator_enabled(&a, 2) && !calculator_enabled(&a, 3) && !calculator_enabled(&a, 4));
+        for (int ki = 0; ki < kcount; ki++) {
+            PadRect kr;
+            TEST(calculator_bounds(&a, ki, &kr));
+            TEST(kr.x == base_keys[ki].x && kr.y == base_keys[ki].y &&
+                 kr.w == base_keys[ki].w && kr.h == base_keys[ki].h);
+        }
+        /* Verify non-overlapping sci_expr_rect and hint RowItem. */
+        TEST(a.body_count >= 2);
+        im_fixed expr_bot = a.body[0].y + a.body[0].height;
+        TEST(expr_bot <= a.body[1].y);
+    }
+
+    /* 3. Paste refusal diagnostic notices, back-to-back notice_gen, unchanged expression/undo, valid retry. */
+    key(&w, 27, 0);
+    type(&w, "2+3");
+    size_t undo_before = scientific_undo_count(&a);
+    txt_set(clipboard, sizeof clipboard, "foo(1)");
+    key(&w, 'V', IM_MOD_CTRL);
+    uint32_t gen1 = a.notice_gen;
+    TEST(a.notice && txt_eq(a.notice, "Unknown function: foo"));
+    TEST(txt_eq(a.sci.text, "2+3") && scientific_undo_count(&a) == undo_before);
+    txt_set(clipboard, sizeof clipboard, "sin(1,2)");
+    key(&w, 'V', IM_MOD_CTRL);
+    TEST(a.notice_gen != gen1);
+    TEST(a.notice && txt_eq(a.notice, "sin expects 1 argument"));
+    TEST(txt_eq(a.sci.text, "2+3") && scientific_undo_count(&a) == undo_before);
+    txt_set(clipboard, sizeof clipboard, "2+4");
+    key(&w, 'V', IM_MOD_CTRL);
+    TEST(txt_eq(a.sci.text, "2+3(2+4)"));
+
+    /* 4. Lifetime across DEG/RAD angle toggle, Undo/Redo, keyboard nav, and pointer click. */
+    key(&w, 27, 0);
+    type(&w, "sin(30+)+2^3");
+    key(&w, 13, 0);
+    TEST(a.sci.error == CALC_SYNTAX && a.sci.error_diag.kind == SCI_DIAG_MISSING_OPERAND);
+    s33_click_angle(&w);
+    TEST(a.sci.angle == ANGLE_RAD && a.sci.error == CALC_OK && a.sci.error_diag.kind == SCI_DIAG_NONE);
+    key(&w, 'Z', IM_MOD_CTRL);
+    TEST(a.sci.angle == ANGLE_DEG && a.sci.error == CALC_SYNTAX &&
+         a.sci.error_diag.kind == SCI_DIAG_MISSING_OPERAND && txt_eq(a.shown, "Enter a number after +") &&
+         a.sci.error_pos == 7 && a.sci.caret == 7);
+    key(&w, 'Y', IM_MOD_CTRL);
+    TEST(a.sci.angle == ANGLE_RAD && a.sci.error == CALC_OK && a.sci.error_diag.kind == SCI_DIAG_NONE);
+    key(&w, 'Z', IM_MOD_CTRL);
+    TEST(a.sci.error == CALC_SYNTAX && a.sci.error_diag.kind == SCI_DIAG_MISSING_OPERAND);
+    /* Pointer click on result clears error cleanly via sci_clear_error. */
+    PadRect rb;
+    TEST(calculator_bounds(&a, RESULT, &rb));
+    w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_PRIMARY,
+                            .x = rb.x + 12, .y = rb.y + rb.h / 2});
+    w.event(&w, &(im_event){.kind = IM_POINTER_UP, .mouse_button = IM_MOUSE_BUTTON_PRIMARY,
+                            .x = rb.x + 12, .y = rb.y + rb.h / 2});
+    TEST(!a.sci.error && a.sci.error_diag.kind == SCI_DIAG_NONE);
+
+    /* 5. All 48 High Contrast x DPI x live text_scale combinations with pixel-exact SDK reference. */
+    static const uint32_t hc_bg[4] = {0xff202020, 0xfffffaef, 0xff2d323e, 0xff000000};
+    static const uint32_t hc_fg[4] = {0xffffffff, 0xff3d3d3d, 0xffb6f6f0, 0xffffffff};
+    static const uint32_t hc_hi[4] = {0xff8ee3f0, 0xff903909, 0xffa1bfde, 0xff1aebff};
+    static const int ts_vals[3] = {100, 200, 225};
+    static const int dpi_vals[4] = {100, 150, 200, 300};
+    static const im_opentype_feature tab = {IM_OT_TAG('t', 'n', 'u', 'm'), 1};
+    key(&w, 27, 0);
+    type(&w, "sin(30+)+2^3");
+    key(&w, 13, 0);
+    TEST(txt_eq(a.shown, "Enter a number after +"));
+    for (int th = 0; th < 2; th++) {
+        dress(&w, th);
+        im_canvas cv;
+        TEST(s33_paint_canvas(&w, pages[SCIENTIFIC_PAGE].width, 100, &cv) && !a.failed);
+        int ul_min = cv.width, ul_max = -1, caret_min = cv.width;
+        for (int y = 100; y < 112 && y < cv.height; y++) {
+            for (int x = 300; x < cv.width; x++) {
+                uint32_t px = cv.pixels[y * cv.width + x];
+                int r = (int)((px >> 16) & 255), g = (int)((px >> 8) & 255), b = (int)(px & 255);
+                if (r - g > 50 && r - b > 50) {
+                    if (x < ul_min) ul_min = x;
+                    if (x > ul_max) ul_max = x;
+                }
+            }
+        }
+        for (int y = 77; y < 105 && y < cv.height; y++) {
+            for (int x = 370; x < cv.width; x++) {
+                uint32_t px = cv.pixels[y * cv.width + x];
+                int r = (int)((px >> 16) & 255), g = (int)((px >> 8) & 255), b = (int)(px & 255);
+                if ((b - r > 50 || g - r > 50) && x < caret_min) caret_min = x;
+            }
+        }
+        TEST(ul_max >= ul_min && (ul_max - ul_min + 1) >= 16);
+        TEST(caret_min < cv.width && caret_min >= ul_max + 2);
+        im_free(cv.pixels);
+    }
+    a.theme = FOLLOW_SYSTEM;
+    int hc_combos = 0;
+    for (int hi = 0; hi < 4; hi++) {
+        for (int di = 0; di < 4; di++) {
+            for (int ti = 0; ti < 3; ti++) {
+                im_appearance_defaults(&system_style);
+                system_style.palette.theme = IM_CONTRAST;
+                system_style.palette.slot[IM_SLOT_COLOR_WINDOW] = hc_bg[hi];
+                system_style.palette.slot[IM_SLOT_COLOR_WINDOW_TEXT] = hc_fg[hi];
+                system_style.palette.slot[IM_SLOT_COLOR_BUTTON_TEXT] = hc_fg[hi];
+                system_style.palette.slot[IM_SLOT_COLOR_HIGHLIGHT] = hc_hi[hi];
+                system_style.text_scale_percent = (uint32_t)ts_vals[ti];
+                Colors exp_c = calculator_colours(&system_style.palette, FOLLOW_SYSTEM);
+                im_canvas cv;
+                TEST(s33_paint_canvas(&w, pages[SCIENTIFIC_PAGE].width, dpi_vals[di], &cv) && !a.failed);
+                TEST(a.body_count >= 2 && a.body[1].text && txt_eq(a.body[1].text, a.shown));
+                TEST(a.body[1].ink == exp_c.ink);
+                int min_px = (11 * a.dpi + 48) / 96;
+                TEST(a.body[1].size >= min_px);
+                int inset = (7 * a.dpi + 48) / 96;
+                int bx = a.body[1].x / IM_ONE + inset;
+                int by = a.body[1].y / IM_ONE;
+                int space = a.body[1].width / IM_ONE - 2 * inset;
+                int bh = a.body[1].height / IM_ONE;
+                TEST(space > 0 && bh > 0 && bx >= 0 && bx + space <= cv.width && by >= 0 && by + bh <= cv.height);
+                im_allocator alloc = im_host_allocator(&a.host);
+                im_text_style ref_st = calculator_style(&a, 600, true);
+                ref_st.color = exp_c.ink;
+                ref_st.features = &tab;
+                ref_st.feature_count = 1;
+                ref_st.font_size = a.body[1].size * IM_ONE;
+                im_text_layout rl = {0};
+                TEST(im_text_layout_build(&rl, alloc, a.shown, txt_len(a.shown), &ref_st));
+                TEST(rl.height <= bh * IM_ONE);
+                uint32_t *ref_px = im_alloc((size_t)space * bh * sizeof(uint32_t));
+                TEST(ref_px);
+                for (int i = 0; i < space * bh; i++) ref_px[i] = hc_bg[hi];
+                im_surface rs = {.pixels = ref_px, .width = space, .height = bh, .stride = space,
+                                 .scale = (float)a.dpi / 96.0f, .palette = system_style.palette};
+                im_layer_ctx rlayer;
+                TEST(im_layer_init(&rlayer, &rs, alloc, (size_t)space * bh * sizeof(uint32_t) * 2));
+                int rx = space * IM_ONE - rl.width;
+                if (rx < 0) rx = 0;
+                int ry = (bh * IM_ONE - rl.height) / 2;
+                if (rl.line_count) {
+                    int bl = rl.lines[0].baseline;
+                    int asc = (bl + IM_ONE / 2) / IM_ONE;
+                    int desc = (rl.height - bl + IM_ONE / 2) / IM_ONE;
+                    ry = ((bh + asc - desc) / 2) * IM_ONE - bl;
+                }
+                TEST(im_text_layout_draw(&rs, alloc, &rl, &ref_st, rx, ry));
+                im_layer_destroy(&rlayer);
+                int mismatches = 0;
+                for (int y = 0; y < bh; y++) {
+                    for (int x = 0; x < space; x++) {
+                        uint32_t got = cv.pixels[(by + y) * cv.width + (bx + x)] & 0x00ffffffu;
+                        uint32_t exp = ref_px[y * space + x] & 0x00ffffffu;
+                        if (got != exp) mismatches++;
+                    }
+                }
+                TEST(mismatches == 0);
+                im_free(ref_px);
+                im_text_layout_destroy(&rl);
+                im_free(cv.pixels);
+                hc_combos++;
+            }
+        }
+    }
+    TEST(hc_combos == 48);
+
+    /* 6. Long localized hint shrinks to >= 11 DIP and scrolls horizontally with 2 px accent rail. */
+    im_appearance_defaults(&system_style);
+    dress(&w, 0);
+    a.dpi = 96;
+    a.width = pages[SCIENTIFIC_PAGE].width;
+    a.height = pages[SCIENTIFIC_PAGE].height;
+    txt_set(a.shown, sizeof a.shown,
+            "Factorial requires whole number \xE2\x89\xA5 0 (please enter a very long localized hint value here so that it overflows at eleven pixels)");
+    a.overflow = 0;
+    a.show_leading = true;
+    TEST(paint_at(&w, 100));
+    TEST(a.body_count >= 2 && a.body[1].size == 11 && a.overflow > 0 && a.scroll == a.overflow);
+
+    /* 7. CALC_MEMORY rollback during Ctrl+Z, Ctrl+Y, and Equals on an active diagnostic error state. */
+    key(&w, 27, 0);
+    type(&w, "sin(30+)+2^3");
+    key(&w, 13, 0);
+    TEST(a.sci.error == CALC_SYNTAX && a.sci.error_diag.kind == SCI_DIAG_MISSING_OPERAND);
+    size_t uc_diag = scientific_undo_count(&a), rc_diag = scientific_redo_count(&a);
+    size_t ep_diag = a.sci.error_pos, ct_diag = a.sci.caret;
+    SciDiagDetail saved_diag = a.sci.error_diag;
+    char saved_shown[sizeof a.shown];
+    txt_set(saved_shown, sizeof saved_shown, a.shown);
+    for (int fail = 1; fail <= 4; fail++) {
+        for (int op = 0; op < 3; op++) {
+            calc_fail_allocation(fail, true);
+            if (op == 0) key(&w, 'Z', IM_MOD_CTRL);
+            else if (op == 1) key(&w, 'Y', IM_MOD_CTRL);
+            else key(&w, 13, 0);
+            calc_fail_allocation(0, false);
+            if (a.sci.error == CALC_SYNTAX) {
+                TEST(scientific_undo_count(&a) == uc_diag && scientific_redo_count(&a) == rc_diag);
+                TEST(a.sci.error_pos == ep_diag && a.sci.caret == ct_diag);
+                TEST(sci_diag_eq_std(&a.sci.error_diag, &saved_diag) && txt_eq(a.shown, saved_shown));
+            }
+        }
+    }
+
+    calculator_free(&a);
+}
+
 int im_main(void) {
     int count = 0;
     char **args = im_args(&count);
@@ -10778,6 +11110,7 @@ int im_main(void) {
     calculator_free(&a);
     memory_entry_arith_tests();
     scientific_live_preview_tests();
+    scientific_diagnostic_tests();
     programmer_tests();
     TEST(calc_live_bytes() == 0 && im_window_open_count() == 0);
     return failures ? 1 : 0;
