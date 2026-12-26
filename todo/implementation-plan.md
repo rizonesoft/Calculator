@@ -87,7 +87,7 @@ Sections: 13 | Checklist items: 46
 | Status | Reference   | Deliverable                                       | Needs           | Items |
 | ------ | ----------- | ------------------------------------------------- | --------------- | ----- |
 | [x]    | D01 T02 §32 | Per-entry memory arithmetic                       | display-session | 5     |
-| [ ]    | D01 T02 §33 | Scientific live preview                           | display-session | 5     |
+| [x]    | D01 T02 §33 | Scientific live preview                           | display-session | 5     |
 | [x]    | D01 T02 §34 | Scientific multilevel undo and redo               | display-session | 3     |
 | [x]    | D01 T02 §35 | Busy clipboard async retry                        | display-session | 4     |
 | [ ]    | D01 T02 §36 | Scientific diagnostic error hints                 | display-session | 4     |
@@ -100,6 +100,6 @@ Sections: 13 | Checklist items: 46
 | [ ]    | D01 T02 §42 | Scientific combined exact and approximate preview | operator        | 3     |
 | [ ]    | D01 T02 §43 | Host comparative benchmark against Qalculate!     | operator        | 3     |
 
-Progress: 31/59 verified sections, 8 withdrawn, 8 ready to run now.
+Progress: 32/59 verified sections, 8 withdrawn, 7 ready to run now.
 
-Checklist: 209/337 items completed (includes Commit items).
+Checklist: 210/337 items completed (includes Commit items).

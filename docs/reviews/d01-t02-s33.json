@@ -1,0 +1,122 @@
+{
+  "ref": "D01 T02 \u00a733",
+  "title": "Scientific live preview",
+  "implementation_sha": "1011b4b3110f52a489a0ff3d5f5b6a5069240794",
+  "date": "2026-12-26",
+  "reviews": [
+    {
+      "round": 1,
+      "report": "docs/reviews/01-calculator/D01-T02-s33.md",
+      "verdict": "fixed",
+      "writer_model": "gemini-pro-orchestrator-neon"
+    }
+  ],
+  "checks": [
+    "GH Actions build.yml on 1011b4b3110f52a489a0ff3d5f5b6a5069240794 -> success (https://github.com/rizonesoft/Calculator/actions/runs/51982118554)",
+    "tests.test_engine.Engine.test_engine -> engine tests: 1460171 checks, 0 failed",
+    "tests.test_engine.Engine.test_standard -> OK (48/48 HC pixel-exact SDK renders, full-ring UI OOM sweep, corpus median_ms=10 max_ms=18)",
+    "tests.test_engine.Engine.test_redraw -> OK (all 3 themes, 0 wrong pixels)",
+    "tests.test_bench_sci_preview -> 5/5 OK; tools/bench_sci_preview.py -> exit 0 (UI median_ms=10 max_ms=16, pipe median_ms=0.154 max_ms=77.414)",
+    "design/check_design.py + scripts/design-lint.py -> 34 frames and 17 layouts match; lint exit 0",
+    "tools/check_native.py \"Scientific\" \"Scientific preview\" --below-title -> 4 frames and 2 layouts match; Claude Opus s33-design-judge-r2 + s33-native-judge-r2 -> DESIGN: clean (9/9 INPUTS)",
+    "scripts/todo-graph.py validate -> valid: 59 sections"
+  ],
+  "completion": {
+    "report": "docs/reviews/01-calculator/D01-T02-s33.md",
+    "verdict": "capped",
+    "candidate": "81229bcd3e0292e3f30f2f800d4f0a96056ae601",
+    "reviewer": "astra",
+    "model": "gpt-6.3-astra",
+    "filed": [
+      "D01 T02 \u00a743"
+    ],
+    "writer_model": "gemini-pro-orchestrator-neon"
+  },
+  "rounds_spent": 1,
+  "round_cap": 33,
+  "plan": {
+    "report": "docs/reviews/01-calculator/D01-T02-s33.md",
+    "candidate": "d13ed7eb75cbbe3eee1d4ae88dc8ad713eab3717",
+    "reviewer": "astra",
+    "model": "gpt-6.3-astra",
+    "effort": "medium",
+    "lenses": [
+      "plan"
+    ],
+    "writer_model": "gemini-pro-orchestrator-neon"
+  },
+  "schedule_sha": "d13ed7eb75cbbe3eee1d4ae88dc8ad713eab3717",
+  "schedule": {
+    "policy": "three-pass",
+    "pass_cap": 33,
+    "blocking": [
+      "P1",
+      "P2"
+    ],
+    "finding_classes": true,
+    "recurrence_cap": 3,
+    "replan_cap": 2,
+    "threat_model": true,
+    "plan": {
+      "effort": "medium",
+      "lenses": [
+        "plan"
+      ]
+    },
+    "rounds": [
+      {
+        "effort": "medium",
+        "lenses": [
+          "adversarial",
+          "integration",
+          "source-defect",
+          "consistency",
+          "quality",
+          "optimization",
+          "design"
+        ]
+      }
+    ],
+    "completion": {
+      "effort": "low",
+      "lenses": [
+        "plan-delivery",
+        "record",
+        "excellence"
+      ]
+    },
+    "reconciliation": {
+      "effort": "low",
+      "lenses": [
+        "adversarial",
+        "integration",
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "lenses": {
+      "thread-safety": "Which state is reached from two threads (UI, worker, callback, timer) without one lock or atomic owning it, and which lock order, wait, cancellation or teardown can deadlock or run after its owner is gone?",
+      "memory-safety": "Which pointer, reference, view, handle or iterator can outlive what it refers to, and which size, index or cast is trusted unchecked?"
+    }
+  },
+  "passes_spent": 6,
+  "pass_cap": 33,
+  "writer_model": "gemini-pro-orchestrator-neon",
+  "reconciliations": [
+    {
+      "run": "2026-12-26T16:17:52Z",
+      "candidate": "1ff8d20be9214d4c2875576a3692cbb511697b4c",
+      "writer_model": "gemini-pro-orchestrator-neon"
+    },
+    {
+      "run": "2026-12-26T17:02:50Z",
+      "candidate": "1afe0cd078c1fd7fb7ce481649f9b69449e98a3e",
+      "writer_model": "gemini-pro-orchestrator-neon"
+    },
+    {
+      "run": "2026-12-26T17:17:40Z",
+      "candidate": "81229bcd3e0292e3f30f2f800d4f0a96056ae601",
+      "writer_model": "gemini-pro-orchestrator-neon"
+    }
+  ]
+}
