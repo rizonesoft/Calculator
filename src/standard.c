@@ -953,6 +953,7 @@ bool calculator_init(Calculator *a, im_window *window) {
     a->clipboard_error = im_clipboard_last_error;
     a->clipboard_sequence = im_clipboard_sequence;
     a->clip_start_thread = im_thread_start;
+    a->clip_detach_thread = im_thread_detach;
     a->clip_cond_wait_ms = im_cond_wait_ms;
     a->clip_try_set = im_clipboard_try_set_text_if_seq;
     a->clip_try_get = im_clipboard_try_get_text_bounded;

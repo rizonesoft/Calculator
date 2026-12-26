@@ -213,6 +213,7 @@ typedef struct {
     im_host_result (*default_clip_set)(IM_CONTEXT void *, const char *, size_t);
     im_host_result (*default_clip_get)(IM_CONTEXT void *, char *, size_t, size_t *);
     im_status (*clip_start_thread)(im_thread **, void (*)(IM_CONTEXT void *), IM_CONTEXT void *);
+    im_status (*clip_detach_thread)(im_thread **);
     im_status (*clip_cond_wait_ms)(im_cond *, im_mutex *, uint32_t);
     bool (*clip_try_set)(im_window *, const char *, size_t, uint32_t, const volatile int32_t *, bool *);
     bool (*clip_try_get)(im_window *, uint32_t, size_t, char *, size_t, size_t *, const volatile int32_t *);

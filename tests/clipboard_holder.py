@@ -64,6 +64,7 @@ class _OwnerWindow:
         self.kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
         self.ready = threading.Event()
         self.done_ev = threading.Event()
+        self.error: str = ""
         self.hwnd: int = 0
         self.tid: int = 0
         self._wndproc = None
@@ -124,21 +125,51 @@ class _OwnerWindow:
 
         def wndproc(hwnd, msg, wp, lp):
             if msg == WM_OWNER_SLOW_DESTROY:
-                if self.user32.OpenClipboard(hwnd):
-                    self.user32.EmptyClipboard()
-                    set_text_locked("old-slow")
-                    self.user32.CloseClipboard()
+                try:
+                    if not self.user32.OpenClipboard(hwnd):
+                        raise RuntimeError(f"owner OpenClipboard failed (winerror={ctypes.get_last_error()})")
+                    try:
+                        if not self.user32.EmptyClipboard():
+                            raise RuntimeError(f"owner EmptyClipboard failed (winerror={ctypes.get_last_error()})")
+                        payload = ("old-slow" + "\0").encode("utf-16-le")
+                        h = self.kernel32.GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, len(payload))
+                        if not h:
+                            raise RuntimeError(f"owner GlobalAlloc failed (winerror={ctypes.get_last_error()})")
+                        p = self.kernel32.GlobalLock(h)
+                        if not p:
+                            self.kernel32.GlobalFree(h)
+                            raise RuntimeError(f"owner GlobalLock failed (winerror={ctypes.get_last_error()})")
+                        ctypes.memmove(p, payload, len(payload))
+                        self.kernel32.GlobalUnlock(h)
+                        if not self.user32.SetClipboardData(CF_UNICODETEXT, h):
+                            err = ctypes.get_last_error()
+                            self.kernel32.GlobalFree(h)
+                            raise RuntimeError(f"owner SetClipboardData failed (winerror={err})")
+                    finally:
+                        if not self.user32.CloseClipboard():
+                            raise RuntimeError(f"owner CloseClipboard failed (winerror={ctypes.get_last_error()})")
+                except Exception as exc:
+                    self.error = str(exc)
                 self.done_ev.set()
                 return 0
             if msg == WM_OWNER_DELAY_RENDER:
-                if self.user32.OpenClipboard(hwnd):
-                    self.user32.EmptyClipboard()
-                    self.user32.SetClipboardData(CF_UNICODETEXT, None)
-                    self.user32.CloseClipboard()
+                try:
+                    if not self.user32.OpenClipboard(hwnd):
+                        raise RuntimeError(f"owner delay OpenClipboard failed (winerror={ctypes.get_last_error()})")
+                    try:
+                        if not self.user32.EmptyClipboard():
+                            raise RuntimeError(f"owner delay EmptyClipboard failed (winerror={ctypes.get_last_error()})")
+                        self.user32.SetClipboardData(CF_UNICODETEXT, None)
+                    finally:
+                        if not self.user32.CloseClipboard():
+                            raise RuntimeError(f"owner delay CloseClipboard failed (winerror={ctypes.get_last_error()})")
+                except Exception as exc:
+                    self.error = str(exc)
                 self.done_ev.set()
                 return 0
             if msg == WM_DESTROYCLIPBOARD:
                 time.sleep(0.25)
+                write_marker(self.sync_dir, "rel-8")
                 return 0
             if msg == WM_RENDERFORMAT and wp == CF_UNICODETEXT:
                 time.sleep(1.8)
@@ -163,10 +194,13 @@ class _OwnerWindow:
             self.user32.DestroyWindow(self.hwnd)
 
     def send(self, msg: int) -> None:
+        self.error = ""
         self.done_ev.clear()
         self.user32.PostMessageW(wintypes.HWND(self.hwnd), msg, 0, 0)
         if not self.done_ev.wait(timeout=5.0):
             raise TimeoutError(f"owner window msg {msg} timed out")
+        if self.error:
+            raise RuntimeError(self.error)
 
     def close(self) -> None:
         if self.tid:

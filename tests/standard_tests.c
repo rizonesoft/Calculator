@@ -3451,6 +3451,7 @@ static void clipboard_tests(void) {
 
 typedef struct ClipAsyncTestCtx {
     int announce_count;
+    int lost_announces;
     char last_announce[64];
     int schedule_calls;
     bool schedule_fail;
@@ -3462,6 +3463,7 @@ static ClipAsyncTestCtx g_ca;
 static im_host_result ca_announce(void *ctx, const char *text) {
     (void)ctx;
     g_ca.announce_count++;
+    if (text && txt_eq(text, "Clipboard cleared; copy failed. Try again.")) g_ca.lost_announces++;
     txt_set(g_ca.last_announce, sizeof g_ca.last_announce, text ? text : "");
     return IM_HOST_OK;
 }
@@ -3496,18 +3498,35 @@ typedef struct ClipWorkerGate {
     im_mutex lock;
     im_cond ev;
     bool hold;
+    bool ignore_cancel_for_commit;
+    bool check_seq;
+    int advance_clock_on_get;
     int entered;
     int set_calls;
     int get_calls;
+    int published_count;
     bool ret_ok;
     bool commit_val;
     bool publish;
     im_clipboard_error err;
+    char lost_text[32];
     char last_set[256];
     char paste_text[256];
 } ClipWorkerGate;
 
 static ClipWorkerGate g_cw;
+static volatile uint32_t g_cw_clock_bump = 0;
+static volatile int32_t g_detach_attempts = 0;
+
+static uint32_t ca_test_time(void *ctx) {
+    (void)ctx;
+    return clock_ms + __atomic_load_n(&g_cw_clock_bump, __ATOMIC_ACQUIRE);
+}
+
+static im_status ca_fail_detach_once(im_thread **thread) {
+    if (__atomic_add_fetch(&g_detach_attempts, 1, __ATOMIC_ACQ_REL) == 1) return IM_ERR_NO_RESOURCES;
+    return im_thread_detach(thread);
+}
 
 static im_clipboard_error cw_last_err(void) {
     return (im_clipboard_error)__atomic_load_n(&g_cw.err, __ATOMIC_ACQUIRE);
@@ -3516,19 +3535,41 @@ static im_clipboard_error cw_last_err(void) {
 static bool cw_try_set(im_window *w, const char *text, size_t len, uint32_t expected_seq,
                        const volatile int32_t *cancel, bool *out_committed) {
     (void)w;
-    (void)expected_seq;
-    (void)cancel;
     im_mutex_lock(&g_cw.lock);
     g_cw.entered++;
     g_cw.set_calls++;
     im_cond_broadcast(&g_cw.ev);
     while (g_cw.hold) im_cond_wait(&g_cw.ev, &g_cw.lock);
+    bool is_lost_job = g_cw.lost_text[0] && text && len == txt_len(g_cw.lost_text) &&
+                       memcmp(text, g_cw.lost_text, len) == 0;
+    if (is_lost_job) {
+        if (out_committed) *out_committed = true;
+        __atomic_store_n(&g_cw.err, IM_CLIPBOARD_ERR_LOST, __ATOMIC_RELEASE);
+        im_cond_broadcast(&g_cw.ev);
+        im_mutex_unlock(&g_cw.lock);
+        return false;
+    }
+    if (g_cw.check_seq && expected_seq != test_clip_seq) {
+        if (out_committed) *out_committed = false;
+        __atomic_store_n(&g_cw.err, IM_CLIPBOARD_ERR_CHANGED, __ATOMIC_RELEASE);
+        im_cond_broadcast(&g_cw.ev);
+        im_mutex_unlock(&g_cw.lock);
+        return false;
+    }
+    if (!g_cw.ignore_cancel_for_commit && cancel && __atomic_load_n(cancel, __ATOMIC_ACQUIRE)) {
+        if (out_committed) *out_committed = false;
+        __atomic_store_n(&g_cw.err, IM_CLIPBOARD_ERR_CANCELLED, __ATOMIC_RELEASE);
+        im_cond_broadcast(&g_cw.ev);
+        im_mutex_unlock(&g_cw.lock);
+        return false;
+    }
     if (out_committed) *out_committed = g_cw.commit_val;
-    if (g_cw.publish && text && len < sizeof g_cw.last_set) {
+    bool ok = g_cw.ret_ok;
+    if (ok && g_cw.publish && text && len < sizeof g_cw.last_set) {
         memcpy(g_cw.last_set, text, len);
         g_cw.last_set[len] = 0;
+        g_cw.published_count++;
     }
-    bool ok = g_cw.ret_ok;
     im_cond_broadcast(&g_cw.ev);
     im_mutex_unlock(&g_cw.lock);
     return ok;
@@ -3545,6 +3586,10 @@ static bool cw_try_get(im_window *w, uint32_t expected_seq, size_t max_bytes,
     g_cw.get_calls++;
     im_cond_broadcast(&g_cw.ev);
     while (g_cw.hold) im_cond_wait(&g_cw.ev, &g_cw.lock);
+    if (g_cw.advance_clock_on_get) {
+        __atomic_add_fetch(&g_cw_clock_bump, (uint32_t)g_cw.advance_clock_on_get, __ATOMIC_RELEASE);
+        g_cw.advance_clock_on_get = 0;
+    }
     bool ok = g_cw.ret_ok;
     if (ok && out && cap > 0) {
         size_t n = txt_len(g_cw.paste_text);
@@ -3574,13 +3619,19 @@ static bool cw_wait_entered(int target, uint32_t timeout_ms) {
 static void cw_reset(bool hold, bool ret_ok, bool commit_val, bool publish, im_clipboard_error err) {
     im_mutex_lock(&g_cw.lock);
     g_cw.hold = hold;
+    g_cw.ignore_cancel_for_commit = false;
+    g_cw.check_seq = false;
+    g_cw.advance_clock_on_get = 0;
     g_cw.entered = 0;
     g_cw.set_calls = 0;
     g_cw.get_calls = 0;
+    g_cw.published_count = 0;
     g_cw.ret_ok = ret_ok;
     g_cw.commit_val = commit_val;
     g_cw.publish = publish;
     __atomic_store_n(&g_cw.err, err, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_cw_clock_bump, 0u, __ATOMIC_RELEASE);
+    g_cw.lost_text[0] = 0;
     g_cw.last_set[0] = 0;
     im_mutex_unlock(&g_cw.lock);
 }
@@ -3817,6 +3868,7 @@ static void clipboard_async_tests(void) {
 
         /* 7b. Post-clear loss (committed=true, ERR_LOST) racing Escape emits distinct cleared notice. */
         cw_reset(true, false, true, false, IM_CLIPBOARD_ERR_LOST);
+        g_cw.ignore_cancel_for_commit = true;
         key(&w, 'C', IM_MOD_CTRL);
         TEST(cw_wait_entered(1, 2000) && clipboard_pending(&a));
         key(&w, 27, 0);
@@ -3836,6 +3888,7 @@ static void clipboard_async_tests(void) {
         /* 7c. Post-clear loss racing deadline emits distinct cleared notice. */
         a.notice = NULL;
         cw_reset(true, false, true, false, IM_CLIPBOARD_ERR_LOST);
+        g_cw.ignore_cancel_for_commit = true;
         key(&w, 'C', IM_MOD_CTRL);
         TEST(cw_wait_entered(1, 2000) && clipboard_pending(&a));
         ca_tick_n(&w, 1, 1600);
@@ -3868,6 +3921,7 @@ static void clipboard_async_tests(void) {
         a.clip_try_set = cw_try_set;
         a.clip_try_get = cw_try_get;
         cw_reset(true, true, true, true, IM_CLIPBOARD_OK);
+        g_cw.check_seq = true;
         calculator_copy_text(&w, "111");
         TEST(cw_wait_entered(1, 2000) && clipboard_pending(&a));
         calculator_copy_text(&w, "222");
@@ -3883,10 +3937,75 @@ static void clipboard_async_tests(void) {
             w.tick(&w);
             done = !clipboard_pending(&a);
         }
-        TEST(done && a.notice && txt_eq(a.notice, "Copied") && txt_eq(g_cw.last_set, "333"));
+        TEST(done && g_cw.published_count == 1 && a.notice && txt_eq(a.notice, "Copied") &&
+             txt_eq(g_cw.last_set, "333"));
+
+        /* R1-F1: A -> B -> C where A fails post-clear ERR_LOST while B is also cancelled still reports A's loss. */
+        a.notice = NULL;
+        g_ca.lost_announces = 0;
+        cw_reset(true, true, true, true, IM_CLIPBOARD_OK);
+        txt_set(g_cw.lost_text, sizeof g_cw.lost_text, "aaa");
+        calculator_copy_text(&w, "aaa");
+        TEST(cw_wait_entered(1, 2000) && clipboard_pending(&a));
+        calculator_copy_text(&w, "bbb");
+        calculator_copy_text(&w, "ccc");
+        im_mutex_lock(&g_cw.lock);
+        g_cw.hold = false;
+        im_cond_broadcast(&g_cw.ev);
+        im_mutex_unlock(&g_cw.lock);
+        for (int i = 0; i < 60; i++) {
+            im_thread_sleep_ms(5);
+            clock_ms += 25;
+            w.tick(&w);
+            if (!clipboard_pending(&a) && !a.cancelled_copy) break;
+        }
+        TEST(g_ca.lost_announces == 1 && !clipboard_pending(&a) && !a.cancelled_copy);
+
+        /* R1-F2: Final paste retry started at 1499 ms that finishes at 1502 ms is discarded past deadline. */
+        a.host.now_ms = ca_test_time;
+        clock_ms = 10000;
+        key(&w, 27, 0);
+        type(&w, "55");
+        a.notice = NULL;
+        cw_reset(false, false, false, false, IM_CLIPBOARD_ERR_BUSY);
+        txt_set(g_cw.paste_text, sizeof g_cw.paste_text, "999");
+        key(&w, 'V', IM_MOD_CTRL);
+        TEST(clipboard_pending(&a));
+        im_mutex_lock(&g_cw.lock);
+        g_cw.ret_ok = true;
+        __atomic_store_n(&g_cw.err, IM_CLIPBOARD_OK, __ATOMIC_RELEASE);
+        g_cw.advance_clock_on_get = 3;
+        im_mutex_unlock(&g_cw.lock);
+        clock_ms = 11499;
+        w.tick(&w);
+        TEST(!clipboard_pending(&a) && txt_eq(a.shown, "55") &&
+             a.notice && txt_eq(a.notice, "Paste unavailable"));
+        a.host.now_ms = test_time;
+        __atomic_store_n(&g_cw_clock_bump, 0u, __ATOMIC_RELEASE);
+
         calculator_free(&a);
         for (int i = 0; i < 200 && calculator_clip_workers_live() > 0; i++) im_thread_sleep_ms(10);
         TEST(calculator_clip_workers_live() == 0);
+    }
+
+    /* R1-F3: Copy staging OOM still cancels an older pending paste so it cannot mutate state later. */
+    {
+        Calculator a;
+        im_window w;
+        TEST(ca_init_stub(&a, &w));
+        type(&w, "55");
+        txt_set(clipboard, sizeof clipboard, "999");
+        busy_attempts = 10;
+        key(&w, 'V', IM_MOD_CTRL);
+        TEST(clipboard_pending(&a));
+        calc_fail_allocation(1, true);
+        key(&w, 'C', IM_MOD_CTRL);
+        calc_fail_allocation(0, false);
+        TEST(!clipboard_pending(&a));
+        busy_attempts = 0;
+        ca_tick_n(&w, 1, 25);
+        TEST(txt_eq(a.shown, "55"));
+        calculator_free(&a);
     }
 
     /* 9. Full cancellation matrix + extra tick + continued calculation. */
@@ -4145,6 +4264,34 @@ static void clipboard_async_tests(void) {
         im_mutex_unlock(&g_cw.lock);
         for (int i = 0; i < 200 && calculator_clip_workers_live() > 0; i++) im_thread_sleep_ms(10);
         TEST(calculator_clip_workers_live() == 0);
+    }
+
+    /* R1-F4: Failed detach keeps handle owned and retries on last worker release. */
+    {
+        Calculator a;
+        im_window w;
+        TEST(calculator_init(&a, &w));
+        __atomic_store_n(&g_detach_attempts, 0, __ATOMIC_RELEASE);
+        a.clipboard_sequence = test_clipboard_sequence;
+        a.clipboard_error = cw_last_err;
+        a.clip_try_set = cw_try_set;
+        a.clip_try_get = cw_try_get;
+        a.clip_detach_thread = ca_fail_detach_once;
+        test_clip_seq = 1u;
+        cw_reset(true, false, false, false, IM_CLIPBOARD_ERR_BUSY);
+        key(&w, 'V', IM_MOD_CTRL);
+        TEST(cw_wait_entered(1, 2000) && clipboard_pending(&a));
+        calculator_free(&a);
+        TEST(__atomic_load_n(&g_detach_attempts, __ATOMIC_ACQUIRE) == 1);
+        im_mutex_lock(&g_cw.lock);
+        g_cw.hold = false;
+        im_cond_broadcast(&g_cw.ev);
+        im_mutex_unlock(&g_cw.lock);
+        for (int i = 0; i < 200 &&
+             (calculator_clip_workers_live() > 0 || __atomic_load_n(&g_detach_attempts, __ATOMIC_ACQUIRE) < 2);
+             i++)
+            im_thread_sleep_ms(10);
+        TEST(calculator_clip_workers_live() == 0 && __atomic_load_n(&g_detach_attempts, __ATOMIC_ACQUIRE) == 2);
     }
 
     im_cond_destroy(&g_cw.ev);
@@ -6089,8 +6236,9 @@ static void clipboard_isolated_tests(const char *sync_dir) {
     d_disp = im_host_now_ms(&a.host) - t0;
     if (d_disp > bench_max_dispatch) bench_max_dispatch = d_disp;
     TEST(d_disp < 50);
-    pump_until_clip_done(&w, 5000);
-    TEST(!clipboard_pending(&a) && a.notice && txt_eq(a.notice, "Copied") && iso_clipboard_is(&w, "12345"));
+    uint64_t dt_done = pump_until_clip_done(&w, 5000);
+    TEST(dt_done >= 200 && iso_wait(&a.host, sync_dir, "rel-8", 5000) &&
+         !clipboard_pending(&a) && a.notice && txt_eq(a.notice, "Copied") && iso_clipboard_is(&w, "12345"));
 
     /* Step 9: delayed WM_RENDERFORMAT (1800 ms) never stalls UI dispatch; deadline discards, retry recovers. */
     key(&w, 27, 0);
