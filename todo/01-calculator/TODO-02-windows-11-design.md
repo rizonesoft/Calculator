@@ -1304,12 +1304,21 @@ Qalculate! evaluates expressions while typing, whereas `design/SPEC.md` only sho
 
 ## 34. Scientific multilevel undo and redo
 
+> **Started:** 2026-12-26T00:14Z
+
 Scientific currently stores one-step undo snapshots for clear, paste, and recall. Ordinary typing, deletion, and multi-step `Ctrl+Z`/`Ctrl+Y` editing recovery need a bounded undo stack.
 
 **Phase:** 99
 **Needs:** display-session
 **Surface:** no
-**Threat model:** Windows 11 on x64 through the pinned SDK; long expressions, repeated edits, `CALC_MEMORY` allocation failure while recording snapshots, and pane `Ctrl+Z` focus handoff.
+**Threat model:** Windows 11 on x64 through the pinned SDK on a single UI thread; untrusted keyboard, clipboard, and history inputs; long expressions up to SCI_MAX_EXPRESSION, repeated edits, and CALC_MEMORY allocation failure while copying Num snapshots during undo/redo capture; no filesystem writes (in-memory only); pane Ctrl+Z focus handoff and page switches.
+
+**Corrected 2026-12-26:** Verified against `src/standard.h`, `src/scientific.c`, `src/standard.c`, `src/clipboard.c`, `src/side_pane.c`, `docs/guide/keys.md`, `tests/standard_tests.c`, and `tests/test_public.py`.
+- Replace `SciUndo sci_undo;` in `src/standard.h` with a bounded `SciUndoStack` ring (`SCI_UNDO_CAP = 32`, `>= 20` undo entries and matching redo capacity) plus two-phase transactional snapshot API (`scientific_capture_undo`, `scientific_commit_undo`, `scientific_free_snapshot`, `scientific_restore_undo`, `scientific_restore_redo`, `scientific_can_undo`, `scientific_free_undo`, and read-only top accessor `scientific_undo_top` for tests).
+- Call `scientific_capture_undo` before every mutating Scientific action (typing in `scientific_text`, keypad/key edits in `scientific_press` and `scientific_key` including Backspace, Delete, CE, C/Esc, Equals, negate, angle change when state changes, paste in `src/clipboard.c`, and History/Memory recall in `src/side_pane.c`); commit via `scientific_commit_undo` (which invalidates redo and evicts only the oldest entry when full) ONLY after the mutation succeeds, and call `scientific_free_snapshot` on refused/no-op/failed mutations so existing undo and redo stacks remain untouched.
+- On `CALC_MEMORY` during `scientific_capture_undo` (both on edit capture and on undo/redo current-state capture), surface `calc_error_text(CALC_MEMORY)` notice and abort atomically without discarding existing undo/redo entries or mutating `a->sci`.
+- Focus precedence in `src/standard.c:calculator_event` and `src/scientific.c:scientific_key`: when `a->pane.open && a->pane.has_focus`, `Ctrl+Z` routes to `side_pane_undo`; when `a->page == SCIENTIFIC_PAGE && !a->pane.has_focus && scientific_can_undo(a)`, `Ctrl+Z` runs `scientific_restore_undo` (falling back to `side_pane_undo` when pane is open and Scientific undo stack is empty); `Ctrl+Y` runs `scientific_restore_redo` when `a->page == SCIENTIFIC_PAGE && !a->pane.has_focus` (with repeat/held guard and `skip_text = true` matching `Ctrl+Z`).
+- Update existing `tests/standard_tests.c` assertions (lines 5515, 5522, 5615, 5620, 5625, 5631, 5642) from `a.sci_undo` to `scientific_undo_top(&a)` while preserving every existing invariant, add new tests for 20+ step undo/redo, ring eviction at capacity, redo invalidation on new input, OOM refusal during edit/undo/redo preserving existing stacks, pane-focus vs Scientific `Ctrl+Z`/`Ctrl+Y` precedence, and zero live bytes on teardown; update `docs/guide/keys.md` and `tests/test_public.py` (`WINDOW`, `READ`, `TAKES`).
 
 **Build order:**
 
