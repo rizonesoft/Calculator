@@ -66,6 +66,20 @@ class Window(unittest.TestCase):
                     self.assertTrue(np.array_equal(frames[state][96:], base[96:]))
                     self.assertFalse(np.array_equal(frames[state][72:96], base[72:96]))
                 self.assertFalse(np.array_equal(frames['copied'], frames['copy-failed']))
+            # Verify copied-state capture does not depend on host GetClipboardSequenceNumber() != 0.
+            sdk_tools = str(native.sdk_tools())
+            if sdk_tools not in sys.path:
+                sys.path.insert(0, sdk_tools)
+            import private_station
+            priv_out = Path(temp) / 'copied-private'
+            res = private_station.run(
+                [native.windows_path(CAPTURE), '--design-state', 'copied', '--theme', 'dark',
+                 '--out', native.windows_path(priv_out)],
+                timeout=20, capture_output=True, text=True,
+            )
+            self.assertEqual(res.returncode, 0, (res.stdout or '') + (res.stderr or ''))
+            priv_layout = json.loads((priv_out / 'layout.json').read_text(encoding='utf-8'))['copied']
+            self.assertTrue(any(item.get('text') == 'Copied' for item in priv_layout['items']))
 
     KEYS = [item for item in REFERENCE['standard']['items'] if (item.get('text') or '-') in '0123456789CE%']
 

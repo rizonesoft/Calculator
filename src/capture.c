@@ -255,6 +255,10 @@ static im_host_result capture_copy(void *ctx, const char *text, size_t n) {
     return n == 6 && im_equal(text, "1435.2") ? IM_HOST_OK : IM_HOST_FAILED;
 }
 
+static uint32_t capture_sequence(void) {
+    return 1u;
+}
+
 /* 100 to 500 in steps of 25, as Windows offers them and each a whole number of dots for an inch, or 0. */
 static int percent(const char *text) {
     int value = 0;
@@ -413,6 +417,7 @@ static bool capture(int count, char **args) {
             w.event(&w, &(im_event){.kind=IM_KEY_DOWN, .key=0x5d});
         } else if (copied || failed) {
             a.host.clipboard_set_utf8 = failed ? NULL : capture_copy;
+            a.clipboard_sequence = capture_sequence;
             w.event(&w, &(im_event){.kind=IM_KEY_DOWN, .key='C', .mods=IM_MOD_CTRL});
         }
         im_canvas canvas = {.width = a.width,
