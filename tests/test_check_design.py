@@ -223,6 +223,122 @@ class Compare(unittest.TestCase):
             self.assertEqual(page.locator(".res.sci-err").count(), 0)
             browser.close()
 
+    def test_programmer_carry_negative_mutations(self):
+        state = "programmer-carry"
+        layout = self.layouts[state]
+        frame = np.asarray(self.check.Image.open(self.check.FRAMES / f"{state}-dark.png").convert("RGB"))
+        self.assertIsNone(self.check.compare_frame(frame, frame, layout))
+        carry_item = next(i for i in layout["items"] if i.get("text") == "Carry 1")
+        cx, cy, cw, ch = (int(round(v)) for v in carry_item["box"])
+        bg = tuple(int(c) for c in np.median(frame[cy:cy + ch, cx:cx + 8].reshape(-1, 3), axis=0))
+        erased = frame.copy()
+        erased[cy:cy + ch, cx:cx + cw] = bg
+        self.assertIsNotNone(self.check.compare_frame(frame, erased, layout))
+        shifted = frame.copy()
+        band = frame[cy:cy + ch, cx:cx + cw].copy()
+        shifted[cy:cy + ch, cx:cx + cw] = bg
+        if cx >= 12:
+            shifted[cy:cy + ch, cx - 12:cx + cw - 12] = band
+        self.assertIsNotNone(self.check.compare_frame(frame, shifted, layout))
+
+    def test_programmer_carry_html_interactive(self):
+        from playwright.sync_api import sync_playwright
+        page_path = (ROOT / "design/calculator.html").as_uri()
+        with sync_playwright() as play:
+            browser = play.chromium.launch(args=["--disable-lcd-text", "--font-render-hinting=none"])
+            page = browser.new_page(viewport={"width": 1000, "height": 1000})
+            page.goto(page_path)
+            page.evaluate("go('Programmer'); S.hist=[]; S.mem=[]; Object.assign(S.p,{v:0n,a:null,op:'',lastOp:'',lastB:0n,base:16,bits:8,signed:false,view:'keys',fresh:true,carry:false}); render();")
+            carry = page.locator(".prow .carry")
+            self.assertEqual(carry.inner_text().strip(), "Carry 0")
+            self.assertEqual(carry.get_attribute("role"), "status")
+            signed_before = page.get_by_role("button", name="Signed or unsigned").bounding_box()
+            word_before = page.get_by_role("button", name="Word size").bounding_box()
+            # Independent interactive FF + 1 = in unsigned BYTE HEX -> 0, Carry 1.
+            page.evaluate("for (const k of ['F','F','+','1','=']) run(k);")
+            self.assertEqual(page.locator(".res").inner_text().strip(), "0")
+            self.assertEqual(carry.inner_text().strip(), "Carry 1")
+            # Neighbouring strip controls do not shift across Carry 0 -> Carry 1 (Regular 400 -> Semibold 600).
+            self.assertEqual(page.get_by_role("button", name="Signed or unsigned").bounding_box(), signed_before)
+            self.assertEqual(page.get_by_role("button", name="Word size").bounding_box(), word_before)
+            # Check Bits view stationary layout too.
+            page.get_by_role("button", name="Bits", exact=True).click()
+            self.assertEqual(carry.inner_text().strip(), "Carry 1")
+            self.assertEqual(page.get_by_role("button", name="Signed or unsigned").bounding_box(), signed_before)
+            self.assertEqual(page.get_by_role("button", name="Word size").bounding_box(), word_before)
+            page.get_by_role("button", name="Keypad", exact=True).click()
+            # Context menu RCL 1 = -> 1, Carry 0; RCR 1 = -> 80, Carry 1 (wait: 0x01 RCR 1 with C=0 -> 0x00, C=1).
+            page.locator("button[data-k='ROL']").click(button="right")
+            page.get_by_role("menuitem", name="Rotate left through carry").click()
+            self.assertTrue(page.locator("button[data-k='ROL']").evaluate("el => el.classList.contains('pend')"))
+            self.assertEqual(page.get_by_role("button", name="Signed or unsigned").bounding_box(), signed_before)
+            page.evaluate("run('1'); run('=');")
+            self.assertEqual(page.locator(".res").inner_text().strip(), "1")
+            self.assertEqual(carry.inner_text().strip(), "Carry 0")
+            page.locator("button[data-k='ROR']").click(button="right")
+            page.get_by_role("menuitem", name="Rotate right through carry").click()
+            page.evaluate("run('1'); run('=');")
+            self.assertEqual(page.locator(".res").inner_text().strip(), "0")
+            self.assertEqual(carry.inner_text().strip(), "Carry 1")
+            # Zero-count RCL 0 preserves value and carry.
+            page.evaluate("run('RCL'); run('0'); run('=');")
+            self.assertEqual(page.locator(".res").inner_text().strip(), "0")
+            self.assertEqual(carry.inner_text().strip(), "Carry 1")
+            # Asr on 0x80 signed BYTE: 0x80 Asr 1 -> 0xC0, Carry 0; repeated = -> 0xE0, Carry 0.
+            page.evaluate("run('C'); S.p.signed=true; S.p.bits=8; S.p.base=16; for (const k of ['8','0']) run(k);")
+            page.locator("button[data-k='\u00bb']").click(button="right")
+            page.get_by_role("menuitem", name="Arithmetic right shift").click()
+            page.evaluate("run('1'); run('=');")
+            self.assertEqual(page.locator(".res").inner_text().strip(), "C0")
+            self.assertEqual(carry.inner_text().strip(), "Carry 0")
+            page.evaluate("run('=');")
+            self.assertEqual(page.locator(".res").inner_text().strip(), "E0")
+            # Ordinary CE preserves Carry 1; error recovery clears Carry 0 and disables menu items.
+            page.evaluate("run('C'); S.p.signed=false; S.p.bits=8; S.p.base=16; for (const k of ['F','F','+','1','=']) run(k);")
+            self.assertEqual(carry.inner_text().strip(), "Carry 1")
+            page.evaluate("run('CE');")
+            self.assertEqual(page.locator(".res").inner_text().strip(), "0")
+            self.assertEqual(carry.inner_text().strip(), "Carry 1")
+            page.evaluate("run('\u00f7'); run('0'); run('=');")
+            self.assertEqual(carry.inner_text().strip(), "Carry 0")
+            page.locator("button[data-k='ROL']").click(button="right")
+            self.assertTrue(page.get_by_role("menuitem", name="Rotate left through carry").is_disabled())
+            page.keyboard.press("Escape")
+            self.assertEqual(page.locator(".fly").count(), 0)
+            # Word-size narrowing resizes accumulator and previous operand too (Finding 2).
+            page.evaluate("run('C'); progResize(16); S.p.signed=false; S.p.base=16; for (const k of ['1','0','0']) run(k); run('RCL'); progResize(8); run('1'); run('=');")
+            self.assertEqual(page.locator(".res").inner_text().strip(), "0")
+            self.assertEqual(carry.inner_text().strip(), "Carry 0")
+            # Touch long-press on ROL opens menu and release does not execute ROL (Finding 1).
+            page.evaluate("run('C'); progResize(8); S.p.signed=false; S.p.base=16; run('1');")
+            page.evaluate("""() => {
+                const b = document.querySelector("button[data-k='ROL']");
+                b.dispatchEvent(new PointerEvent('pointerdown', {pointerType:'touch', bubbles:true}));
+            }""")
+            page.wait_for_timeout(520)
+            self.assertEqual(page.locator(".fly").count(), 1)
+            page.evaluate("""() => {
+                const b = document.querySelector("button[data-k='ROL']");
+                b.dispatchEvent(new PointerEvent('pointerup', {pointerType:'touch', bubbles:true}));
+                b.click();
+            }""")
+            self.assertEqual(page.evaluate("S.p.op"), "")
+            page.keyboard.press("Escape")
+            # History recall of Programmer entry resets Carry 0; Memory recall preserves Carry 1; out-of-range refused (Finding 3).
+            page.evaluate("S.hist=[]; S.mem=['42', '999']; run('C'); S.p.bits=8; S.p.signed=false; S.p.base=16; for (const k of ['F','F','+','1','=']) run(k);")
+            self.assertEqual(carry.inner_text().strip(), "Carry 1")
+            page.evaluate("S.pane=true; S.tab='Memory'; render();")
+            page.locator(".list .ent b").nth(1).click()  # 999 out of unsigned BYTE range
+            self.assertEqual(carry.inner_text().strip(), "Carry 1")
+            self.assertEqual(page.locator(".res").inner_text().strip(), "0")
+            page.locator(".list .ent b").nth(0).click()  # 42 valid -> 0x2A, Carry preserved
+            self.assertEqual(page.locator(".res").inner_text().strip(), "2A")
+            self.assertEqual(carry.inner_text().strip(), "Carry 1")
+            page.evaluate("S.tab='History'; render();")
+            page.locator(".list .ent b").nth(0).click()  # Programmer history -> resets Carry 0
+            self.assertEqual(carry.inner_text().strip(), "Carry 0")
+            browser.close()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1733,6 +1733,91 @@ static void partial_redraw(int theme) {
             TEST(false);
         }
     }
+    {
+        /* §37: partial-vs-full redraw parity for Programmer Keypad and Bits isolated carry changes and wrap reflow. */
+        Calculator pa;
+        im_window pw;
+        if (calculator_init(&pa, &pw)) {
+            pa.host.appearance = appearance;
+            pa.host.now_ms = s33_now_ms;
+            pa.schedule = schedule;
+            pa.invalidate = collect;
+            pa.set_minimum = pa.set_client = take_size;
+            dress(&pw, theme);
+            system_style.text_scale_percent = 100;
+            pa.dpi = 96;
+            pa.width = pages[PROGRAMMER_PAGE].width;
+            pa.height = pages[PROGRAMMER_PAGE].height;
+            im_canvas kept = {.width = pa.width, .height = pa.height, .scale = 1.0f};
+            size_t sz = (size_t)kept.width * kept.height * sizeof(uint32_t);
+            kept.pixels = im_alloc(sz);
+            im_canvas fresh = kept;
+            fresh.pixels = im_alloc(sz);
+            if (kept.pixels && fresh.pixels) {
+                TEST(calculator_switch(&pw, PROGRAMMER_PAGE));
+                key(&pw, 116, 0); /* HEX */
+                for (int fi = 0; fi < 3; fi++) key(&pw, 113, 0); /* BYTE */
+                click(&pw, PROG_SIGNED); /* Unsigned */
+                kept.full_redraw = true;
+                pw.paint(&pw, &kept);
+                kept.full_redraw = false;
+                /* 0 -> FF+1= gives value 0 and Carry 1 (isolated carry change from initial 0 / Carry 0). */
+                part_count = 0;
+                type(&pw, "FF+1=");
+                TEST(pa.prog.value == 0 && pa.prog.carry);
+                redraw(&pw, &kept, &fresh, true);
+                /* C gives value 0 and Carry 0 (same displayed result 0, carry changes 1 -> 0). */
+                part_count = 0;
+                key(&pw, 27, 0);
+                TEST(pa.prog.value == 0 && !pa.prog.carry);
+                redraw(&pw, &kept, &fresh, true);
+                /* Bits view isolated carry change: FF+1= -> 0, Carry 1, then C -> 0, Carry 0. */
+                click(&pw, PROG_VIEW_BITS);
+                part_count = 0;
+                type(&pw, "FF+1=");
+                TEST(pa.prog_ui.bits_view && pa.prog.value == 0 && pa.prog.carry);
+                redraw(&pw, &kept, &fresh, true);
+                part_count = 0;
+                key(&pw, 27, 0);
+                TEST(pa.prog.value == 0 && !pa.prog.carry);
+                redraw(&pw, &kept, &fresh, true);
+                im_free(kept.pixels);
+                im_free(fresh.pixels);
+            } else {
+                TEST(false);
+                im_free(kept.pixels);
+                im_free(fresh.pixels);
+            }
+            /* Wrap transition 100% <-> 200% text scale with Carry 1 retained. */
+            system_style.text_scale_percent = 200;
+            pa.height = pages[PROGRAMMER_PAGE].height + programmer_extra_height_for_scale(200) + 120;
+            im_canvas kw = {.width = pa.width, .height = pa.height, .scale = 1.0f, .full_redraw = true};
+            kw.pixels = im_alloc((size_t)kw.width * kw.height * sizeof(uint32_t));
+            im_canvas fw = kw;
+            fw.pixels = im_alloc((size_t)fw.width * fw.height * sizeof(uint32_t));
+            if (kw.pixels && fw.pixels) {
+                pw.event(&pw, &(im_event){.kind = IM_THEME_CHANGED});
+                pw.paint(&pw, &kw);
+                kw.full_redraw = false;
+                part_count = 0;
+                type(&pw, "FF+1=");
+                TEST(pa.prog.value == 0 && pa.prog.carry);
+                redraw(&pw, &kw, &fw, true);
+                part_count = 0;
+                key(&pw, 27, 0);
+                TEST(pa.prog.value == 0 && !pa.prog.carry);
+                redraw(&pw, &kw, &fw, true);
+            } else {
+                TEST(false);
+            }
+            im_free(kw.pixels);
+            im_free(fw.pixels);
+            system_style.text_scale_percent = 100;
+            calculator_free(&pa);
+        } else {
+            TEST(false);
+        }
+    }
     reads = writes = 0;
     clock_ms = 0;
     TEST(calc_live_bytes() == 0);
@@ -11178,6 +11263,350 @@ static void scientific_diagnostic_tests(void) {
     calculator_free(&a);
 }
 
+static const RowItem *pc_find_carry(const Calculator *a) {
+    for (int i = 0; i < a->body_count; i++) {
+        const RowItem *it = &a->body[i];
+        if (it->text && (txt_eq(it->text, "Carry 0") || txt_eq(it->text, "Carry 1"))) return it;
+    }
+    return NULL;
+}
+
+static bool pc_rects_overlap(PadRect a, PadRect b) {
+    return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+}
+
+static bool pc_paint(im_window *w, int dpi_pct, im_canvas *out) {
+    Calculator *a = w->user;
+    uint32_t ts = system_style.text_scale_percent ? system_style.text_scale_percent : 100;
+    int ts_extra = (int)((im_scale_text_size(24 * IM_ONE, ts) + IM_ONE / 2) / IM_ONE) - 24;
+    if (ts_extra < 0) ts_extra = 0;
+    int base_h = pages[PROGRAMMER_PAGE].height + ts_extra + programmer_extra_height_for_scale(ts) + 80;
+    int cw = (400 * dpi_pct + 50) / 100;
+    int ch = (base_h * dpi_pct + 50) / 100;
+    a->dpi = (96 * dpi_pct + 50) / 100;
+    a->width = cw;
+    a->height = ch;
+    *out = (im_canvas){.width = cw, .height = ch, .scale = (float)dpi_pct / 100.0f, .full_redraw = true};
+    out->pixels = im_alloc((size_t)cw * ch * sizeof(uint32_t));
+    if (!out->pixels) return false;
+    w->paint(w, out);
+    return true;
+}
+
+static void programmer_carry_indicator_tests(void) {
+    Calculator a;
+    im_window w;
+    TEST(calculator_init(&a, &w));
+    a.host.appearance = appearance;
+    a.host.now_ms = s33_now_ms;
+    a.host.clipboard_get_utf8 = read_text;
+    a.host.clipboard_set_utf8 = write_text;
+    a.clipboard_sequence = test_clipboard_sequence;
+    a.schedule = schedule;
+    a.invalidate = collect;
+    a.set_minimum = a.set_client = take_size;
+    im_appearance_defaults(&system_style);
+    dress(&w, 0);
+    clock_ms = 0;
+    TEST(calculator_switch(&w, PROGRAMMER_PAGE));
+
+    /* 1. Rendered Carry 0 / Carry 1 transitions across ADD, SUB, SHL, SHR, menu Asr, ROL, ROR, menu RCL, menu RCR,
+     *    chained ops, repeated =, zero-count ops, CE vs error-clearing CE, C, bit toggles, base/word/signed changes. */
+    key(&w, 116, 0); /* HEX */
+    for (int i = 0; i < 3; i++) key(&w, 113, 0); /* BYTE */
+    click(&w, PROG_SIGNED); /* Unsigned */
+    im_canvas cv;
+    TEST(pc_paint(&w, 100, &cv) && !a.failed);
+    const RowItem *ci = pc_find_carry(&a);
+    TEST(ci && ci->control == NO_CONTROL && txt_eq(ci->text, "Carry 0") && ci->weight == 400);
+    PadRect r_keys0, r_bits0, r_sig0, r_word0;
+    TEST(programmer_bounds(&a, PROG_VIEW_KEYS, &r_keys0) && programmer_bounds(&a, PROG_VIEW_BITS, &r_bits0) &&
+         programmer_bounds(&a, PROG_SIGNED, &r_sig0) && programmer_bounds(&a, PROG_WORD_SIZE, &r_word0));
+    im_free(cv.pixels);
+
+    type(&w, "FF+1=");
+    TEST(a.prog.value == 0 && a.prog.carry);
+    TEST(pc_paint(&w, 100, &cv) && !a.failed);
+    ci = pc_find_carry(&a);
+    TEST(ci && ci->control == NO_CONTROL && txt_eq(ci->text, "Carry 1") && ci->weight == 600);
+    PadRect r_keys1, r_bits1, r_sig1, r_word1;
+    TEST(programmer_bounds(&a, PROG_VIEW_KEYS, &r_keys1) && programmer_bounds(&a, PROG_VIEW_BITS, &r_bits1) &&
+         programmer_bounds(&a, PROG_SIGNED, &r_sig1) && programmer_bounds(&a, PROG_WORD_SIZE, &r_word1));
+    /* Stationary neighbouring rectangles across Carry 0 <-> Carry 1 in Keypad view. */
+    TEST(r_keys0.x == r_keys1.x && r_keys0.w == r_keys1.w && r_bits0.x == r_bits1.x && r_bits0.w == r_bits1.w &&
+         r_sig0.x == r_sig1.x && r_sig0.w == r_sig1.w && r_word0.x == r_word1.x && r_word0.w == r_word1.w);
+    /* Non-interactive Carry click changes nothing. */
+    {
+        PadRect cr = {ci->x / IM_ONE, ci->y / IM_ONE, ci->width / IM_ONE, ci->height / IM_ONE};
+        TEST(!pc_rects_overlap(cr, r_keys1) && !pc_rects_overlap(cr, r_bits1) &&
+             !pc_rects_overlap(cr, r_sig1) && !pc_rects_overlap(cr, r_word1));
+        TEST(programmer_hit(&a, cr.x + cr.w / 2, cr.y + cr.h / 2) == NO_CONTROL);
+        w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_PRIMARY,
+                                .x = cr.x + cr.w / 2, .y = cr.y + cr.h / 2});
+        w.event(&w, &(im_event){.kind = IM_POINTER_UP, .mouse_button = IM_MOUSE_BUTTON_PRIMARY,
+                                .x = cr.x + cr.w / 2, .y = cr.y + cr.h / 2});
+        TEST(a.prog.value == 0 && a.prog.carry && !a.prog.is_signed && a.prog.bits == 8);
+    }
+    im_free(cv.pixels);
+
+    /* Bits view stationary check across Carry 1 <-> Carry 0. */
+    click(&w, PROG_VIEW_BITS);
+    TEST(pc_paint(&w, 100, &cv) && !a.failed);
+    ci = pc_find_carry(&a);
+    TEST(ci && txt_eq(ci->text, "Carry 1") && ci->weight == 600);
+    PadRect br_sig1, br_word1;
+    TEST(programmer_bounds(&a, PROG_SIGNED, &br_sig1) && programmer_bounds(&a, PROG_WORD_SIZE, &br_word1));
+    im_free(cv.pixels);
+    key(&w, 27, 0);
+    TEST(pc_paint(&w, 100, &cv) && !a.failed);
+    ci = pc_find_carry(&a);
+    TEST(ci && txt_eq(ci->text, "Carry 0") && ci->weight == 400);
+    PadRect br_sig0, br_word0;
+    TEST(programmer_bounds(&a, PROG_SIGNED, &br_sig0) && programmer_bounds(&a, PROG_WORD_SIZE, &br_word0));
+    TEST(br_sig0.x == br_sig1.x && br_sig0.w == br_sig1.w && br_word0.x == br_word1.x && br_word0.w == br_word1.w);
+    im_free(cv.pixels);
+    click(&w, PROG_VIEW_KEYS);
+
+    /* Menu-driven RCL and RCR with pending stationary check + zero-count RCL 0. */
+    type(&w, "FF+1=");
+    TEST(a.prog.carry && a.prog.value == 0);
+    TEST(programmer_menu_open(&w, PROG_MENU_ROL, 30, 0, true));
+    key(&w, 40, 0);
+    key(&w, 13, 0); /* RCL */
+    TEST(a.prog.pending == PROG_OP_RCL && a.prog.carry);
+    TEST(pc_paint(&w, 100, &cv) && !a.failed);
+    ci = pc_find_carry(&a);
+    TEST(ci && txt_eq(ci->text, "Carry 1") && ci->weight == 600);
+    im_free(cv.pixels);
+    type(&w, "1=");
+    TEST(a.prog.value == 1 && !a.prog.carry);
+    TEST(pc_paint(&w, 100, &cv) && !a.failed);
+    ci = pc_find_carry(&a);
+    TEST(ci && txt_eq(ci->text, "Carry 0") && ci->weight == 400);
+    im_free(cv.pixels);
+
+    TEST(programmer_menu_open(&w, PROG_MENU_ROR, 31, 0, true));
+    key(&w, 40, 0);
+    key(&w, 13, 0); /* RCR */
+    type(&w, "1=");
+    TEST(a.prog.value == 0 && a.prog.carry);
+    TEST(pc_paint(&w, 100, &cv) && !a.failed);
+    ci = pc_find_carry(&a);
+    TEST(ci && txt_eq(ci->text, "Carry 1") && ci->weight == 600);
+    im_free(cv.pixels);
+
+    /* Zero-count RCL 0 preserves value and Carry 1. */
+    TEST(programmer_menu_open(&w, PROG_MENU_ROL, 30, 0, true));
+    key(&w, 40, 0);
+    key(&w, 13, 0);
+    type(&w, "0=");
+    TEST(a.prog.value == 0 && a.prog.carry);
+
+    /* Menu Asr on signed BYTE 0x80 -> 0xC0 (Carry 0), repeated = -> 0xE0. */
+    key(&w, 27, 0);
+    click(&w, PROG_SIGNED); /* Signed */
+    type(&w, "80");
+    TEST(programmer_menu_open(&w, PROG_MENU_SHIFT_RIGHT, 9, 0, true));
+    key(&w, 40, 0);
+    key(&w, 13, 0); /* Asr */
+    type(&w, "1=");
+    TEST(a.prog.value == 0xC0u && !a.prog.carry);
+    key(&w, 13, 0);
+    TEST(a.prog.value == 0xE0u && !a.prog.carry);
+
+    /* Ordinary CE preserves Carry 1; error recovery clears Carry 0. */
+    key(&w, 27, 0);
+    click(&w, PROG_SIGNED); /* Unsigned */
+    type(&w, "FF+1=");
+    TEST(a.prog.carry);
+    key(&w, 0x2e, 0); /* CE */
+    TEST(a.prog.value == 0 && a.prog.carry);
+    type(&w, "9/0=");
+    TEST(a.prog.error == CALC_DIV_ZERO && !a.prog.carry);
+    TEST(pc_paint(&w, 100, &cv) && !a.failed);
+    ci = pc_find_carry(&a);
+    TEST(ci && txt_eq(ci->text, "Carry 0") && ci->weight == 400);
+    im_free(cv.pixels);
+    key(&w, 0x2e, 0); /* error-clearing CE */
+    TEST(a.prog.error == CALC_OK && !a.prog.carry);
+
+    /* 2. Clipboard paste (success, malformed, oversized), digit-overflow refusal, Memory recall, History recall. */
+    key(&w, 27, 0);
+    type(&w, "FF+1=");
+    TEST(a.prog.carry && a.prog.value == 0);
+    TEST(programmer_menu_open(&w, PROG_MENU_ROL, 30, 0, true));
+    key(&w, 40, 0);
+    key(&w, 13, 0); /* pending RCL */
+    txt_set(clipboard, sizeof clipboard, "not-a-num");
+    key(&w, 'V', IM_MOD_CTRL);
+    TEST(a.notice && a.prog.carry && a.prog.pending == PROG_OP_RCL);
+    txt_set(clipboard, sizeof clipboard, "99999999999999999999999999999");
+    key(&w, 'V', IM_MOD_CTRL);
+    TEST(a.notice && a.prog.carry && a.prog.pending == PROG_OP_RCL);
+    txt_set(clipboard, sizeof clipboard, "1");
+    key(&w, 'V', IM_MOD_CTRL);
+    TEST(a.prog.value == 1 && a.prog.carry && a.prog.pending == PROG_OP_RCL);
+    key(&w, 13, 0); /* 0 RCL 1 with C=1 -> 1, C=0 */
+    TEST(a.prog.value == 1 && !a.prog.carry);
+
+    /* Digit overflow refusal preserves operands and Carry 1. */
+    key(&w, 27, 0);
+    type(&w, "FF+1=");
+    TEST(a.prog.carry);
+    type(&w, "FF");
+    type(&w, "F"); /* overflows BYTE */
+    TEST(a.notice && a.prog.value == 0xFFu && a.prog.carry);
+
+    /* Memory recall preserves Carry 1; out-of-range refused; Programmer history recall resets Carry 0. */
+    key(&w, 27, 0);
+    key(&w, 'L', IM_MOD_CTRL); /* MC */
+    type(&w, "2A");
+    key(&w, 'M', IM_MOD_CTRL); /* MS 42 */
+    type(&w, "+D6="); /* 0x2A + 0xD6 = 0x100 -> 0, Carry 1 */
+    TEST(a.prog.value == 0 && a.prog.carry);
+    key(&w, 'R', IM_MOD_CTRL); /* MR 0x2A preserves Carry 1 */
+    TEST(a.prog.value == 0x2Au && a.prog.carry);
+    TEST(history_count(&a.history) > 0);
+    TEST(prog_recall(&a.prog, history_get(&a.history, 0)));
+    programmer_on_recall(&a);
+    TEST(!a.prog.carry);
+
+    /* 3. Word-narrow Ctrl+Z undo, CALC_MEMORY rollback, and v1 Store read-back restore rendered Carry 1. */
+    key(&w, 27, 0);
+    for (int i = 0; i < 3; i++) key(&w, 113, 0); /* BYTE -> QWORD -> DWORD -> WORD (16-bit) */
+    type(&w, "FFFF+1=");
+    TEST(a.prog.value == 0 && a.prog.carry && a.prog.bits == 16);
+    TEST(programmer_menu_open(&w, PROG_MENU_WORD, PROG_WORD_SIZE, 0, true));
+    key(&w, 40, 0);
+    key(&w, 40, 0);
+    key(&w, 40, 0);
+    key(&w, 13, 0); /* narrow to BYTE */
+    TEST(a.prog.bits == 8 && a.prog.carry);
+    key(&w, 'Z', IM_MOD_CTRL);
+    TEST(a.prog.bits == 16 && a.prog.carry);
+    TEST(pc_paint(&w, 100, &cv) && !a.failed);
+    ci = pc_find_carry(&a);
+    TEST(ci && txt_eq(ci->text, "Carry 1") && ci->weight == 600);
+    im_free(cv.pixels);
+    key(&w, 113, 0); /* WORD -> BYTE */
+
+    /* OOM during carry-changing '=' preserves rendered Carry 0 and clean retry updates to Carry 1. */
+    key(&w, 27, 0);
+    type(&w, "FF+1");
+    TEST(!a.prog.carry);
+    int hit_oom = 0;
+    for (int fail = 1; fail <= 12; fail++) {
+        a.notice = NULL;
+        calc_fail_allocation(fail, false);
+        key(&w, 13, 0);
+        calc_fail_allocation(0, false);
+        if (a.notice && txt_eq(a.notice, calc_error_text(CALC_MEMORY))) {
+            hit_oom++;
+            TEST(!a.prog.carry && a.prog.pending == PROG_OP_ADD);
+            TEST(pc_paint(&w, 100, &cv) && !a.failed);
+            ci = pc_find_carry(&a);
+            TEST(ci && txt_eq(ci->text, "Carry 0"));
+            im_free(cv.pixels);
+        } else if (a.prog.pending == PROG_OP_NONE) {
+            key(&w, 27, 0);
+            type(&w, "FF+1");
+        }
+    }
+    TEST(hit_oom > 0);
+    key(&w, 13, 0);
+    TEST(a.prog.value == 0 && a.prog.carry);
+
+    /* Store read-back restores rendered Carry 1. */
+    {
+        Store *st = store_new();
+        TEST(st != NULL);
+        programmer_to_store(&a, st);
+        uint8_t *bytes = NULL;
+        size_t len = 0;
+        TEST(store_encode(st, &bytes, &len) == STORE_OK);
+        Store *rt = NULL;
+        TEST(store_decode(bytes, len, &rt) == STORE_OK);
+        calc_free(bytes);
+        Calculator b;
+        im_window wb;
+        TEST(calculator_init(&b, &wb));
+        b.host.appearance = appearance;
+        b.host.now_ms = s33_now_ms;
+        dress(&wb, 0);
+        TEST(calculator_switch(&wb, PROGRAMMER_PAGE));
+        programmer_from_store(&b, rt);
+        TEST(b.prog.carry && pc_paint(&wb, 100, &cv) && !b.failed);
+        ci = pc_find_carry(&b);
+        TEST(ci && txt_eq(ci->text, "Carry 1") && ci->weight == 600);
+        im_free(cv.pixels);
+        calculator_free(&b);
+        store_free(rt);
+        store_free(st);
+    }
+
+    /* 4. Live same-window DPI, text_scale (crossing wrap threshold in both directions), pane, and non-overlap checks. */
+    {
+        static const uint32_t ts_seq[] = {100, 125, 150, 225, 100};
+        static const int dpi_seq[] = {100, 150, 200, 300, 100};
+        for (size_t i = 0; i < sizeof ts_seq / sizeof ts_seq[0]; i++) {
+            system_style.text_scale_percent = ts_seq[i];
+            w.event(&w, &(im_event){.kind = IM_DPI_CHANGED, .dpi = (unsigned)((96 * dpi_seq[i] + 50) / 100)});
+            w.event(&w, &(im_event){.kind = IM_THEME_CHANGED});
+            TEST(pc_paint(&w, dpi_seq[i], &cv) && !a.failed);
+            ci = pc_find_carry(&a);
+            TEST(ci && ci->control == NO_CONTROL && txt_eq(ci->text, "Carry 1") && a.prog.carry);
+            PadRect cr = {
+                (int)(((int64_t)ci->x * a.dpi) / (96 * IM_ONE)),
+                (int)(((int64_t)ci->y * a.dpi) / (96 * IM_ONE)),
+                (int)(((int64_t)ci->width * a.dpi) / (96 * IM_ONE)),
+                (int)(((int64_t)ci->height * a.dpi) / (96 * IM_ONE))
+            };
+            PadRect pk, pb, ps, pw;
+            TEST(programmer_bounds(&a, PROG_VIEW_KEYS, &pk) && programmer_bounds(&a, PROG_VIEW_BITS, &pb) &&
+                 programmer_bounds(&a, PROG_SIGNED, &ps) && programmer_bounds(&a, PROG_WORD_SIZE, &pw));
+            TEST(!pc_rects_overlap(cr, pk) && !pc_rects_overlap(cr, pb) &&
+                 !pc_rects_overlap(cr, ps) && !pc_rects_overlap(cr, pw));
+            int cx = cr.x + cr.w / 2, cy = cr.y + cr.h / 2;
+            TEST(programmer_hit(&a, cx, cy) == NO_CONTROL);
+            im_free(cv.pixels);
+        }
+        /* Open/close History pane retains Carry 1. */
+        key(&w, 'H', IM_MOD_ALT);
+        TEST(a.pane.open && a.prog.carry);
+        key(&w, 'H', IM_MOD_ALT);
+        TEST(!a.pane.open && a.prog.carry);
+    }
+
+    /* 5. All 4 High Contrast palettes: Carry 0 and Carry 1 use IM_SLOT_COLOR_WINDOW_TEXT (never HIGHLIGHT). */
+    {
+        static const uint32_t hc_bg[4] = {0xff202020, 0xfffffaef, 0xff2d323e, 0xff000000};
+        static const uint32_t hc_fg[4] = {0xffffffff, 0xff3d3d3d, 0xffb6f6f0, 0xffffffff};
+        static const uint32_t hc_hi[4] = {0xff8ee3f0, 0xff903909, 0xffa1bfde, 0xff1aebff};
+        a.theme = FOLLOW_SYSTEM;
+        for (int hi = 0; hi < 4; hi++) {
+            im_appearance_defaults(&system_style);
+            system_style.palette.theme = IM_CONTRAST;
+            system_style.palette.slot[IM_SLOT_COLOR_WINDOW] = hc_bg[hi];
+            system_style.palette.slot[IM_SLOT_COLOR_WINDOW_TEXT] = hc_fg[hi];
+            system_style.palette.slot[IM_SLOT_COLOR_BUTTON_TEXT] = hc_fg[hi];
+            system_style.palette.slot[IM_SLOT_COLOR_HIGHLIGHT] = hc_hi[hi];
+            system_style.text_scale_percent = 100;
+            Colors exp_c = calculator_colours(&system_style.palette, FOLLOW_SYSTEM);
+            TEST(pc_paint(&w, 100, &cv) && !a.failed);
+            ci = pc_find_carry(&a);
+            TEST(ci && txt_eq(ci->text, "Carry 1") && ci->weight == 600 && ci->ink == exp_c.ink &&
+                 ci->ink != hc_hi[hi]);
+            int non_bg = s33_count_non_bg(&cv, ci->x / IM_ONE, ci->y / IM_ONE,
+                                          (ci->x + ci->width) / IM_ONE, (ci->y + ci->height) / IM_ONE, hc_bg[hi]);
+            TEST(non_bg > 20);
+            im_free(cv.pixels);
+        }
+        im_appearance_defaults(&system_style);
+    }
+
+    calculator_free(&a);
+}
+
 int im_main(void) {
     int count = 0;
     char **args = im_args(&count);
@@ -11390,6 +11819,7 @@ int im_main(void) {
     scientific_live_preview_tests();
     scientific_diagnostic_tests();
     programmer_tests();
+    programmer_carry_indicator_tests();
     TEST(calc_live_bytes() == 0 && im_window_open_count() == 0);
     return failures ? 1 : 0;
 }

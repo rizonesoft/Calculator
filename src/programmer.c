@@ -823,16 +823,135 @@ static void prog_layout_metrics_for_scale(uint32_t ts, int *row_h_out, int *stri
     int row_h = ts <= 100 ? 26 : (int)((im_scale_text_size(20 * IM_ONE, ts) + IM_ONE - 1) / IM_ONE) + 6;
     if (ts > 100 && row_h < 32) row_h = 32;
     else if (row_h < 26) row_h = 26;
-    int strip_h = ts <= 100 ? 32 : (int)((im_scale_text_size(20 * IM_ONE, ts) + IM_ONE - 1) / IM_ONE) + 12;
-    if (strip_h < 32) strip_h = 32;
+    int btn_h = ts <= 100 ? 32 : (int)((im_scale_text_size(20 * IM_ONE, ts) + IM_ONE - 1) / IM_ONE) + 12;
+    if (btn_h < 32) btn_h = 32;
+    int font_sz = (int)((im_scale_text_size(13 * IM_ONE, ts) + IM_ONE / 2) / IM_ONE);
+    int carry_h = font_sz + 8;
+    if (carry_h < 20) carry_h = 20;
+    int strip_h = ts >= 150 ? btn_h + 2 + carry_h : btn_h;
     if (row_h_out) *row_h_out = row_h;
     if (strip_h_out) *strip_h_out = strip_h;
     if (extra_prog_out) *extra_prog_out = 4 * (row_h - 26) + (strip_h - 32);
 }
 
-static void prog_layout_metrics(const Calculator *a, int *row_h_out, int *strip_h_out, int *extra_prog_out) {
+typedef struct {
+    int row_h;
+    int btn_h;
+    int carry_h;
+    int strip_h;
+    int extra_prog;
+    int y;
+    int font_sz;
+    bool wrapped;
+    im_rect keys_rect;
+    im_rect bits_rect;
+    im_rect carry_rect;
+    im_rect signed_rect;
+    im_rect word_rect;
+} ProgStripLayout;
+
+static im_fixed measure_prog_text(const Calculator *a, const char *text, int size, int weight) {
+    im_text_style style = calculator_style(a, weight, false);
+    style.font_size = size * IM_ONE;
+    im_text_layout layout;
+    if (!text || !*text || !im_text_layout_build(&layout, im_host_allocator((im_host *)&a->host), text, txt_len(text), &style))
+        return 0;
+    im_fixed unit = IM_ONE / 64;
+    im_fixed w = (layout.width + unit - 1) / unit * unit;
+    im_text_layout_destroy(&layout);
+    return w;
+}
+
+static im_fixed measure_prog_text_tabular(const Calculator *a, const char *text, int size, int weight) {
+    static const im_opentype_feature tabular = {IM_OT_TAG('t', 'n', 'u', 'm'), 1};
+    im_text_style style = calculator_style(a, weight, false);
+    style.features = &tabular;
+    style.feature_count = 1;
+    style.font_size = size * IM_ONE;
+    im_text_layout layout;
+    if (!text || !*text || !im_text_layout_build(&layout, im_host_allocator((im_host *)&a->host), text, txt_len(text), &style))
+        return 0;
+    im_fixed unit = IM_ONE / 64;
+    im_fixed w = (layout.width + unit - 1) / unit * unit;
+    im_text_layout_destroy(&layout);
+    return w;
+}
+
+static void ensure_strip_widths(const Calculator *a, uint32_t ts, int size, im_fixed *word_w, im_fixed *signed_w,
+                                im_fixed *carry_w) {
+    ProgUi *ui = &((Calculator *)a)->prog_ui;
+    if (ui->strip_cache_scale != ts || ui->strip_cache_dpi != a->dpi || ui->strip_cache_bits != a->prog.bits ||
+        ui->strip_cache_signed != a->prog.is_signed || !ui->strip_word_w || !ui->strip_signed_w ||
+        !ui->strip_carry_w) {
+        ui->strip_word_w = measure_prog_text(a, word_name(a->prog.bits), size, 400) + 46 * IM_ONE;
+        ui->strip_signed_w = measure_prog_text(a, a->prog.is_signed ? "Signed" : "Unsigned", size, 400) + 20 * IM_ONE;
+        im_fixed c0 = measure_prog_text_tabular(a, "Carry 0", size, 400);
+        im_fixed c1 = measure_prog_text_tabular(a, "Carry 1", size, 600);
+        im_fixed meas = (c0 > c1 ? c0 : c1) + 16 * IM_ONE;
+        im_fixed min_cw = (im_fixed)(((int64_t)62 * size + 6) / 13) * IM_ONE;
+        ui->strip_carry_w = meas > min_cw ? meas : min_cw;
+        ui->strip_cache_scale = ts;
+        ui->strip_cache_dpi = a->dpi;
+        ui->strip_cache_bits = a->prog.bits;
+        ui->strip_cache_signed = a->prog.is_signed;
+    }
+    if (word_w) *word_w = ui->strip_word_w;
+    if (signed_w) *signed_w = ui->strip_signed_w;
+    if (carry_w) *carry_w = ui->strip_carry_w;
+}
+
+static void prog_strip_layout(const Calculator *a, ProgStripLayout *out) {
     uint32_t ts = a->row.text_scale ? a->row.text_scale : 100;
-    prog_layout_metrics_for_scale(ts, row_h_out, strip_h_out, extra_prog_out);
+    int row_h = ts <= 100 ? 26 : (int)((im_scale_text_size(20 * IM_ONE, ts) + IM_ONE - 1) / IM_ONE) + 6;
+    if (ts > 100 && row_h < 32) row_h = 32;
+    else if (row_h < 26) row_h = 26;
+    int btn_h = ts <= 100 ? 32 : (int)((im_scale_text_size(20 * IM_ONE, ts) + IM_ONE - 1) / IM_ONE) + 12;
+    if (btn_h < 32) btn_h = 32;
+    int font_sz = (int)((im_scale_text_size(13 * IM_ONE, ts) + IM_ONE / 2) / IM_ONE);
+    int carry_h = font_sz + 8;
+    if (carry_h < 20) carry_h = 20;
+
+    int y = 156 + a->row.extra + 4 * row_h + 5;
+    int main_w = calculator_main_width_dip(a);
+    im_fixed ww = 0, sw = 0, cw = 0;
+    ensure_strip_widths(a, ts, font_sz, &ww, &sw, &cw);
+
+    im_fixed w_right = (main_w - 9) * IM_ONE;
+    im_fixed w_left = w_right - ww;
+    im_fixed s_right = w_left - 2 * IM_ONE;
+    im_fixed s_left = s_right - sw;
+    im_fixed inline_right = s_left - 2 * IM_ONE;
+    im_fixed inline_left = inline_right - cw;
+    bool wrapped = inline_left < (91 + 4) * IM_ONE;
+
+    out->row_h = row_h;
+    out->btn_h = btn_h;
+    out->carry_h = carry_h;
+    out->strip_h = wrapped ? btn_h + 2 + carry_h : btn_h;
+    out->extra_prog = 4 * (row_h - 26) + (out->strip_h - 32);
+    out->y = y;
+    out->font_sz = font_sz;
+    out->wrapped = wrapped;
+    out->keys_rect = (im_rect){9 * IM_ONE, y * IM_ONE, 49 * IM_ONE, (y + btn_h) * IM_ONE};
+    out->bits_rect = (im_rect){51 * IM_ONE, y * IM_ONE, 91 * IM_ONE, (y + btn_h) * IM_ONE};
+    out->word_rect = (im_rect){w_left, y * IM_ONE, w_right, (y + btn_h) * IM_ONE};
+    out->signed_rect = (im_rect){s_left, y * IM_ONE, s_right, (y + btn_h) * IM_ONE};
+    if (!wrapped) {
+        out->carry_rect = (im_rect){inline_left, y * IM_ONE, inline_right, (y + btn_h) * IM_ONE};
+    } else {
+        int cy = y + btn_h + 2;
+        im_fixed cr_left = w_right - cw;
+        if (cr_left < 9 * IM_ONE) cr_left = 9 * IM_ONE;
+        out->carry_rect = (im_rect){cr_left, cy * IM_ONE, w_right, (cy + carry_h) * IM_ONE};
+    }
+}
+
+static void prog_layout_metrics(const Calculator *a, int *row_h_out, int *strip_h_out, int *extra_prog_out) {
+    ProgStripLayout sl;
+    prog_strip_layout(a, &sl);
+    if (row_h_out) *row_h_out = sl.row_h;
+    if (strip_h_out) *strip_h_out = sl.strip_h;
+    if (extra_prog_out) *extra_prog_out = sl.extra_prog;
 }
 
 int programmer_extra_height_for_scale(uint32_t ts) {
@@ -847,60 +966,13 @@ int programmer_extra_height(const Calculator *a) {
     return extra;
 }
 
-static im_fixed measure_prog_text(const Calculator *a, const char *text, int size, int weight) {
-    im_text_style style = calculator_style(a, weight, false);
-    style.font_size = size * IM_ONE;
-    im_text_layout layout;
-    if (!text || !*text || !im_text_layout_build(&layout, im_host_allocator((im_host *)&a->host), text, txt_len(text), &style))
-        return 0;
-    im_fixed unit = IM_ONE / 64;
-    im_fixed w = (layout.width + unit - 1) / unit * unit;
-    im_text_layout_destroy(&layout);
-    return w;
-}
-
-static void ensure_strip_widths(const Calculator *a, uint32_t ts, int size, im_fixed *word_w, im_fixed *signed_w) {
-    ProgUi *ui = &((Calculator *)a)->prog_ui;
-    if (ui->strip_cache_scale != ts || ui->strip_cache_bits != a->prog.bits ||
-        ui->strip_cache_signed != a->prog.is_signed || !ui->strip_word_w || !ui->strip_signed_w) {
-        ui->strip_word_w = measure_prog_text(a, word_name(a->prog.bits), size, 400) + 46 * IM_ONE;
-        ui->strip_signed_w = measure_prog_text(a, a->prog.is_signed ? "Signed" : "Unsigned", size, 400) + 20 * IM_ONE;
-        ui->strip_cache_scale = ts;
-        ui->strip_cache_bits = a->prog.bits;
-        ui->strip_cache_signed = a->prog.is_signed;
-    }
-    if (word_w) *word_w = ui->strip_word_w;
-    if (signed_w) *signed_w = ui->strip_signed_w;
-}
-
 static bool strip_rect_dip(const Calculator *a, int control, im_rect *out) {
-    int row_h, strip_h, extra_prog;
-    prog_layout_metrics(a, &row_h, &strip_h, &extra_prog);
-    int y = 156 + a->row.extra + 4 * row_h + 5;
-    int main_w = calculator_main_width_dip(a);
-    uint32_t ts = a->row.text_scale ? a->row.text_scale : 100;
-    int size = (int)((im_scale_text_size(13 * IM_ONE, ts) + IM_ONE / 2) / IM_ONE);
-    if (control == PROG_VIEW_KEYS) {
-        *out = (im_rect){9 * IM_ONE, y * IM_ONE, 49 * IM_ONE, (y + strip_h) * IM_ONE};
-        return true;
-    }
-    if (control == PROG_VIEW_BITS) {
-        *out = (im_rect){51 * IM_ONE, y * IM_ONE, 91 * IM_ONE, (y + strip_h) * IM_ONE};
-        return true;
-    }
-    im_fixed ww = 0, sw = 0;
-    ensure_strip_widths(a, ts, size, &ww, &sw);
-    im_fixed w_right = (main_w - 9) * IM_ONE;
-    im_fixed w_left = w_right - ww;
-    if (control == PROG_WORD_SIZE) {
-        *out = (im_rect){w_left, y * IM_ONE, w_right, (y + strip_h) * IM_ONE};
-        return true;
-    }
-    if (control == PROG_SIGNED) {
-        im_fixed s_right = w_left - 2 * IM_ONE;
-        *out = (im_rect){s_right - sw, y * IM_ONE, s_right, (y + strip_h) * IM_ONE};
-        return true;
-    }
+    ProgStripLayout sl;
+    prog_strip_layout(a, &sl);
+    if (control == PROG_VIEW_KEYS) { *out = sl.keys_rect; return true; }
+    if (control == PROG_VIEW_BITS) { *out = sl.bits_rect; return true; }
+    if (control == PROG_WORD_SIZE) { *out = sl.word_rect; return true; }
+    if (control == PROG_SIGNED) { *out = sl.signed_rect; return true; }
     return false;
 }
 
@@ -1005,10 +1077,10 @@ int programmer_hit(const Calculator *a, int x, int y) {
     for (int i = PROG_BASE_HEX; i <= PROG_BASE_BIN; i++) {
         if (programmer_bounds(a, i, &r) && x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) return i;
     }
-    int row_h, strip_h, extra_prog;
-    prog_layout_metrics(a, &row_h, &strip_h, &extra_prog);
-    int strip_y = ppx(a, 156 + a->row.extra + 4 * row_h + 5);
-    int strip_b = ppx(a, 156 + a->row.extra + 4 * row_h + 5 + strip_h);
+    ProgStripLayout sl;
+    prog_strip_layout(a, &sl);
+    int strip_y = ppx(a, sl.y);
+    int strip_b = ppx(a, sl.y + sl.btn_h);
     if (y >= strip_y && y < strip_b) {
         for (int i = PROG_VIEW_KEYS; i <= PROG_WORD_SIZE; i++) {
             if (programmer_bounds(a, i, &r) && x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) return i;
@@ -1789,15 +1861,41 @@ static void paint_base_rows(Calculator *a, im_surface *surface, const Colors *c,
 
 static void paint_strip(Calculator *a, im_surface *surface, const Colors *c, im_allocator alloc, int dpi,
                         bool contrast) {
-    uint32_t ts = a->row.text_scale ? a->row.text_scale : 100;
-    int font_sz = (int)((im_scale_text_size(13 * IM_ONE, ts) + IM_ONE / 2) / IM_ONE);
+    static const im_opentype_feature tabular = {IM_OT_TAG('t', 'n', 'u', 'm'), 1};
+    ProgStripLayout sl;
+    prog_strip_layout(a, &sl);
+    int font_sz = sl.font_sz;
     bool menu_open = a->prog_ui.menu && a->prog_ui.menu->menu.depth;
     int controls[4] = {PROG_VIEW_KEYS, PROG_VIEW_BITS, PROG_SIGNED, PROG_WORD_SIZE};
     const char *names[4] = {"Keypad", "Bits", "Signed or unsigned", "Word size"};
     for (int i = 0; i < 4; i++) {
+        if (i == 2) {
+            const char *ctext = a->prog.carry ? "Carry 1" : "Carry 0";
+            int cweight = a->prog.carry ? 600 : 400;
+            uint32_t cink = contrast ? c->ink : (a->prog.carry ? c->accent : c->dim);
+            im_rect cdip = sl.carry_rect;
+            im_rect crect = {ppx_f(cdip.left, dpi), ppx_f(cdip.top, dpi),
+                             ppx_f(cdip.right, dpi), ppx_f(cdip.bottom, dpi)};
+            record_body(a, (RowItem){
+                .name = ctext, .text = ctext, .control = NO_CONTROL,
+                .x = cdip.left, .y = cdip.top, .width = cdip.right - cdip.left, .height = cdip.bottom - cdip.top,
+                .size = font_sz, .weight = cweight, .radius = 0, .ink = cink
+            });
+            im_text_style cstyle = calculator_style(a, cweight, false);
+            cstyle.features = &tabular;
+            cstyle.feature_count = 1;
+            cstyle.color = cink;
+            cstyle.font_size = ppx(a, font_sz) * IM_ONE;
+            im_text_layout clayout;
+            if (im_text_layout_build(&clayout, alloc, ctext, txt_len(ctext), &cstyle)) {
+                im_fixed tx = crect.left + (crect.right - crect.left - clayout.width) / 2;
+                im_fixed ty = crect.top + (crect.bottom - crect.top - clayout.height) / 2;
+                if (!im_text_layout_draw(surface, alloc, &clayout, &cstyle, tx, ty)) a->failed = true;
+                im_text_layout_destroy(&clayout);
+            }
+        }
         int ctl = controls[i];
-        im_rect dip;
-        if (!strip_rect_dip(a, ctl, &dip)) continue;
+        im_rect dip = i == 0 ? sl.keys_rect : i == 1 ? sl.bits_rect : i == 2 ? sl.signed_rect : sl.word_rect;
         PadRect r = {ppx_f(dip.left, dpi) / IM_ONE, ppx_f(dip.top, dpi) / IM_ONE,
                      (ppx_f(dip.right, dpi) - ppx_f(dip.left, dpi)) / IM_ONE,
                      (ppx_f(dip.bottom, dpi) - ppx_f(dip.top, dpi)) / IM_ONE};

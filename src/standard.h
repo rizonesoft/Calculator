@@ -120,10 +120,12 @@ typedef struct {
     int strip_h;
     int bits_top;
     uint32_t strip_cache_scale;
+    int strip_cache_dpi;
     int strip_cache_bits;
     bool strip_cache_signed;
     im_fixed strip_signed_w;
     im_fixed strip_word_w;
+    im_fixed strip_carry_w;
     ProgExprKind expr_kind;
     ProgOp expr_op;
     uint64_t expr_left, expr_right;
