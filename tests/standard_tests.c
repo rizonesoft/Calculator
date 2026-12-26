@@ -8849,6 +8849,50 @@ static void pane_click_item(im_window *w, const RowItem *it) {
     w->event(w, &(im_event){.kind = IM_POINTER_UP, .x = cx, .y = cy, .mouse_button = IM_MOUSE_BUTTON_PRIMARY});
 }
 
+static bool pane_focus_ring_visible(im_window *w, const RowItem *it) {
+    Calculator *a = w->user;
+    if (!it || a->width <= 0 || a->height <= 0) return false;
+    size_t sz = (size_t)a->width * (size_t)a->height * sizeof(uint32_t);
+    im_canvas off = {.width = a->width, .height = a->height, .scale = (float)a->dpi / 96.0f,
+                     .pixels = im_alloc(sz), .full_redraw = true};
+    im_canvas on = {.width = a->width, .height = a->height, .scale = (float)a->dpi / 96.0f,
+                    .pixels = im_alloc(sz), .full_redraw = true};
+    bool ok = false;
+    if (off.pixels && on.pixels) {
+        bool prev_focus = a->pane.has_focus;
+        a->pane.has_focus = false;
+        w->paint(w, &off);
+        a->pane.has_focus = true;
+        w->paint(w, &on);
+        a->pane.has_focus = prev_focus;
+        int x0 = px_of_dip(it->x, a->dpi) - 1;
+        int y0 = px_of_dip(it->y, a->dpi) - 1;
+        int x1 = px_of_dip(it->x + it->width, a->dpi) + 1;
+        int y1 = px_of_dip(it->y + it->height, a->dpi) + 1;
+        if (x0 < 0) x0 = 0;
+        if (y0 < 0) y0 = 0;
+        if (x1 > a->width) x1 = a->width;
+        if (y1 > a->height) y1 = a->height;
+        int bw = px_of_dip(3 * IM_ONE, a->dpi);
+        if (bw < 2) bw = 2;
+        int top_diff = 0, bot_diff = 0, left_diff = 0, right_diff = 0;
+        for (int y = y0; y < y1; y++) {
+            for (int x = x0; x < x1; x++) {
+                size_t idx = (size_t)y * (size_t)a->width + (size_t)x;
+                if (on.pixels[idx] == off.pixels[idx]) continue;
+                if (y < y0 + bw + 1) top_diff++;
+                if (y >= y1 - bw - 1) bot_diff++;
+                if (x < x0 + bw + 1) left_diff++;
+                if (x >= x1 - bw - 1) right_diff++;
+            }
+        }
+        ok = top_diff > 0 && bot_diff > 0 && left_diff > 0 && right_diff > 0;
+    }
+    im_free(off.pixels);
+    im_free(on.pixels);
+    return ok;
+}
+
 static void pane_press_item(im_window *w, const RowItem *it) {
     Calculator *a = w->user;
     int cx = px_of_dip(it->x + it->width / 2, a->dpi);
@@ -9251,8 +9295,37 @@ static void memory_entry_arith_tests(void) {
         if (a0 && a1 && a2 && a3) {
             TEST(a0->x < a1->x && a1->x < a2->x && a2->x < a3->x);
             TEST(a0->x >= a.pane.list_rect.left && a3->x + a3->width <= a.pane.list_rect.right);
+            TEST(a0->y >= a.pane.list_rect.top && a0->y + a0->height <= a.pane.list_rect.bottom);
+            TEST(a3->y >= a.pane.list_rect.top && a3->y + a3->height <= a.pane.list_rect.bottom);
             TEST(a0->height >= 32 * IM_ONE && a1->height >= 32 * IM_ONE);
             TEST(a0->ink != a2->ink); /* Disabled M+ uses disabled ink, Copy stays enabled. */
+            RowItem f_a0 = *a0;
+            TEST(pane_focus_ring_visible(&w, &f_a0));
+        }
+        if (tmode == 2) {
+            /* Also prove High Contrast Aquatic focus ring & bounds at 200% DPI + text_scale=200. */
+            int prev_dpi = a.dpi, prev_w = a.width, prev_h = a.height;
+            uint32_t prev_ts = system_style.text_scale_percent;
+            system_style.text_scale_percent = 200;
+            a.width = (prev_w * 192 + 48) / 96;
+            a.height = (prev_h * 192 + 48) / 96;
+            w.event(&w, &(im_event){.kind = IM_THEME_CHANGED});
+            w.event(&w, &(im_event){.kind = IM_DPI_CHANGED, .dpi = 192});
+            pane_paint_now(&w);
+            const RowItem *h0 = pane_find_item(&a.pane, "Add to memory entry");
+            const RowItem *h3 = pane_find_item(&a.pane, "Remove");
+            TEST(!a.failed && h0 && h3 && h0->height >= 32 * IM_ONE);
+            if (h0 && h3) {
+                TEST(h0->x >= a.pane.list_rect.left && h3->x + h3->width <= a.pane.list_rect.right);
+                TEST(h0->y >= a.pane.list_rect.top && h0->y + h0->height <= a.pane.list_rect.bottom);
+                RowItem f_h0 = *h0;
+                TEST(pane_focus_ring_visible(&w, &f_h0));
+            }
+            system_style.text_scale_percent = prev_ts;
+            a.width = prev_w;
+            a.height = prev_h;
+            w.event(&w, &(im_event){.kind = IM_THEME_CHANGED});
+            w.event(&w, &(im_event){.kind = IM_DPI_CHANGED, .dpi = prev_dpi});
         }
     }
     /* Copy remains usable even while Scientific error disables M+/M-. */
@@ -9454,6 +9527,7 @@ static void memory_entry_arith_tests(void) {
     system_style.text_scale_percent = 200;
     w.event(&w, &(im_event){.kind = IM_THEME_CHANGED});
     side_pane_sync_layout(&w);
+    type(&w, "1");
     for (int dpi = 96; dpi <= 288; dpi += 24) {
         a.width = (320 * dpi + 48) / 96;
         a.height = (481 * dpi + 48) / 96;
@@ -9461,12 +9535,28 @@ static void memory_entry_arith_tests(void) {
         pane_paint_now(&w);
         madd = pane_find_item(&a.pane, "Add to memory entry");
         msub = pane_find_item(&a.pane, "Subtract from memory entry");
-        TEST(!a.failed && madd && msub && madd->height >= 32 * IM_ONE && madd->x < msub->x);
-        if (dpi == 192 && msub) {
-            /* Prove live click hit-test matches painted bounds at 200% DPI. */
-            type(&w, "1");
-            uint64_t pre_g = a.calc.memory->gen;
+        mcpy = pane_find_item(&a.pane, "Copy");
+        mrem = pane_find_item(&a.pane, "Remove");
+        TEST(!a.failed && madd && msub && mcpy && mrem);
+        if (madd && msub && mcpy && mrem) {
+            RowItem d_add = *madd;
             RowItem d_sub = *msub;
+            RowItem d_cpy = *mcpy;
+            RowItem d_rem = *mrem;
+            TEST(d_add.width >= 32 * IM_ONE && d_add.height >= 32 * IM_ONE);
+            TEST(d_sub.width >= 32 * IM_ONE && d_sub.height >= 32 * IM_ONE);
+            TEST(d_add.x < d_sub.x && d_sub.x < d_cpy.x && d_cpy.x < d_rem.x);
+            TEST(d_add.x >= a.pane.list_rect.left && d_rem.x + d_rem.width <= a.pane.list_rect.right);
+            TEST(d_add.y >= a.pane.list_rect.top && d_add.y + d_add.height <= a.pane.list_rect.bottom);
+            TEST(d_sub.y >= a.pane.list_rect.top && d_sub.y + d_sub.height <= a.pane.list_rect.bottom);
+            TEST(pane_focus_ring_visible(&w, &d_add));
+            /* Live pointer click hit-testing on BOTH M+ and M- at every DPI step (100%..300%). */
+            uint64_t pre_g = a.calc.memory->gen;
+            pane_click_item(&w, &d_add);
+            TEST(a.calc.memory->gen == pre_g + 1);
+            TEST(side_pane_undo(&w));
+            a.pane.actions_index = 0;
+            pre_g = a.calc.memory->gen;
             pane_click_item(&w, &d_sub);
             TEST(a.calc.memory->gen == pre_g + 1);
             TEST(side_pane_undo(&w));
@@ -9477,22 +9567,30 @@ static void memory_entry_arith_tests(void) {
             a.pane.focus_entry_id = memory_id(a.calc.memory, 0);
         }
     }
-    a.width = 320;
-    a.height = 481;
-    w.event(&w, &(im_event){.kind = IM_DPI_CHANGED, .dpi = 96});
-    a.pane.has_focus = true;
-    a.pane.focus_part = PANE_PART_ACTION_ADD;
-    a.pane.focus_index = 0;
-    a.pane.actions_index = 0;
-    a.pane.focus_entry_id = memory_id(a.calc.memory, 0);
-    for (int s = 0; s < 5; s++) key(&w, 40, 0); /* Down */
-    pane_paint_now(&w);
-    madd = pane_find_item(&a.pane, "Add to memory entry");
-    TEST(madd && madd->y >= a.pane.list_rect.top && madd->y + madd->height <= a.pane.list_rect.bottom);
-    for (int s = 0; s < 5; s++) key(&w, 38, 0); /* Up */
-    pane_paint_now(&w);
-    madd = pane_find_item(&a.pane, "Add to memory entry");
-    TEST(madd && madd->y >= a.pane.list_rect.top && madd->y + madd->height <= a.pane.list_rect.bottom);
+    static const int wrap_dpis[3] = {96, 192, 288};
+    for (int di = 0; di < 3; di++) {
+        int dpi = wrap_dpis[di];
+        a.width = (320 * dpi + 48) / 96;
+        a.height = (481 * dpi + 48) / 96;
+        w.event(&w, &(im_event){.kind = IM_DPI_CHANGED, .dpi = dpi});
+        a.pane.has_focus = true;
+        a.pane.focus_part = PANE_PART_ACTION_ADD;
+        a.pane.focus_index = 0;
+        a.pane.actions_index = 0;
+        a.pane.focus_entry_id = memory_id(a.calc.memory, 0);
+        for (int s = 0; s < 5; s++) key(&w, 40, 0); /* Down */
+        pane_paint_now(&w);
+        madd = pane_find_item(&a.pane, "Add to memory entry");
+        msub = pane_find_item(&a.pane, "Subtract from memory entry");
+        TEST(madd && msub && madd->y >= a.pane.list_rect.top && madd->y + madd->height <= a.pane.list_rect.bottom &&
+             msub->y >= a.pane.list_rect.top && msub->y + msub->height <= a.pane.list_rect.bottom);
+        for (int s = 0; s < 5; s++) key(&w, 38, 0); /* Up */
+        pane_paint_now(&w);
+        madd = pane_find_item(&a.pane, "Add to memory entry");
+        msub = pane_find_item(&a.pane, "Subtract from memory entry");
+        TEST(madd && msub && madd->y >= a.pane.list_rect.top && madd->y + madd->height <= a.pane.list_rect.bottom &&
+             msub->y >= a.pane.list_rect.top && msub->y + msub->height <= a.pane.list_rect.bottom);
+    }
 
     system_style = prev_style;
     a.host.appearance = prev_app;
