@@ -1442,7 +1442,9 @@ Scientific currently stores one-step undo snapshots for clear, paste, and recall
 
 ## 36. Scientific diagnostic error hints
 
-> **Started:** 2026-12-26T17:59:58Z
+> **Started:** 2026-12-26T20:04Z
+
+**Corrected 2026-12-26:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-26T17:59:58Z; its review chain is kept as `docs/reviews/01-calculator/D01-T02-s36-chain1.md`.
 
 `design/SPEC.md` line 113 currently limits Scientific error copy to the five generic engine messages (`Cannot divide by zero`, `Result is undefined`, `Invalid input`, `Overflow`, `Unfinished expression`). Oliver Grant authorized the design direction on 26 December 2026 (request `1798278062216699-f9183d`, never attributed to Derick) to update `design/` first and pass the binding Claude Opus visual judge before building. That authorization settles the design direction (no new colour, no new row moving keys, secondary/critical existing styles, Light, Dark, and High Contrast); it is distinct from the specific contextual diagnostic copy introduced below in `design/SPEC.md`, which replaces the generic messages for missing operands, unknown functions, wrong argument counts, and invalid domains while retaining `Invalid input` / `calc_error_text(err)` fallback and updating the resolved proposal in `docs/design-proposals.md`.
 
