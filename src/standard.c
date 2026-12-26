@@ -214,6 +214,7 @@ void calculator_present_value(Calculator *app) {
 }
 
 void calculator_system_numbers(Calculator *a) {
+    clipboard_cancel(a);
     im_host_number_format(&a->host, &a->format);
     calculator_number_fonts(a);
     a->revision++;
@@ -250,6 +251,7 @@ void calculator_message(im_window *window, NoticeKind kind, const char *text) {
     app->notice = text;
     uint32_t delay = kind == COPIED ? 900 : 1200;
     app->notice_until = im_host_now_ms(&app->host) + delay;
+    if (text) im_host_announce(&app->host, text);
 }
 
 static void press(im_window *window, StdKey key);
@@ -364,6 +366,7 @@ static void cancel(Calculator *app) {
 void calculator_cancel(Calculator *a) {
     result_menu_cancel(a);
     programmer_menu_cancel(a);
+    if (!a->switching_small) clipboard_cancel(a);
     cancel(a);
     a->hover = NO_CONTROL;
     memset(a->held, 0, sizeof a->held);
@@ -427,14 +430,15 @@ static bool repeats(const Calculator *a, int control) {
     return k && (k->action <= STD_KEY_9 || k->action == STD_KEY_BACKSPACE);
 }
 
-/* The SDK owns one frame timer. A hold and a notice can both be pending. */
-static void schedule_next(im_window *w) {
+/* The SDK owns one frame timer. A hold, a notice, and a pending clipboard retry can all be pending. */
+void calculator_schedule_next(im_window *w) {
     Calculator *a = w->user;
-    uint32_t now = im_host_now_ms(&a->host), delay_ms, pmenu_delay, pane_delay;
+    uint32_t now = im_host_now_ms(&a->host), delay_ms, pmenu_delay, pane_delay, clip_delay;
     bool menu = a->result_menu && im_gesture_next_deadline_ms(&a->result_menu->context.gestures, now, &delay_ms);
     bool pmenu = programmer_menu_next_deadline_ms(a, now, &pmenu_delay);
     bool pane = side_pane_next_deadline_ms(w, now, &pane_delay);
-    if (!menu && !pmenu && !pane && !a->notice && !repeats(a, a->down)) {
+    bool clip = clipboard_next_deadline_ms(a, now, &clip_delay);
+    if (!menu && !pmenu && !pane && !clip && !a->notice && !repeats(a, a->down)) {
         if (w->state && w->frame_timer_active) im_window_cancel_frame(w);
         return;
     }
@@ -442,12 +446,15 @@ static void schedule_next(im_window *w) {
     if (menu && (int32_t)delay_ms < wait) wait = (int32_t)delay_ms;
     if (pmenu && (int32_t)pmenu_delay < wait) wait = (int32_t)pmenu_delay;
     if (pane && (int32_t)pane_delay < wait) wait = (int32_t)pane_delay;
+    if (clip && (int32_t)clip_delay < wait) wait = (int32_t)clip_delay;
     int32_t hold = (int32_t)(a->repeat_at - now);
     if (repeats(a, a->down) && hold < wait) wait = hold;
     uint32_t delay = wait > 0 ? (uint32_t)wait : 1;
     if (!a->schedule(w, delay) && !a->schedule(w, delay)) {
         cancel(a);
-        a->notice = NULL;
+        if (clipboard_pending(a)) clipboard_on_schedule_failed(w);
+        else if (a->notice && a->notice == a->clip_notice_keep) a->clip_notice_keep = NULL;
+        else a->notice = NULL;
     }
 }
 
@@ -620,6 +627,7 @@ void calculator_tick(im_window *window) {
     uint32_t now = im_host_now_ms(&app->host);
     bool changed = app->notice && (int32_t)(now - app->notice_until) >= 0;
     if (changed) app->notice = NULL;
+    if (clipboard_tick(window, now)) changed = true;
     if (app->result_menu && im_menu_context_frame(&app->result_menu->context, now) &&
         app->result_menu->menu.depth) {
         cancel(app);
@@ -635,10 +643,11 @@ void calculator_tick(im_window *window) {
     }
     int down = app->down;
     const char *notice = app->notice;
-    schedule_next(window);
-    changed = changed || down != app->down || notice != app->notice;
+    uint32_t notice_until = app->notice_until;
+    calculator_schedule_next(window);
+    changed = changed || down != app->down || notice != app->notice || notice_until != app->notice_until;
     if (changed && ask(window, &old) == ALL)
-        im_window_invalidate(window, 0, 0, app->width, app->height);
+        app->invalidate(window, 0, 0, app->width, app->height);
 }
 
 /* Nothing is there that Escape, which is C, would clear. */
@@ -730,6 +739,11 @@ static bool dispatch(im_window *window, const im_event *e) {
         if (e->key == 27 && a->down != NO_CONTROL) {
             a->blocked[27] = true;
             cancel(a);
+            return true;
+        }
+        if (e->key == 27 && !e->mods && clipboard_pending(a)) {
+            a->held[27] = a->blocked[27] = a->skip_text = true;
+            clipboard_cancel(a);
             return true;
         }
         if (e->key != 8)
@@ -833,6 +847,8 @@ bool calculator_event(im_window *window, const im_event *e) {
     bool pane_anim_before = a->pane.scroll_animating;
     const char *notice = a->notice;
     uint32_t deadline = a->notice_until;
+    bool had_clip = clipboard_pending(a);
+    uint32_t clip_gen = a->clip.gen;
     if (e->kind == IM_KEY_UP && (unsigned)e->key < 256)
         a->held[e->key] = a->blocked[e->key] = false;
     if (a->down != NO_CONTROL && e->pointer_id == a->pointer &&
@@ -872,17 +888,21 @@ bool calculator_event(im_window *window, const im_event *e) {
         bool pointer_ev = e->kind == IM_POINTER_DOWN || e->kind == IM_POINTER_UP || e->kind == IM_POINTER_MOVE ||
                           e->kind == IM_TOUCH_DOWN || e->kind == IM_TOUCH_UP || e->kind == IM_TOUCH_MOVE;
         int hit_target = (pointer_ev && side_pane_contains(&a->pane, a->dpi, e->x, e->y)) ? NO_CONTROL : hit(a, e->x, e->y);
+        bool esc_priority = e->kind == IM_KEY_DOWN && e->key == 27 && !e->mods &&
+                            (a->down != NO_CONTROL || clipboard_pending(a));
         handled = result_menu_input(window, e, hit_target == RESULT) ||
                   programmer_menu_input(window, e, hit_target) ||
-                  (!is_global_shortcut && side_pane_event(window, e)) ||
+                  (!is_global_shortcut && !esc_priority && side_pane_event(window, e)) ||
                   dispatch(window, e);
     }
     sync_list_gen(window);
+    if (had_clip && clipboard_pending(a) && a->clip.gen == clip_gen) clipboard_check_paste_context(a);
     bool contact = e->kind == IM_TOUCH_DOWN || e->kind == IM_TOUCH_UP || e->kind == IM_TOUCH_CANCEL;
     if ((contact && (a->result_menu || a->prog_ui.menu || a->pane.open)) || pane_hold_before != a->pane.touch_holding ||
         pane_anim_before != a->pane.scroll_animating || (e->kind == IM_POINTER_WHEEL && a->pane.open) ||
-        holding != repeats(a, a->down) || notice != a->notice || deadline != a->notice_until)
-        schedule_next(window);
+        holding != repeats(a, a->down) || notice != a->notice || deadline != a->notice_until ||
+        had_clip != clipboard_pending(a) || clip_gen != a->clip.gen)
+        calculator_schedule_next(window);
     /* A cancelled press needs the SDK's repaint even for a modifier with no action. */
     handled = handled || (pressing && a->down == NO_CONTROL && e->kind != IM_THEME_CHANGED);
     bool key = e->kind == IM_KEY_DOWN || e->kind == IM_TEXT_INPUT || (e->kind == IM_KEY_UP && old.menu);
@@ -931,12 +951,19 @@ bool calculator_init(Calculator *a, im_window *window) {
     a->schedule = request_repeat;
     a->invalidate = im_window_invalidate;
     a->clipboard_error = im_clipboard_last_error;
+    a->clipboard_sequence = im_clipboard_sequence;
+    a->clip_start_thread = im_thread_start;
+    a->clip_cond_wait_ms = im_cond_wait_ms;
+    a->clip_try_set = im_clipboard_try_set_text_if_seq;
+    a->clip_try_get = im_clipboard_try_get_text_bounded;
     im_win_host_init(&a->host, window);
     side_pane_init(&a->pane, &a->host);
     a->key_alloc = im_host_allocator(&a->host);
     a->glyphs_ready = im_glyph_cache_init(&a->glyphs, a->key_alloc, 1024 * 1024);
     history_init(&a->history);
     if (!im_win_host_add_clipboard(&a->host) || !std_init(&a->calc, &a->history)) return false;
+    a->default_clip_set = a->host.clipboard_set_utf8;
+    a->default_clip_get = a->host.clipboard_get_utf8;
     prog_init(&a->prog, &a->history);
     programmer_init(a);
     a->command = NO_CONTROL;
@@ -950,6 +977,7 @@ bool calculator_init(Calculator *a, im_window *window) {
 }
 
 void calculator_free(Calculator *a) {
+    clipboard_free(a);
     if (a->result_menu) {
         im_menu_flyout_close(&a->result_menu->menu);
         im_popup_manager_destroy(&a->result_menu->manager);

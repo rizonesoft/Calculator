@@ -115,43 +115,291 @@ static bool has_control(const char *s, size_t n) {
     return false;
 }
 
+static volatile int32_t g_clip_workers_live = 0;
+
+int calculator_clip_workers_live(void) {
+    return (int)__atomic_load_n(&g_clip_workers_live, __ATOMIC_ACQUIRE);
+}
+
+struct ClipJob {
+    volatile int32_t refs;
+    volatile int32_t cancel; /* monotonic 0 -> 1 */
+    bool paste;
+    uint32_t expected_seq;
+    char *copy_text;
+    size_t copy_len;
+    bool (*try_set)(im_window *, const char *, size_t, uint32_t, const volatile int32_t *, bool *);
+    bool (*try_get)(im_window *, uint32_t, size_t, char *, size_t, size_t *, const volatile int32_t *);
+    im_clipboard_error (*last_err)(void);
+    bool done, ok, committed;
+    im_clipboard_error err;
+    size_t out_len;
+    char paste_buf[];
+};
+
+struct ClipWorker {
+    volatile int32_t refs; /* starts at 2: UI + worker */
+    im_mutex lock;
+    im_cond work_cv;
+    im_cond done_cv;
+    im_thread *thread;
+    bool stop;
+    bool busy;
+    ClipJob *queued;
+    im_status (*cond_wait_ms)(im_cond *, im_mutex *, uint32_t);
+};
+
+static void clip_job_release(ClipJob *j) {
+    if (j && __atomic_sub_fetch(&j->refs, 1, __ATOMIC_ACQ_REL) == 0) {
+        calc_free(j->copy_text);
+        calc_free(j);
+    }
+}
+
+static void clip_worker_release(ClipWorker *w) {
+    if (w && __atomic_sub_fetch(&w->refs, 1, __ATOMIC_ACQ_REL) == 0) {
+        im_cond_destroy(&w->done_cv);
+        im_cond_destroy(&w->work_cv);
+        im_mutex_destroy(&w->lock);
+        calc_free(w);
+    }
+}
+
+static void clip_worker_main(IM_CONTEXT void *ctx) {
+    ClipWorker *w = ctx;
+    for (;;) {
+        im_mutex_lock(&w->lock);
+        while (!w->stop && !w->queued) im_cond_wait(&w->work_cv, &w->lock);
+        if (w->stop && !w->queued) {
+            im_mutex_unlock(&w->lock);
+            break;
+        }
+        ClipJob *job = w->queued;
+        w->queued = NULL;
+        w->busy = true;
+        im_mutex_unlock(&w->lock);
+
+        bool ok = false;
+        bool committed = false;
+        size_t out_len = 0;
+        if (job->paste) {
+            ok = job->try_get(NULL, job->expected_seq, TEXT_CAP - 1, job->paste_buf, TEXT_CAP, &out_len, &job->cancel);
+        } else {
+            ok = job->try_set(NULL, job->copy_text, job->copy_len, job->expected_seq, &job->cancel, &committed);
+        }
+        im_clipboard_error err = job->last_err();
+
+        im_mutex_lock(&w->lock);
+        job->ok = ok;
+        job->committed = committed;
+        job->out_len = out_len;
+        job->err = err;
+        job->done = true;
+        w->busy = false;
+        im_cond_signal(&w->done_cv);
+        im_mutex_unlock(&w->lock);
+        clip_job_release(job);
+    }
+    __atomic_sub_fetch(&g_clip_workers_live, 1, __ATOMIC_ACQ_REL);
+    clip_worker_release(w);
+}
+
+static ClipWorker *ensure_clip_worker(Calculator *a, im_clipboard_error *out_err) {
+    if (a->clip_worker) return a->clip_worker;
+    ClipWorker *w = calc_alloc(sizeof *w);
+    if (!w) {
+        if (out_err) *out_err = IM_CLIPBOARD_ERR_OUT_OF_MEMORY;
+        return NULL;
+    }
+    *w = (ClipWorker){.refs = 2, .lock = IM_MUTEX_INIT, .work_cv = IM_COND_INIT, .done_cv = IM_COND_INIT,
+                      .cond_wait_ms = a->clip_cond_wait_ms ? a->clip_cond_wait_ms : im_cond_wait_ms};
+    __atomic_add_fetch(&g_clip_workers_live, 1, __ATOMIC_ACQ_REL);
+    im_status st = a->clip_start_thread(&w->thread, clip_worker_main, w);
+    if (st != IM_STATUS_OK) {
+        __atomic_sub_fetch(&g_clip_workers_live, 1, __ATOMIC_ACQ_REL);
+        im_cond_destroy(&w->done_cv);
+        im_cond_destroy(&w->work_cv);
+        im_mutex_destroy(&w->lock);
+        calc_free(w);
+        if (out_err) *out_err = IM_CLIPBOARD_ERR_SYSTEM;
+        return NULL;
+    }
+    a->clip_worker = w;
+    return w;
+}
+
 static const char *copy_error_message(im_clipboard_error err) {
     return err == IM_CLIPBOARD_ERR_LOST ? "Clipboard cleared; copy failed. Try again."
                                         : "Copy failed. Try again.";
 }
 
-static im_host_result clipboard_publish_utf8(Calculator *a, const char *text, size_t len) {
-    im_host_result result = IM_HOST_FAILED;
-    /* Each Windows call waits up to 500 ms. Never replay a failed publication. */
-    for (int i = 0; i < 3; i++) {
-        result = im_host_clipboard_set_utf8(&a->host, text, len);
-        if (result != IM_HOST_FAILED || a->clipboard_error() != IM_CLIPBOARD_ERR_BUSY) break;
+static bool use_native_worker(const Calculator *a) {
+    bool custom_try = (a->clip_try_set && a->clip_try_set != im_clipboard_try_set_text_if_seq) ||
+                      (a->clip_try_get && a->clip_try_get != im_clipboard_try_get_text_bounded);
+    if (custom_try) return true;
+    return a->default_clip_set && a->default_clip_get &&
+           a->host.clipboard_set_utf8 == a->default_clip_set &&
+           a->host.clipboard_get_utf8 == a->default_clip_get &&
+           a->clipboard_error == im_clipboard_last_error;
+}
+
+static ClipPasteSnap capture_paste_snap(const Calculator *a) {
+    return (ClipPasteSnap){
+        .page = a->page,
+        .revision = a->revision,
+        .sci_caret = a->sci.caret,
+        .sci_length = a->sci.length,
+        .sci_angle = a->sci.angle,
+        .sci_finished = a->sci.finished,
+        .prog_base = a->prog.base,
+        .prog_bits = a->prog.bits,
+        .prog_signed = a->prog.is_signed,
+        .prog_bits_view = a->prog_ui.bits_view,
+        .prog_value = a->prog.value,
+        .list_gen = a->list_gen,
+    };
+}
+
+static bool paste_snap_matches(const Calculator *a, const ClipPasteSnap *s) {
+    if (a->page != s->page || a->revision != s->revision || a->list_gen != s->list_gen) return false;
+    if (a->page == SCIENTIFIC_PAGE) {
+        return a->sci.caret == s->sci_caret && a->sci.length == s->sci_length &&
+               a->sci.angle == s->sci_angle && a->sci.finished == s->sci_finished;
     }
-    return result;
+    if (a->page == PROGRAMMER_PAGE) {
+        return a->prog.base == s->prog_base && a->prog.bits == s->prog_bits &&
+               a->prog.is_signed == s->prog_signed && a->prog_ui.bits_view == s->prog_bits_view &&
+               a->prog.value == s->prog_value;
+    }
+    return true;
 }
 
-void calculator_copy_text(im_window *window, const char *text) {
-    if (!window || !window->user || !text) return;
-    Calculator *a = window->user;
-    im_host_result result = clipboard_publish_utf8(a, text, txt_len(text));
-    if (result == IM_HOST_OK) calculator_message(window, COPIED, "Copied");
-    else calculator_message(window, COPY_FAILED, copy_error_message(a->clipboard_error()));
-}
-
-void calculator_copy_value(im_window *window, const Num *value) {
-    if (!window || !window->user || !value) return;
-    Calculator *a = window->user;
-    char raw[RAW_CAP];
-    char *text = NULL;
-    int err = display_exchange(value, raw, sizeof raw);
-    if (!err) err = format_raw_regional(&a->format, raw, &text);
-    if (err) {
-        calc_free(text);
-        calculator_notify(window, calc_error_text(err));
+static void track_cancelled_copy(Calculator *a, ClipJob *job) {
+    if (!job || job->paste) {
+        clip_job_release(job);
         return;
     }
-    calculator_copy_text(window, text);
-    calc_free(text);
+    if (a->cancelled_copy) clip_job_release(a->cancelled_copy);
+    a->cancelled_copy = job;
+}
+
+static void clear_clip_retry(Calculator *a, bool keep_cancelled_copy) {
+    ClipJob *old_job = a->clip.job;
+    char *old_text = a->clip.copy_text;
+    uint32_t next_gen = a->clip.gen + 1u;
+    a->clip = (ClipRetry){.gen = next_gen};
+    calc_free(old_text);
+    if (old_job) {
+        __atomic_store_n(&old_job->cancel, 1, __ATOMIC_RELEASE);
+        if (keep_cancelled_copy && !old_job->paste) track_cancelled_copy(a, old_job);
+        else clip_job_release(old_job);
+    }
+}
+
+bool clipboard_pending(const Calculator *a) {
+    return a && a->clip.active;
+}
+
+bool clipboard_next_deadline_ms(const Calculator *a, uint32_t now_ms, uint32_t *out_delay_ms) {
+    if (!a || (!a->clip.active && !a->cancelled_copy)) return false;
+    uint32_t target = a->clip.active ? a->clip.next_try_ms : now_ms + CLIP_RETRY_INTERVAL_MS;
+    if (a->clip.active && (int32_t)(a->clip.deadline_ms - target) < 0) target = a->clip.deadline_ms;
+    int32_t rem = (int32_t)(target - now_ms);
+    if (out_delay_ms) *out_delay_ms = rem > 0 ? (uint32_t)rem : 1u;
+    return true;
+}
+
+void clipboard_cancel(Calculator *a) {
+    if (!a || !a->clip.active) return;
+    clear_clip_retry(a, true);
+}
+
+void clipboard_cancel_paste(Calculator *a) {
+    if (!a || !a->clip.active || !a->clip.paste) return;
+    clear_clip_retry(a, false);
+}
+
+void clipboard_check_paste_context(Calculator *a) {
+    if (!a || !a->clip.active || !a->clip.paste) return;
+    if (!paste_snap_matches(a, &a->clip.paste_snap)) clipboard_cancel_paste(a);
+}
+
+void clipboard_on_schedule_failed(im_window *window) {
+    if (!window || !window->user) return;
+    Calculator *a = window->user;
+    if (!a->clip.active) return;
+    bool was_paste = a->clip.paste;
+    clear_clip_retry(a, true);
+    if (was_paste) calculator_notify(window, "Paste unavailable");
+    else calculator_message(window, COPY_FAILED, "Copy failed. Try again.");
+    a->clip_notice_keep = a->notice;
+}
+
+void clipboard_free(Calculator *a) {
+    if (!a) return;
+    clear_clip_retry(a, false);
+    if (a->cancelled_copy) {
+        __atomic_store_n(&a->cancelled_copy->cancel, 1, __ATOMIC_RELEASE);
+        clip_job_release(a->cancelled_copy);
+        a->cancelled_copy = NULL;
+    }
+    ClipWorker *w = a->clip_worker;
+    a->clip_worker = NULL;
+    if (!w) return;
+    im_mutex_lock(&w->lock);
+    w->stop = true;
+    if (w->queued) {
+        ClipJob *q = w->queued;
+        w->queued = NULL;
+        __atomic_store_n(&q->cancel, 1, __ATOMIC_RELEASE);
+        clip_job_release(q);
+    }
+    im_cond_broadcast(&w->work_cv);
+    uint32_t start = im_host_now_ms(&a->host);
+    while (w->busy) {
+        uint32_t elapsed = im_host_now_ms(&a->host) - start;
+        if (elapsed >= 300u) break;
+        uint32_t rem = 300u - elapsed;
+        im_status wst = w->cond_wait_ms(&w->done_cv, &w->lock, rem);
+        if (wst != IM_STATUS_OK) break;
+    }
+    bool still_busy = w->busy;
+    im_mutex_unlock(&w->lock);
+    if (w->thread) {
+        if (!still_busy) {
+            if (im_thread_join(&w->thread) != IM_STATUS_OK && w->thread) im_thread_detach(&w->thread);
+        } else {
+            im_thread_detach(&w->thread);
+        }
+    }
+    clip_worker_release(w);
+}
+
+static bool check_cancelled_copy_lost(im_window *window) {
+    Calculator *a = window->user;
+    if (!a->cancelled_copy) return false;
+    ClipJob *j = a->cancelled_copy;
+    ClipWorker *w = a->clip_worker;
+    bool done = false, ok = false, committed = false;
+    im_clipboard_error err = IM_CLIPBOARD_OK;
+    if (w) {
+        im_mutex_lock(&w->lock);
+        done = j->done;
+        ok = j->ok;
+        committed = j->committed;
+        err = j->err;
+        im_mutex_unlock(&w->lock);
+    } else {
+        done = true;
+    }
+    if (!done) return false;
+    a->cancelled_copy = NULL;
+    clip_job_release(j);
+    if (committed && !ok && err == IM_CLIPBOARD_ERR_LOST) {
+        calculator_message(window, COPY_FAILED, copy_error_message(IM_CLIPBOARD_ERR_LOST));
+        return true;
+    }
+    return false;
 }
 
 static int normalize_sci_expr(const im_number_format *f, const char *src, size_t len, char *out, size_t cap,
@@ -189,47 +437,18 @@ static int normalize_sci_expr(const im_number_format *f, const char *src, size_t
     return CALC_OK;
 }
 
-void calculator_clipboard(im_window *window, bool paste) {
+static bool apply_pasted_text(im_window *window, const char *text, size_t len) {
     Calculator *a = window->user;
     bool sci = a->page == SCIENTIFIC_PAGE;
     bool prog = a->page == PROGRAMMER_PAGE;
-    bool can_copy = sci ? (a->sci.finished ? !a->sci.error : a->sci.length > 0)
-                  : prog ? !a->prog.error
-                  : calculator_enabled(a, RESULT);
-    if ((!expr_page(a) && !prog) || (!paste && !can_copy)) return;
-    char *text = paste ? calc_alloc(TEXT_CAP) : NULL;
-    int err = paste ? (text ? CALC_OK : CALC_MEMORY) : copy_text(a, &text);
-    if (err) {
-        calc_free(text);
-        calculator_notify(window, calc_error_text(err));
-        return;
-    }
-    size_t len = paste ? 0 : txt_len(text);
-    im_host_result result;
-    if (paste) {
-        /* Each Windows call waits up to 500 ms. */
-        for (int i = 0; i < 3; i++) {
-            result = im_host_clipboard_get_utf8(&a->host, text, TEXT_CAP, &len);
-            if (result != IM_HOST_FAILED || a->clipboard_error() != IM_CLIPBOARD_ERR_BUSY) break;
-        }
-    } else {
-        result = clipboard_publish_utf8(a, text, len);
-    }
-    if (result != IM_HOST_OK || !paste) {
-        calc_free(text);
-        if (paste) calculator_notify(window, "Paste unavailable");
-        else if (result == IM_HOST_OK) calculator_message(window, COPIED, "Copied");
-        else calculator_message(window, COPY_FAILED, copy_error_message(a->clipboard_error()));
-        return;
-    }
+    int err = CALC_OK;
     if (prog) {
         uint64_t word = 0;
         if (len >= TEXT_CAP) err = CALC_OVERFLOW;
         else err = programmer_parse_paste(&a->format, a->prog.base, a->prog.bits, a->prog.is_signed, text, len, &word);
-        calc_free(text);
         if (err) {
             calculator_notify(window, calc_error_text(err));
-            return;
+            return true;
         }
         prog_paste(&a->prog, word);
         if (a->prog_ui.expr_kind == PROG_EXPR_BINARY || a->prog_ui.expr_kind == PROG_EXPR_NOT) {
@@ -238,7 +457,8 @@ void calculator_clipboard(im_window *window, bool paste) {
         }
         a->notice = NULL;
         programmer_present(a);
-        return;
+        im_host_announce(&a->host, "Pasted");
+        return true;
     }
     Num value = {0};
     bool sci_ctrl = sci && (!len || has_control(text, len));
@@ -251,10 +471,9 @@ void calculator_clipboard(im_window *window, bool paste) {
     if (sci) {
         SciUndo snap = {0};
         if (!scientific_capture_undo(a, &snap)) {
-            calc_free(text);
             num_free(&value);
             calculator_notify(window, calc_error_text(CALC_MEMORY));
-            return;
+            return true;
         }
         if (!err) err = sci_recall_at(&a->sci, &value);
         else if (!sci_ctrl && (err == CALC_SYNTAX || err == CALC_DIV_ZERO)) {
@@ -263,28 +482,363 @@ void calculator_clipboard(im_window *window, bool paste) {
             err = normalize_sci_expr(&a->format, text, len, norm, sizeof norm, &norm_len);
             if (!err) err = sci_paste_expression(&a->sci, norm, norm_len);
         }
-        calc_free(text);
         num_free(&value);
         if (err) {
             scientific_free_snapshot(a, &snap);
             calculator_notify(window, calc_error_text(err));
-            return;
+            return true;
         }
         scientific_commit_if_changed(a, &snap);
         a->notice = NULL;
         scientific_present(a);
-        return;
+        im_host_announce(&a->host, "Pasted");
+        return true;
     }
-    calc_free(text);
     if (!err) err = std_paste(&a->calc, &value);
     num_free(&value);
     if (err) {
         calculator_notify(window, calc_error_text(err));
-        return;
+        return true;
     }
     a->places = 0;
     a->notice = NULL;
     calculator_present_value(a);
+    im_host_announce(&a->host, "Pasted");
+    return true;
+}
+
+static ClipJob *submit_worker_job(Calculator *a, bool paste, uint32_t expected_seq,
+                                  const char *copy_text, size_t copy_len,
+                                  bool *out_done, bool *out_ok, bool *out_committed,
+                                  im_clipboard_error *out_err) {
+    *out_done = false;
+    *out_ok = false;
+    *out_committed = false;
+    *out_err = IM_CLIPBOARD_ERR_SYSTEM;
+    ClipWorker *w = ensure_clip_worker(a, out_err);
+    if (!w) {
+        return NULL;
+    }
+    size_t buf_cap = paste ? TEXT_CAP : 1;
+    ClipJob *job = calc_alloc(sizeof *job + buf_cap);
+    if (!job) {
+        *out_err = IM_CLIPBOARD_ERR_OUT_OF_MEMORY;
+        return NULL;
+    }
+    job->refs = 2; /* UI + worker */
+    job->cancel = 0;
+    job->paste = paste;
+    job->expected_seq = expected_seq;
+    job->copy_len = copy_len;
+    job->try_set = a->clip_try_set ? a->clip_try_set : im_clipboard_try_set_text_if_seq;
+    job->try_get = a->clip_try_get ? a->clip_try_get : im_clipboard_try_get_text_bounded;
+    job->last_err = a->clipboard_error ? a->clipboard_error : im_clipboard_last_error;
+    job->paste_buf[0] = 0;
+    if (!paste) {
+        job->copy_text = calc_alloc(copy_len + 1);
+        if (!job->copy_text) {
+            calc_free(job);
+            *out_err = IM_CLIPBOARD_ERR_OUT_OF_MEMORY;
+            return NULL;
+        }
+        if (copy_len) memcpy(job->copy_text, copy_text, copy_len);
+        job->copy_text[copy_len] = 0;
+    }
+
+    im_mutex_lock(&w->lock);
+    if (w->queued) {
+        ClipJob *prev = w->queued;
+        __atomic_store_n(&prev->cancel, 1, __ATOMIC_RELEASE);
+        clip_job_release(prev);
+    }
+    w->queued = job;
+    im_cond_signal(&w->work_cv);
+    uint32_t start = im_host_now_ms(&a->host);
+    while (!job->done) {
+        uint32_t elapsed = im_host_now_ms(&a->host) - start;
+        if (elapsed >= 5u) break;
+        im_status wst = w->cond_wait_ms(&w->done_cv, &w->lock, 5u - elapsed);
+        if (wst != IM_STATUS_OK) break;
+    }
+    *out_done = job->done;
+    *out_ok = job->ok;
+    *out_committed = job->committed;
+    *out_err = job->err;
+    im_mutex_unlock(&w->lock);
+    return job;
+}
+
+static void finish_copy(im_window *window, bool ok, bool committed, im_clipboard_error err) {
+    if (ok) calculator_message(window, COPIED, "Copied");
+    else if (committed && err == IM_CLIPBOARD_ERR_LOST)
+        calculator_message(window, COPY_FAILED, copy_error_message(IM_CLIPBOARD_ERR_LOST));
+    else calculator_message(window, COPY_FAILED, copy_error_message(err));
+}
+
+static bool run_attempt(im_window *window, uint32_t now) {
+    Calculator *a = window->user;
+    if (a->clip.use_worker) {
+        bool done = false, ok = false, committed = false;
+        im_clipboard_error err = IM_CLIPBOARD_ERR_SYSTEM;
+        ClipJob *job = submit_worker_job(a, a->clip.paste, a->clip.start_seq,
+                                         a->clip.copy_text, a->clip.copy_len,
+                                         &done, &ok, &committed, &err);
+        if (!job) {
+            bool paste = a->clip.paste;
+            clear_clip_retry(a, false);
+            if (paste) calculator_notify(window, err == IM_CLIPBOARD_ERR_OUT_OF_MEMORY ? "Out of memory" : "Paste unavailable");
+            else calculator_message(window, COPY_FAILED, err == IM_CLIPBOARD_ERR_OUT_OF_MEMORY ? "Out of memory" : "Copy failed. Try again.");
+            return true;
+        }
+        if (!done) {
+            a->clip.job = job;
+            a->clip.next_try_ms = now + CLIP_RETRY_INTERVAL_MS;
+            return false;
+        }
+        if (ok && a->clip.paste) {
+            char *buf = calc_alloc(job->out_len + 1);
+            size_t len = job->out_len;
+            if (!buf) {
+                clip_job_release(job);
+                clear_clip_retry(a, false);
+                calculator_notify(window, calc_error_text(CALC_MEMORY));
+                return true;
+            }
+            if (len) memcpy(buf, job->paste_buf, len);
+            buf[len] = 0;
+            clip_job_release(job);
+            clear_clip_retry(a, false);
+            apply_pasted_text(window, buf, len);
+            calc_free(buf);
+            return true;
+        }
+        if (!ok && err == IM_CLIPBOARD_ERR_BUSY && (int32_t)(now + CLIP_RETRY_INTERVAL_MS - a->clip.deadline_ms) <= 0) {
+            clip_job_release(job);
+            a->clip.next_try_ms = now + CLIP_RETRY_INTERVAL_MS;
+            return false;
+        }
+        bool paste = a->clip.paste;
+        clip_job_release(job);
+        clear_clip_retry(a, false);
+        if (paste) calculator_notify(window, "Paste unavailable");
+        else finish_copy(window, ok, committed, err);
+        return true;
+    }
+
+    /* Single-threaded injected test-double path. */
+    if (!a->clip.paste) {
+        uint32_t cur_seq = a->clipboard_sequence ? a->clipboard_sequence() : 0u;
+        if (cur_seq == 0u || cur_seq != a->clip.start_seq) {
+            clear_clip_retry(a, false);
+            calculator_message(window, COPY_FAILED, "Copy failed. Try again.");
+            return true;
+        }
+        im_host_result r = im_host_clipboard_set_utf8(&a->host, a->clip.copy_text, a->clip.copy_len);
+        im_clipboard_error err = a->clipboard_error();
+        if (r == IM_HOST_OK) {
+            clear_clip_retry(a, false);
+            calculator_message(window, COPIED, "Copied");
+            return true;
+        }
+        if (r == IM_HOST_FAILED && err == IM_CLIPBOARD_ERR_BUSY &&
+            (int32_t)(now + CLIP_RETRY_INTERVAL_MS - a->clip.deadline_ms) <= 0) {
+            a->clip.next_try_ms = now + CLIP_RETRY_INTERVAL_MS;
+            return false;
+        }
+        clear_clip_retry(a, false);
+        finish_copy(window, false, err == IM_CLIPBOARD_ERR_LOST, err);
+        return true;
+    }
+
+    if (a->clip.start_seq != 0u && a->clipboard_sequence && a->clipboard_sequence() != a->clip.start_seq) {
+        clear_clip_retry(a, false);
+        calculator_notify(window, "Paste unavailable");
+        return true;
+    }
+    char *text = calc_alloc(TEXT_CAP);
+    if (!text) {
+        clear_clip_retry(a, false);
+        calculator_notify(window, calc_error_text(CALC_MEMORY));
+        return true;
+    }
+    size_t len = 0;
+    im_host_result r = im_host_clipboard_get_utf8(&a->host, text, TEXT_CAP, &len);
+    im_clipboard_error err = a->clipboard_error();
+    if (r == IM_HOST_OK) {
+        clear_clip_retry(a, false);
+        apply_pasted_text(window, text, len);
+        calc_free(text);
+        return true;
+    }
+    calc_free(text);
+    if (r == IM_HOST_FAILED && err == IM_CLIPBOARD_ERR_BUSY &&
+        (int32_t)(now + CLIP_RETRY_INTERVAL_MS - a->clip.deadline_ms) <= 0) {
+        a->clip.next_try_ms = now + CLIP_RETRY_INTERVAL_MS;
+        return false;
+    }
+    clear_clip_retry(a, false);
+    calculator_notify(window, "Paste unavailable");
+    return true;
+}
+
+bool clipboard_tick(im_window *window, uint32_t now) {
+    if (!window || !window->user) return false;
+    Calculator *a = window->user;
+    bool changed = check_cancelled_copy_lost(window);
+    if (!a->clip.active) return changed;
+
+    if (a->clip.paste && !paste_snap_matches(a, &a->clip.paste_snap)) {
+        clear_clip_retry(a, false);
+        return changed;
+    }
+
+    bool past_deadline = (int32_t)(now - a->clip.deadline_ms) > 0;
+    if (a->clip.use_worker && a->clip.job) {
+        ClipWorker *w = a->clip_worker;
+        ClipJob *job = a->clip.job;
+        bool done = false, ok = false, committed = false;
+        im_clipboard_error err = IM_CLIPBOARD_OK;
+        if (w) {
+            im_mutex_lock(&w->lock);
+            done = job->done;
+            ok = job->ok;
+            committed = job->committed;
+            err = job->err;
+            im_mutex_unlock(&w->lock);
+        } else {
+            done = true;
+            err = IM_CLIPBOARD_ERR_SYSTEM;
+        }
+        if (done) {
+            if (!past_deadline && ok && a->clip.paste) {
+                char *buf = calc_alloc(job->out_len + 1);
+                size_t len = job->out_len;
+                if (!buf) {
+                    clear_clip_retry(a, false);
+                    calculator_notify(window, calc_error_text(CALC_MEMORY));
+                    return true;
+                }
+                if (len) memcpy(buf, job->paste_buf, len);
+                buf[len] = 0;
+                clear_clip_retry(a, false);
+                apply_pasted_text(window, buf, len);
+                calc_free(buf);
+                return true;
+            }
+            if (!past_deadline && !ok && err == IM_CLIPBOARD_ERR_BUSY &&
+                (int32_t)(now + CLIP_RETRY_INTERVAL_MS - a->clip.deadline_ms) <= 0) {
+                a->clip.job = NULL;
+                clip_job_release(job);
+                a->clip.next_try_ms = now + CLIP_RETRY_INTERVAL_MS;
+                return changed;
+            }
+            bool paste = a->clip.paste;
+            clear_clip_retry(a, false);
+            if (paste) calculator_notify(window, "Paste unavailable");
+            else if (past_deadline && !(committed && err == IM_CLIPBOARD_ERR_LOST))
+                calculator_message(window, COPY_FAILED, "Copy failed. Try again.");
+            else finish_copy(window, ok, committed, err);
+            return true;
+        }
+        if (past_deadline || (int32_t)(now - a->clip.deadline_ms) >= 0) {
+            bool paste = a->clip.paste;
+            clear_clip_retry(a, true);
+            if (paste) calculator_notify(window, "Paste unavailable");
+            else calculator_message(window, COPY_FAILED, "Copy failed. Try again.");
+            return true;
+        }
+        a->clip.next_try_ms = now + CLIP_RETRY_INTERVAL_MS;
+        return changed;
+    }
+
+    if (past_deadline) {
+        bool paste = a->clip.paste;
+        clear_clip_retry(a, true);
+        if (paste) calculator_notify(window, "Paste unavailable");
+        else calculator_message(window, COPY_FAILED, "Copy failed. Try again.");
+        return true;
+    }
+    if ((int32_t)(now - a->clip.next_try_ms) < 0) return changed;
+    return run_attempt(window, now) || changed;
+}
+
+static void start_clipboard_op(im_window *window, bool paste, char *owned_copy_text, size_t copy_len) {
+    Calculator *a = window->user;
+    clear_clip_retry(a, true);
+    a->notice = NULL;
+    a->clip_notice_keep = NULL;
+    uint32_t seq = a->clipboard_sequence ? a->clipboard_sequence() : 0u;
+    if (!paste && seq == 0u) {
+        calc_free(owned_copy_text);
+        calculator_message(window, COPY_FAILED, "Copy failed. Try again.");
+        calculator_schedule_next(window);
+        return;
+    }
+    uint32_t now = im_host_now_ms(&a->host);
+    a->clip.active = true;
+    a->clip.paste = paste;
+    a->clip.use_worker = use_native_worker(a);
+    a->clip.start_seq = seq;
+    a->clip.next_try_ms = now;
+    a->clip.deadline_ms = now + CLIP_RETRY_BUDGET_MS;
+    a->clip.copy_text = paste ? NULL : owned_copy_text;
+    a->clip.copy_len = paste ? 0 : copy_len;
+    a->clip.paste_snap = capture_paste_snap(a);
+    run_attempt(window, now);
+    calculator_schedule_next(window);
+}
+
+void calculator_copy_text(im_window *window, const char *text) {
+    if (!window || !window->user || !text) return;
+    size_t len = txt_len(text);
+    char *copy = calc_alloc(len + 1);
+    if (!copy) {
+        calculator_notify(window, calc_error_text(CALC_MEMORY));
+        calculator_schedule_next(window);
+        return;
+    }
+    if (len) memcpy(copy, text, len);
+    copy[len] = 0;
+    start_clipboard_op(window, false, copy, len);
+}
+
+void calculator_copy_value(im_window *window, const Num *value) {
+    if (!window || !window->user || !value) return;
+    Calculator *a = window->user;
+    char raw[RAW_CAP];
+    char *text = NULL;
+    int err = display_exchange(value, raw, sizeof raw);
+    if (!err) err = format_raw_regional(&a->format, raw, &text);
+    if (err) {
+        calc_free(text);
+        calculator_notify(window, calc_error_text(err));
+        calculator_schedule_next(window);
+        return;
+    }
+    start_clipboard_op(window, false, text, txt_len(text));
+}
+
+void calculator_clipboard(im_window *window, bool paste) {
+    Calculator *a = window->user;
+    bool sci = a->page == SCIENTIFIC_PAGE;
+    bool prog = a->page == PROGRAMMER_PAGE;
+    bool can_copy = sci ? (a->sci.finished ? !a->sci.error : a->sci.length > 0)
+                  : prog ? !a->prog.error
+                  : calculator_enabled(a, RESULT);
+    if ((!expr_page(a) && !prog) || (!paste && !can_copy)) return;
+    if (paste) {
+        start_clipboard_op(window, true, NULL, 0);
+        return;
+    }
+    char *text = NULL;
+    int err = copy_text(a, &text);
+    if (err) {
+        calc_free(text);
+        calculator_notify(window, calc_error_text(err));
+        calculator_schedule_next(window);
+        return;
+    }
+    start_clipboard_op(window, false, text, txt_len(text));
 }
 
 static bool execute(im_menu *menu, im_menu_action action, size_t index, IM_CONTEXT void *ctx) {

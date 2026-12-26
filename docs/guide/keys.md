@@ -44,7 +44,7 @@ Hold Backspace to repeat it.
 | Ctrl+V | Pastes a number |
 | Left, Right | Move a number that is too long for the display |
 | Home, End | Show the start or the end of such a number |
-| Esc | Lets go of a button that you still hold down, and does not press it |
+| Esc | Lets go of a held button, or cancels a pending clipboard retry without clearing the operand |
 | Menu key, Shift+F10 | Opens the menu of the result once it is chosen; Esc closes it |
 | Esc in the small window | Clears a sum as `C` does, and goes back to the full window once nothing is there |
 | Alt+H | Opens or closes the history and memory pane |

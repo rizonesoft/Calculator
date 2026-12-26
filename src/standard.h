@@ -11,6 +11,7 @@
 #include <impossible/window.h>
 #include <impossible/clipboard.h>
 #include <impossible/fonts.h>
+#include <impossible/thread.h>
 
 #include "surface.h"
 #include "side_pane.h"
@@ -24,6 +25,33 @@ typedef struct {
 } ResultMenu;
 
 typedef enum { INFO, COPIED, COPY_FAILED } NoticeKind;
+
+enum { CLIP_RETRY_INTERVAL_MS = 25, CLIP_RETRY_BUDGET_MS = 1500 };
+
+typedef struct ClipWorker ClipWorker;
+typedef struct ClipJob ClipJob;
+
+typedef struct {
+    Page page;
+    unsigned revision;
+    size_t sci_caret, sci_length;
+    Angle sci_angle;
+    bool sci_finished;
+    int prog_base, prog_bits;
+    bool prog_signed, prog_bits_view;
+    uint64_t prog_value, list_gen;
+} ClipPasteSnap;
+
+typedef struct {
+    bool active, paste, use_worker;
+    uint32_t gen;
+    uint32_t next_try_ms, deadline_ms;
+    uint32_t start_seq;
+    char *copy_text;
+    size_t copy_len;
+    ClipPasteSnap paste_snap;
+    ClipJob *job;
+} ClipRetry;
 
 #define SCI_UNDO_CAP 32
 
@@ -181,6 +209,18 @@ typedef struct {
     const char *notice;
     NoticeKind notice_kind;
     im_clipboard_error (*clipboard_error)(void);
+    uint32_t (*clipboard_sequence)(void);
+    im_host_result (*default_clip_set)(IM_CONTEXT void *, const char *, size_t);
+    im_host_result (*default_clip_get)(IM_CONTEXT void *, char *, size_t, size_t *);
+    im_status (*clip_start_thread)(im_thread **, void (*)(IM_CONTEXT void *), IM_CONTEXT void *);
+    im_status (*clip_cond_wait_ms)(im_cond *, im_mutex *, uint32_t);
+    bool (*clip_try_set)(im_window *, const char *, size_t, uint32_t, const volatile int32_t *, bool *);
+    bool (*clip_try_get)(im_window *, uint32_t, size_t, char *, size_t, size_t *, const volatile int32_t *);
+    ClipRetry clip;
+    const char *clip_notice_keep;
+    ClipJob *cancelled_copy;
+    ClipWorker *clip_worker;
+    bool switching_small;
     /* At most one UTF-8 group separator (15 bytes) per digit (7 bytes). */
     char shown[22 * (NUM_TEXT_MAX + STD_ENTRY_DIGITS + 1)], expression[22 * (HISTORY_EXPR_MAX + 2)];
 } Calculator;
@@ -312,5 +352,15 @@ void calculator_message(im_window *window, NoticeKind kind, const char *text);
 void calculator_clipboard(im_window *window, bool paste);
 void calculator_copy_text(im_window *window, const char *text);
 void calculator_copy_value(im_window *window, const Num *value);
+void calculator_schedule_next(im_window *w);
+bool clipboard_pending(const Calculator *a);
+bool clipboard_next_deadline_ms(const Calculator *a, uint32_t now_ms, uint32_t *out_delay_ms);
+bool clipboard_tick(im_window *window, uint32_t now_ms);
+void clipboard_cancel(Calculator *a);
+void clipboard_cancel_paste(Calculator *a);
+void clipboard_check_paste_context(Calculator *a);
+void clipboard_on_schedule_failed(im_window *window);
+void clipboard_free(Calculator *a);
+int calculator_clip_workers_live(void);
 bool result_menu_input(im_window *w, const im_event *e, bool over_result);
 void result_menu_cancel(Calculator *a);

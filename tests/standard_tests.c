@@ -11,12 +11,16 @@
 #include "guide_fixture.h"
 
 static int failures, reads, writes;
+static uint32_t test_clip_seq = 1u;
 static char clipboard[230000];
 static bool busy;
 static int busy_attempts;
 static im_clipboard_error test_clip_err = IM_CLIPBOARD_ERR_BUSY;
 static im_clipboard_error test_clipboard_error(void) {
     return test_clip_err;
+}
+static uint32_t test_clipboard_sequence(void) {
+    return test_clip_seq;
 }
 #define TEST(x)                                                                                              \
     do {                                                                                                     \
@@ -47,6 +51,7 @@ static im_host_result write_text(void *ctx, const char *buf, size_t n) {
     }
     if (busy || n >= sizeof clipboard) return IM_HOST_FAILED;
     txt_set(clipboard, sizeof clipboard, buf);
+    test_clip_seq++;
     return IM_HOST_OK;
 }
 static void key(im_window *w, int vk, int mods) {
@@ -1380,6 +1385,8 @@ static void partial_redraw(int theme) {
     a.invalidate = collect;
     a.set_minimum = a.set_client = take_size;
     a.host.clipboard_set_utf8 = write_text;
+    a.clipboard_sequence = test_clipboard_sequence;
+    test_clip_seq = 1u;
     const int scales[] = {100, 125, 200, 300, 150};
     int before = failures;
     /* With and without the backdrop, active and inactive, each at every scale. */
@@ -1429,6 +1436,8 @@ static void partial_small(int theme) {
     a.invalidate = collect;
     a.set_minimum = a.set_client = take_size;
     a.host.clipboard_set_utf8 = write_text;
+    a.clipboard_sequence = test_clipboard_sequence;
+    test_clip_seq = 1u;
     const int scales[] = {100, 125, 150, 200, 300};
     int before = failures;
     TEST(calculator_switch(&w, SMALL_PAGE));
@@ -1534,6 +1543,8 @@ static void guide_window_keys(void) {
     a.schedule = schedule;
     a.host.clipboard_set_utf8 = write_text;
     a.host.clipboard_get_utf8 = read_text;
+    a.clipboard_sequence = test_clipboard_sequence;
+    test_clip_seq = 1u;
     txt_set(clipboard, sizeof clipboard, "7");
     int copies = writes, pastes = reads;
     TEST(sizeof named / sizeof *named >= 21);
@@ -2114,6 +2125,8 @@ static void erase_tests(void) {
     a.host.now_ms = test_time;
     a.schedule = schedule;
     a.host.clipboard_set_utf8 = write_text;
+    a.clipboard_sequence = test_clipboard_sequence;
+    test_clip_seq = 1u;
     type(&w, "123");
     click(&w, RESULT);
     TEST(requested == 900 && a.notice);
@@ -2679,6 +2692,8 @@ static void small_goes_on(void) {
     one.schedule = two.schedule = schedule;
     one.host.clipboard_set_utf8 = two.host.clipboard_set_utf8 = write_text;
     one.host.clipboard_get_utf8 = two.host.clipboard_get_utf8 = read_text;
+    one.clipboard_sequence = two.clipboard_sequence = test_clipboard_sequence;
+    test_clip_seq = 1u;
     for (size_t i = 0; i < sizeof sums / sizeof *sums; i++) {
         std_key(&one.calc, STD_KEY_C);
         std_key(&two.calc, STD_KEY_C);
@@ -2774,6 +2789,8 @@ static void small_keys(void) {
     }
     a.schedule = schedule;
     a.host.clipboard_set_utf8 = write_text;
+    a.clipboard_sequence = test_clipboard_sequence;
+    test_clip_seq = 1u;
     TEST(calculator_small(&w, true) && pad_count(PAD_SMALL) == (int)(sizeof does / sizeof *does));
     for (int device = 0; device < 3; device++) {
         for (int i = 0; i < pad_count(PAD_SMALL); i++) {
@@ -2967,6 +2984,8 @@ static void small_tests(void) {
     }
     a.host.clipboard_set_utf8 = write_text;
     a.host.clipboard_get_utf8 = read_text;
+    a.clipboard_sequence = test_clipboard_sequence;
+    test_clip_seq = 1u;
     TEST(im_window_open(&w, false));
     if (!w.state) {
         calculator_free(&a);
@@ -3145,6 +3164,8 @@ static void clipboard_tests(void) {
     }
     a.host.clipboard_set_utf8 = write_text;
     a.host.clipboard_get_utf8 = read_text;
+    a.clipboard_sequence = test_clipboard_sequence;
+    test_clip_seq = 1u;
     a.host.now_ms = test_time;
     a.schedule = schedule;
     clock_ms = 5000;
@@ -3370,12 +3391,25 @@ static void clipboard_tests(void) {
         int *attempts = paste ? &reads : &writes;
         int start = *attempts;
         txt_set(clipboard, sizeof clipboard, "42");
-        busy_attempts = 4;
+        busy_attempts = 100;
         key(&w, paste ? 'V' : 'C', IM_MOD_CTRL);
-        TEST(*attempts == start + 3 && a.notice && txt_eq(a.shown, "7") && txt_eq(clipboard, "42"));
+        TEST(*attempts == start + 1 && clipboard_pending(&a) && !a.notice && txt_eq(a.shown, "7") &&
+             txt_eq(clipboard, "42"));
+        for (int t = 0; t < 62; t++) {
+            clock_ms += 25;
+            calculator_tick(&w);
+        }
+        TEST(!clipboard_pending(&a) && a.notice && txt_eq(a.shown, "7") && txt_eq(clipboard, "42"));
+        int after_exhaust = *attempts;
         busy_attempts = 2;
         key(&w, paste ? 'V' : 'C', IM_MOD_CTRL);
-        TEST(*attempts == start + 6 && (paste ? txt_eq(a.shown, "42") : txt_eq(clipboard, "7")));
+        TEST(*attempts == after_exhaust + 1 && clipboard_pending(&a));
+        for (int t = 0; t < 2; t++) {
+            clock_ms += 25;
+            calculator_tick(&w);
+        }
+        TEST(!clipboard_pending(&a) && *attempts == after_exhaust + 3 &&
+             (paste ? txt_eq(a.shown, "42") : txt_eq(clipboard, "7")));
     }
     /* Post-clear publication loss is reported distinctly and never retried. */
     busy = true;
@@ -3413,6 +3447,709 @@ static void clipboard_tests(void) {
     calculator_free(&a);
     reads = writes = 0;
     clock_ms = 0;
+}
+
+typedef struct ClipAsyncTestCtx {
+    int announce_count;
+    char last_announce[64];
+    int schedule_calls;
+    bool schedule_fail;
+    int schedule_fail_count;
+} ClipAsyncTestCtx;
+
+static ClipAsyncTestCtx g_ca;
+
+static im_host_result ca_announce(void *ctx, const char *text) {
+    (void)ctx;
+    g_ca.announce_count++;
+    txt_set(g_ca.last_announce, sizeof g_ca.last_announce, text ? text : "");
+    return IM_HOST_OK;
+}
+
+static bool ca_schedule(im_window *w, uint32_t delay) {
+    (void)w;
+    g_ca.schedule_calls++;
+    requested = delay;
+    if (g_ca.schedule_fail) return false;
+    if (g_ca.schedule_fail_count > 0) {
+        g_ca.schedule_fail_count--;
+        return false;
+    }
+    return true;
+}
+
+static im_status ca_fail_start_thread(im_thread **thread, void (*routine)(IM_CONTEXT void *), IM_CONTEXT void *ctx) {
+    (void)thread;
+    (void)routine;
+    (void)ctx;
+    return IM_ERR_NO_RESOURCES;
+}
+
+static im_status ca_fail_cond_wait(im_cond *cond, im_mutex *lock, uint32_t ms) {
+    (void)cond;
+    (void)lock;
+    (void)ms;
+    return IM_ERR_NOT_OWNER;
+}
+
+typedef struct ClipWorkerGate {
+    im_mutex lock;
+    im_cond ev;
+    bool hold;
+    int entered;
+    int set_calls;
+    int get_calls;
+    bool ret_ok;
+    bool commit_val;
+    bool publish;
+    im_clipboard_error err;
+    char last_set[256];
+    char paste_text[256];
+} ClipWorkerGate;
+
+static ClipWorkerGate g_cw;
+
+static im_clipboard_error cw_last_err(void) {
+    return (im_clipboard_error)__atomic_load_n(&g_cw.err, __ATOMIC_ACQUIRE);
+}
+
+static bool cw_try_set(im_window *w, const char *text, size_t len, uint32_t expected_seq,
+                       const volatile int32_t *cancel, bool *out_committed) {
+    (void)w;
+    (void)expected_seq;
+    (void)cancel;
+    im_mutex_lock(&g_cw.lock);
+    g_cw.entered++;
+    g_cw.set_calls++;
+    im_cond_broadcast(&g_cw.ev);
+    while (g_cw.hold) im_cond_wait(&g_cw.ev, &g_cw.lock);
+    if (out_committed) *out_committed = g_cw.commit_val;
+    if (g_cw.publish && text && len < sizeof g_cw.last_set) {
+        memcpy(g_cw.last_set, text, len);
+        g_cw.last_set[len] = 0;
+    }
+    bool ok = g_cw.ret_ok;
+    im_cond_broadcast(&g_cw.ev);
+    im_mutex_unlock(&g_cw.lock);
+    return ok;
+}
+
+static bool cw_try_get(im_window *w, uint32_t expected_seq, size_t max_bytes,
+                       char *out, size_t cap, size_t *out_len, const volatile int32_t *cancel) {
+    (void)w;
+    (void)expected_seq;
+    (void)max_bytes;
+    (void)cancel;
+    im_mutex_lock(&g_cw.lock);
+    g_cw.entered++;
+    g_cw.get_calls++;
+    im_cond_broadcast(&g_cw.ev);
+    while (g_cw.hold) im_cond_wait(&g_cw.ev, &g_cw.lock);
+    bool ok = g_cw.ret_ok;
+    if (ok && out && cap > 0) {
+        size_t n = txt_len(g_cw.paste_text);
+        if (n >= cap) ok = false;
+        else {
+            memcpy(out, g_cw.paste_text, n + 1);
+            if (out_len) *out_len = n;
+        }
+    }
+    im_cond_broadcast(&g_cw.ev);
+    im_mutex_unlock(&g_cw.lock);
+    return ok;
+}
+
+static bool cw_wait_entered(int target, uint32_t timeout_ms) {
+    uint32_t loops = timeout_ms / 5u + 1u;
+    for (uint32_t i = 0; i < loops; i++) {
+        im_mutex_lock(&g_cw.lock);
+        bool hit = g_cw.entered >= target;
+        im_mutex_unlock(&g_cw.lock);
+        if (hit) return true;
+        im_thread_sleep_ms(5);
+    }
+    return false;
+}
+
+static void cw_reset(bool hold, bool ret_ok, bool commit_val, bool publish, im_clipboard_error err) {
+    im_mutex_lock(&g_cw.lock);
+    g_cw.hold = hold;
+    g_cw.entered = 0;
+    g_cw.set_calls = 0;
+    g_cw.get_calls = 0;
+    g_cw.ret_ok = ret_ok;
+    g_cw.commit_val = commit_val;
+    g_cw.publish = publish;
+    __atomic_store_n(&g_cw.err, err, __ATOMIC_RELEASE);
+    g_cw.last_set[0] = 0;
+    im_mutex_unlock(&g_cw.lock);
+}
+
+static bool ca_init_stub(Calculator *a, im_window *w) {
+    if (!calculator_init(a, w)) return false;
+    g_ca = (ClipAsyncTestCtx){0};
+    reads = writes = 0;
+    busy = false;
+    busy_attempts = 0;
+    test_clip_err = IM_CLIPBOARD_ERR_BUSY;
+    test_clip_seq = 1u;
+    clock_ms = 10000;
+    requested = 0;
+    a->host.clipboard_set_utf8 = write_text;
+    a->host.clipboard_get_utf8 = read_text;
+    a->host.announce = ca_announce;
+    a->host.now_ms = test_time;
+    a->clipboard_error = test_clipboard_error;
+    a->clipboard_sequence = test_clipboard_sequence;
+    a->schedule = ca_schedule;
+    a->invalidate = collect;
+    return true;
+}
+
+static void ca_tick_n(im_window *w, int n, uint32_t step_ms) {
+    for (int i = 0; i < n; i++) {
+        clock_ms += step_ms;
+        w->tick(w);
+    }
+}
+
+static void clipboard_async_tests(void) {
+    g_cw.lock = (im_mutex)IM_MUTEX_INIT;
+    g_cw.ev = (im_cond)IM_COND_INIT;
+
+    /* 1. start_seq == 0u refuses copy immediately on attempt 1 without writing or retrying. */
+    {
+        Calculator a;
+        im_window w;
+        TEST(ca_init_stub(&a, &w));
+        type(&w, "42");
+        txt_set(clipboard, sizeof clipboard, "keep");
+        test_clip_seq = 0u;
+        key(&w, 'C', IM_MOD_CTRL);
+        TEST(writes == 0 && !clipboard_pending(&a) && a.notice &&
+             txt_eq(a.notice, "Copy failed. Try again.") && txt_eq(clipboard, "keep") &&
+             g_ca.announce_count == 1 && txt_eq(g_ca.last_announce, "Copy failed. Try again."));
+        test_clip_seq = 1u;
+        calculator_free(&a);
+    }
+
+    /* 2. Intervening clipboard publication (test_clip_seq++) aborts copy and paste retries cleanly. */
+    {
+        Calculator a;
+        im_window w;
+        TEST(ca_init_stub(&a, &w));
+        type(&w, "10+5");
+        txt_set(clipboard, sizeof clipboard, "old");
+        busy_attempts = 10;
+        key(&w, 'C', IM_MOD_CTRL);
+        TEST(clipboard_pending(&a) && writes == 1);
+        txt_set(clipboard, sizeof clipboard, "newer-user-copy");
+        test_clip_seq++;
+        busy_attempts = 0;
+        ca_tick_n(&w, 1, 25);
+        TEST(!clipboard_pending(&a) && writes == 1 && txt_eq(clipboard, "newer-user-copy") &&
+             a.notice && txt_eq(a.notice, "Copy failed. Try again."));
+
+        a.notice = NULL;
+        busy_attempts = 10;
+        key(&w, 'V', IM_MOD_CTRL);
+        TEST(clipboard_pending(&a) && reads == 1);
+        txt_set(clipboard, sizeof clipboard, "999");
+        test_clip_seq++;
+        busy_attempts = 0;
+        ca_tick_n(&w, 1, 25);
+        TEST(!clipboard_pending(&a) && reads == 1 && txt_eq(a.shown, "5") &&
+             a.calc.pending == STD_OP_ADD && a.notice && txt_eq(a.notice, "Paste unavailable"));
+        calculator_free(&a);
+    }
+
+    /* 3. Delayed tick past deadline_ms emits ONE terminal notice; extra tick emits zero more. */
+    {
+        Calculator a;
+        im_window w;
+        TEST(ca_init_stub(&a, &w));
+        type(&w, "77");
+        busy_attempts = 100;
+        key(&w, 'C', IM_MOD_CTRL);
+        TEST(clipboard_pending(&a) && !a.notice && g_ca.announce_count == 0);
+        ca_tick_n(&w, 1, 1600);
+        TEST(!clipboard_pending(&a) && a.notice && txt_eq(a.notice, "Copy failed. Try again."));
+        int ann_after = g_ca.announce_count;
+        a.notice = NULL;
+        ca_tick_n(&w, 1, 25);
+        TEST(!clipboard_pending(&a) && !a.notice && g_ca.announce_count == ann_after);
+
+        busy_attempts = 100;
+        key(&w, 'V', IM_MOD_CTRL);
+        TEST(clipboard_pending(&a) && !a.notice);
+        ca_tick_n(&w, 1, 1600);
+        TEST(!clipboard_pending(&a) && a.notice && txt_eq(a.notice, "Paste unavailable") && txt_eq(a.shown, "77"));
+        ann_after = g_ca.announce_count;
+        a.notice = NULL;
+        ca_tick_n(&w, 1, 25);
+        TEST(!clipboard_pending(&a) && !a.notice && g_ca.announce_count == ann_after);
+        calculator_free(&a);
+    }
+
+    /* 4. Idle completion + notice expiry + invalidate + exact im_host_announce counts. */
+    {
+        Calculator a;
+        im_window w;
+        TEST(ca_init_stub(&a, &w));
+        type(&w, "123");
+        busy_attempts = 2;
+        key(&w, 'C', IM_MOD_CTRL);
+        TEST(clipboard_pending(&a) && g_ca.announce_count == 0);
+        ca_tick_n(&w, 1, 25);
+        TEST(clipboard_pending(&a) && g_ca.announce_count == 0);
+        part_count = 0;
+        ca_tick_n(&w, 1, 25);
+        TEST(!clipboard_pending(&a) && a.notice && txt_eq(a.notice, "Copied") &&
+             txt_eq(clipboard, "123") && g_ca.announce_count == 1 &&
+             txt_eq(g_ca.last_announce, "Copied") && part_count > 0);
+        part_count = 0;
+        ca_tick_n(&w, 1, 900);
+        TEST(!a.notice && part_count > 0 && g_ca.announce_count == 1);
+
+        txt_set(clipboard, sizeof clipboard, "456");
+        busy_attempts = 2;
+        key(&w, 'V', IM_MOD_CTRL);
+        TEST(clipboard_pending(&a) && g_ca.announce_count == 1);
+        ca_tick_n(&w, 1, 25);
+        TEST(clipboard_pending(&a) && g_ca.announce_count == 1);
+        part_count = 0;
+        ca_tick_n(&w, 1, 25);
+        TEST(!clipboard_pending(&a) && txt_eq(a.shown, "456") &&
+             g_ca.announce_count == 2 && txt_eq(g_ca.last_announce, "Pasted") && part_count > 0);
+        calculator_free(&a);
+    }
+
+    /* 5. Timer failure recovery (initial arm and mid-retry) via clipboard_on_schedule_failed. */
+    {
+        Calculator a;
+        im_window w;
+        TEST(ca_init_stub(&a, &w));
+        type(&w, "55");
+        busy_attempts = 10;
+        g_ca.schedule_fail = true;
+        key(&w, 'C', IM_MOD_CTRL);
+        TEST(!clipboard_pending(&a) && a.notice && txt_eq(a.notice, "Copy failed. Try again."));
+
+        g_ca.schedule_fail = false;
+        a.notice = NULL;
+        busy_attempts = 10;
+        key(&w, 'V', IM_MOD_CTRL);
+        TEST(clipboard_pending(&a));
+        g_ca.schedule_fail_count = 2;
+        ca_tick_n(&w, 1, 25);
+        TEST(!clipboard_pending(&a) && a.notice && txt_eq(a.notice, "Paste unavailable"));
+        calculator_free(&a);
+    }
+
+    /* 6. Worker failure recovery: thread start failure and cond_wait_ms fallback. */
+    {
+        Calculator a;
+        im_window w;
+        TEST(ca_init_stub(&a, &w));
+        a.host.clipboard_set_utf8 = a.default_clip_set;
+        a.host.clipboard_get_utf8 = a.default_clip_get;
+        a.clipboard_error = cw_last_err;
+        cw_reset(false, true, true, true, IM_CLIPBOARD_OK);
+        a.clip_try_set = cw_try_set;
+        a.clip_try_get = cw_try_get;
+        a.clip_start_thread = ca_fail_start_thread;
+        type(&w, "88");
+        key(&w, 'C', IM_MOD_CTRL);
+        TEST(!clipboard_pending(&a) && calculator_clip_workers_live() == 0 &&
+             a.notice && txt_eq(a.notice, "Copy failed. Try again."));
+
+        a.clip_start_thread = im_thread_start;
+        a.clip_cond_wait_ms = ca_fail_cond_wait;
+        a.notice = NULL;
+        cw_reset(true, true, true, true, IM_CLIPBOARD_OK);
+        key(&w, 'C', IM_MOD_CTRL);
+        TEST(cw_wait_entered(1, 2000) && clipboard_pending(&a));
+        im_mutex_lock(&g_cw.lock);
+        g_cw.hold = false;
+        im_cond_broadcast(&g_cw.ev);
+        im_mutex_unlock(&g_cw.lock);
+        bool finished = false;
+        for (int i = 0; i < 40 && !finished; i++) {
+            im_thread_sleep_ms(5);
+            clock_ms += 25;
+            w.tick(&w);
+            finished = !clipboard_pending(&a);
+        }
+        TEST(finished && a.notice && txt_eq(a.notice, "Copied") && txt_eq(g_cw.last_set, "88"));
+        calculator_free(&a);
+        for (int i = 0; i < 200 && calculator_clip_workers_live() > 0; i++) im_thread_sleep_ms(10);
+        TEST(calculator_clip_workers_live() == 0);
+    }
+
+    /* 7. Irreversible copy commit point (out_committed) on real ClipWorker. */
+    {
+        Calculator a;
+        im_window w;
+        TEST(ca_init_stub(&a, &w));
+        a.host.clipboard_set_utf8 = a.default_clip_set;
+        a.host.clipboard_get_utf8 = a.default_clip_get;
+        a.clipboard_error = cw_last_err;
+        a.clip_try_set = cw_try_set;
+        a.clip_try_get = cw_try_get;
+        type(&w, "314");
+
+        /* 7a. Pre-clear cancel (committed=false, ERR_CANCELLED) emits zero Clipboard cleared message. */
+        cw_reset(true, false, false, false, IM_CLIPBOARD_ERR_CANCELLED);
+        key(&w, 'C', IM_MOD_CTRL);
+        TEST(cw_wait_entered(1, 2000) && clipboard_pending(&a));
+        key(&w, 27, 0);
+        TEST(!clipboard_pending(&a) && a.cancelled_copy != NULL && !a.notice);
+        im_mutex_lock(&g_cw.lock);
+        g_cw.hold = false;
+        im_cond_broadcast(&g_cw.ev);
+        im_mutex_unlock(&g_cw.lock);
+        for (int i = 0; i < 40 && a.cancelled_copy != NULL; i++) {
+            im_thread_sleep_ms(5);
+            clock_ms += 25;
+            w.tick(&w);
+        }
+        TEST(a.cancelled_copy == NULL && !a.notice && txt_eq(a.shown, "314"));
+
+        /* 7b. Post-clear loss (committed=true, ERR_LOST) racing Escape emits distinct cleared notice. */
+        cw_reset(true, false, true, false, IM_CLIPBOARD_ERR_LOST);
+        key(&w, 'C', IM_MOD_CTRL);
+        TEST(cw_wait_entered(1, 2000) && clipboard_pending(&a));
+        key(&w, 27, 0);
+        TEST(!clipboard_pending(&a) && a.cancelled_copy != NULL);
+        im_mutex_lock(&g_cw.lock);
+        g_cw.hold = false;
+        im_cond_broadcast(&g_cw.ev);
+        im_mutex_unlock(&g_cw.lock);
+        for (int i = 0; i < 40 && a.cancelled_copy != NULL; i++) {
+            im_thread_sleep_ms(5);
+            clock_ms += 25;
+            w.tick(&w);
+        }
+        TEST(a.cancelled_copy == NULL && a.notice &&
+             txt_eq(a.notice, "Clipboard cleared; copy failed. Try again."));
+
+        /* 7c. Post-clear loss racing deadline emits distinct cleared notice. */
+        a.notice = NULL;
+        cw_reset(true, false, true, false, IM_CLIPBOARD_ERR_LOST);
+        key(&w, 'C', IM_MOD_CTRL);
+        TEST(cw_wait_entered(1, 2000) && clipboard_pending(&a));
+        ca_tick_n(&w, 1, 1600);
+        TEST(!clipboard_pending(&a) && a.cancelled_copy != NULL);
+        im_mutex_lock(&g_cw.lock);
+        g_cw.hold = false;
+        im_cond_broadcast(&g_cw.ev);
+        im_mutex_unlock(&g_cw.lock);
+        for (int i = 0; i < 40 && a.cancelled_copy != NULL; i++) {
+            im_thread_sleep_ms(5);
+            clock_ms += 25;
+            w.tick(&w);
+        }
+        TEST(a.cancelled_copy == NULL && a.notice &&
+             txt_eq(a.notice, "Clipboard cleared; copy failed. Try again."));
+
+        calculator_free(&a);
+        for (int i = 0; i < 200 && calculator_clip_workers_live() > 0; i++) im_thread_sleep_ms(10);
+        TEST(calculator_clip_workers_live() == 0);
+    }
+
+    /* 8. Overlapping superseding copy jobs on real ClipWorker deliver only the newest ("333"). */
+    {
+        Calculator a;
+        im_window w;
+        TEST(ca_init_stub(&a, &w));
+        a.host.clipboard_set_utf8 = a.default_clip_set;
+        a.host.clipboard_get_utf8 = a.default_clip_get;
+        a.clipboard_error = cw_last_err;
+        a.clip_try_set = cw_try_set;
+        a.clip_try_get = cw_try_get;
+        cw_reset(true, true, true, true, IM_CLIPBOARD_OK);
+        calculator_copy_text(&w, "111");
+        TEST(cw_wait_entered(1, 2000) && clipboard_pending(&a));
+        calculator_copy_text(&w, "222");
+        calculator_copy_text(&w, "333");
+        im_mutex_lock(&g_cw.lock);
+        g_cw.hold = false;
+        im_cond_broadcast(&g_cw.ev);
+        im_mutex_unlock(&g_cw.lock);
+        bool done = false;
+        for (int i = 0; i < 60 && !done; i++) {
+            im_thread_sleep_ms(5);
+            clock_ms += 25;
+            w.tick(&w);
+            done = !clipboard_pending(&a);
+        }
+        TEST(done && a.notice && txt_eq(a.notice, "Copied") && txt_eq(g_cw.last_set, "333"));
+        calculator_free(&a);
+        for (int i = 0; i < 200 && calculator_clip_workers_live() > 0; i++) im_thread_sleep_ms(10);
+        TEST(calculator_clip_workers_live() == 0);
+    }
+
+    /* 9. Full cancellation matrix + extra tick + continued calculation. */
+    {
+        Calculator a;
+        im_window w;
+        TEST(ca_init_stub(&a, &w));
+
+        /* Focus loss cancels paste. */
+        type(&w, "12+");
+        busy_attempts = 10;
+        key(&w, 'V', IM_MOD_CTRL);
+        TEST(clipboard_pending(&a));
+        w.event(&w, &(im_event){.kind = IM_WINDOW_FOCUS_LOST});
+        TEST(!clipboard_pending(&a));
+        busy_attempts = 0;
+        ca_tick_n(&w, 1, 25);
+        TEST(txt_eq(a.shown, "12"));
+
+        /* Deactivation cancels copy. */
+        busy_attempts = 10;
+        key(&w, 'C', IM_MOD_CTRL);
+        TEST(clipboard_pending(&a));
+        w.event(&w, &(im_event){.kind = IM_WINDOW_ACTIVE_CHANGED, .active = false});
+        TEST(!clipboard_pending(&a));
+        busy_attempts = 0;
+        ca_tick_n(&w, 1, 25);
+
+        /* Number format change cancels retry. */
+        busy_attempts = 10;
+        key(&w, 'V', IM_MOD_CTRL);
+        TEST(clipboard_pending(&a));
+        w.event(&w, &(im_event){.kind = IM_NUMBER_FORMAT_CHANGED});
+        TEST(!clipboard_pending(&a));
+        busy_attempts = 0;
+        ca_tick_n(&w, 1, 25);
+
+        /* Escape precedence: result menu > held press > pending retry > Clear. */
+        key(&w, 27, 0);
+        type(&w, "98");
+        busy_attempts = 10;
+        key(&w, 'C', IM_MOD_CTRL);
+        TEST(clipboard_pending(&a));
+        PadRect rr;
+        TEST(calculator_bounds(&a, RESULT, &rr));
+        im_event rdn = {.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_SECONDARY,
+                        .x = rr.x + rr.w / 2, .y = rr.y + rr.h / 2};
+        w.event(&w, &rdn);
+        rdn.kind = IM_POINTER_UP;
+        w.event(&w, &rdn);
+        TEST(a.result_menu && a.result_menu->menu.depth > 0 && clipboard_pending(&a));
+        key(&w, 27, 0); /* 1st Esc closes result menu */
+        TEST((!a.result_menu || !a.result_menu->menu.depth) && clipboard_pending(&a));
+        point(&w, 8, IM_POINTER_DOWN);
+        TEST(a.down == 8 && clipboard_pending(&a));
+        key(&w, 27, 0); /* 2nd Esc releases held button */
+        TEST(a.down == NO_CONTROL && clipboard_pending(&a));
+        key(&w, 27, 0); /* 3rd Esc cancels retry without clearing operand */
+        TEST(!clipboard_pending(&a) && txt_eq(a.shown, "98"));
+        key(&w, 27, 0); /* 4th Esc clears operand */
+        TEST(txt_eq(a.shown, "0"));
+
+        /* No-op calculator_switch keeps retry; accepted switch cancels it. */
+        type(&w, "64");
+        busy_attempts = 10;
+        key(&w, 'C', IM_MOD_CTRL);
+        TEST(clipboard_pending(&a));
+        TEST(calculator_switch(&w, STANDARD_PAGE) && clipboard_pending(&a));
+        TEST(calculator_switch(&w, SCIENTIFIC_PAGE) && !clipboard_pending(&a));
+
+        /* Accepted calculator_small cancels retry. */
+        TEST(calculator_switch(&w, STANDARD_PAGE));
+        type(&w, "31");
+        busy_attempts = 10;
+        key(&w, 'C', IM_MOD_CTRL);
+        TEST(clipboard_pending(&a));
+        TEST(calculator_small(&w, true) && !clipboard_pending(&a));
+        TEST(calculator_small(&w, false));
+
+        /* Typing cancels pending paste, but pending copy preserves original snapshot. */
+        key(&w, 27, 0);
+        type(&w, "5");
+        txt_set(clipboard, sizeof clipboard, "999");
+        busy_attempts = 10;
+        key(&w, 'V', IM_MOD_CTRL);
+        TEST(clipboard_pending(&a));
+        type(&w, "6");
+        TEST(!clipboard_pending(&a) && txt_eq(a.shown, "56"));
+        busy_attempts = 0;
+        ca_tick_n(&w, 1, 25);
+        TEST(txt_eq(a.shown, "56"));
+
+        txt_set(clipboard, sizeof clipboard, "before");
+        int w0 = writes;
+        busy_attempts = 1;
+        key(&w, 'C', IM_MOD_CTRL);
+        TEST(clipboard_pending(&a) && writes == w0 + 1);
+        type(&w, "7");
+        TEST(clipboard_pending(&a) && txt_eq(a.shown, "567"));
+        ca_tick_n(&w, 1, 25);
+        TEST(!clipboard_pending(&a) && txt_eq(clipboard, "56") && txt_eq(a.shown, "567"));
+
+        /* Scientific caret move and angle switch cancel pending paste. */
+        TEST(calculator_switch(&w, SCIENTIFIC_PAGE));
+        key(&w, 27, 0);
+        type(&w, "12+");
+        busy_attempts = 10;
+        key(&w, 'V', IM_MOD_CTRL);
+        TEST(clipboard_pending(&a));
+        key(&w, 37, 0); /* Left */
+        TEST(!clipboard_pending(&a));
+        busy_attempts = 10;
+        key(&w, 'V', IM_MOD_CTRL);
+        TEST(clipboard_pending(&a));
+        click(&w, PAGE_ACTION); /* DEG -> RAD */
+        TEST(!clipboard_pending(&a));
+
+        /* Programmer base, word size, and signedness changes cancel pending paste. */
+        TEST(calculator_switch(&w, PROGRAMMER_PAGE));
+        key(&w, 117, 0); /* DEC */
+        key(&w, 27, 0);
+        type(&w, "10");
+        busy_attempts = 10;
+        key(&w, 'V', IM_MOD_CTRL);
+        TEST(clipboard_pending(&a));
+        key(&w, 116, 0); /* HEX */
+        TEST(!clipboard_pending(&a));
+        busy_attempts = 10;
+        key(&w, 'V', IM_MOD_CTRL);
+        TEST(clipboard_pending(&a));
+        click(&w, PROG_WORD_SIZE);
+        key(&w, 40, 0);
+        key(&w, 13, 0);
+        TEST(!clipboard_pending(&a));
+        busy_attempts = 10;
+        key(&w, 'V', IM_MOD_CTRL);
+        TEST(clipboard_pending(&a));
+        click(&w, PROG_SIGNED);
+        TEST(!clipboard_pending(&a));
+
+        /* History recall cancels pending paste. */
+        TEST(calculator_switch(&w, STANDARD_PAGE));
+        history_clear(&a.history);
+        key(&w, 27, 0);
+        type(&w, "2+3=");
+        TEST(history_count(&a.history) == 1);
+        a.pane.open = true;
+        a.pane.tab = PANE_TAB_HISTORY;
+        calculator_bump_list(&a);
+        side_pane_on_list_mutation(&w);
+        busy_attempts = 10;
+        key(&w, 'V', IM_MOD_CTRL);
+        TEST(clipboard_pending(&a));
+        a.pane.has_focus = true;
+        a.pane.focus_part = PANE_PART_ENTRY;
+        a.pane.focus_index = 0;
+        key(&w, 13, 0);
+        TEST(!clipboard_pending(&a));
+        a.pane.has_focus = false;
+        a.pane.open = false;
+
+        /* Newer request supersedes older request. */
+        txt_set(clipboard, sizeof clipboard, "77");
+        busy_attempts = 10;
+        key(&w, 'C', IM_MOD_CTRL);
+        TEST(clipboard_pending(&a) && a.clip.paste == false);
+        busy_attempts = 1;
+        key(&w, 'V', IM_MOD_CTRL);
+        TEST(clipboard_pending(&a) && a.clip.paste == true);
+        ca_tick_n(&w, 1, 25);
+        TEST(!clipboard_pending(&a) && txt_eq(a.shown, "77"));
+
+        /* Continued calculation works cleanly. */
+        type(&w, "+3=");
+        TEST(txt_eq(a.shown, "80"));
+        calculator_free(&a);
+    }
+
+    /* 10. Executable Scientific undo/redo checks after async paste success vs refusal/cancel/OOM. */
+    {
+        Calculator a;
+        im_window w;
+        TEST(ca_init_stub(&a, &w));
+        TEST(calculator_switch(&w, SCIENTIFIC_PAGE));
+        key(&w, 27, 0);
+        type(&w, "9+9");
+        key(&w, 27, 0); /* seed undo */
+        type(&w, "2+");
+        size_t uc0 = scientific_undo_count(&a), rc0 = scientific_redo_count(&a);
+        char top0[SCI_MAX_EXPRESSION + 1];
+        TEST(scientific_undo_top(&a) != NULL);
+        txt_set(top0, sizeof top0, scientific_undo_top(&a)->text);
+
+        /* Busy timeout refusal leaves undo/redo unchanged. */
+        txt_set(clipboard, sizeof clipboard, "7");
+        busy_attempts = 100;
+        key(&w, 'V', IM_MOD_CTRL);
+        TEST(clipboard_pending(&a));
+        ca_tick_n(&w, 1, 1600);
+        TEST(!clipboard_pending(&a) && scientific_undo_count(&a) == uc0 &&
+             scientific_redo_count(&a) == rc0 && scientific_undo_top(&a) &&
+             txt_eq(scientific_undo_top(&a)->text, top0));
+
+        /* Cancel leaves undo/redo unchanged. */
+        busy_attempts = 10;
+        key(&w, 'V', IM_MOD_CTRL);
+        TEST(clipboard_pending(&a));
+        key(&w, 27, 0);
+        TEST(!clipboard_pending(&a) && scientific_undo_count(&a) == uc0 &&
+             scientific_redo_count(&a) == rc0 && scientific_undo_top(&a) &&
+             txt_eq(scientific_undo_top(&a)->text, top0));
+
+        /* OOM on paste buffer leaves undo/redo unchanged. */
+        busy_attempts = 0;
+        calc_fail_allocation(1, true);
+        key(&w, 'V', IM_MOD_CTRL);
+        calc_fail_allocation(0, false);
+        TEST(!clipboard_pending(&a) && scientific_undo_count(&a) == uc0 &&
+             scientific_redo_count(&a) == rc0 && scientific_undo_top(&a) &&
+             txt_eq(scientific_undo_top(&a)->text, top0));
+
+        /* Async paste success pushes undo; Ctrl+Z restores "2+", Ctrl+Y reapplies "2+(7)". */
+        busy_attempts = 1;
+        key(&w, 'V', IM_MOD_CTRL);
+        TEST(clipboard_pending(&a));
+        ca_tick_n(&w, 1, 25);
+        TEST(!clipboard_pending(&a) && txt_eq(a.sci.text, "2+(7)") &&
+             scientific_undo_count(&a) == uc0 + 1);
+        key(&w, 'Z', IM_MOD_CTRL);
+        TEST(txt_eq(a.sci.text, "2+") && a.sci.caret == 2);
+        key(&w, 'Y', IM_MOD_CTRL);
+        TEST(txt_eq(a.sci.text, "2+(7)"));
+        calculator_free(&a);
+    }
+
+    /* 11. Bounded close with wedged external owner returns < 800 ms, releases cleanly, zero leaks. */
+    {
+        Calculator a;
+        im_window w;
+        TEST(calculator_init(&a, &w));
+        a.clipboard_sequence = test_clipboard_sequence;
+        a.clipboard_error = cw_last_err;
+        a.clip_try_set = cw_try_set;
+        a.clip_try_get = cw_try_get;
+        test_clip_seq = 1u;
+        cw_reset(true, false, false, false, IM_CLIPBOARD_ERR_BUSY);
+        key(&w, 'V', IM_MOD_CTRL);
+        TEST(cw_wait_entered(1, 2000) && clipboard_pending(&a));
+        uint64_t t0 = im_host_now_ms(&a.host);
+        calculator_free(&a);
+        uint64_t close_ms = im_host_now_ms(&a.host) - t0;
+        TEST(close_ms < 800);
+        im_mutex_lock(&g_cw.lock);
+        g_cw.hold = false;
+        im_cond_broadcast(&g_cw.ev);
+        im_mutex_unlock(&g_cw.lock);
+        for (int i = 0; i < 200 && calculator_clip_workers_live() > 0; i++) im_thread_sleep_ms(10);
+        TEST(calculator_clip_workers_live() == 0);
+    }
+
+    im_cond_destroy(&g_cw.ev);
+    im_mutex_destroy(&g_cw.lock);
+    TEST(calc_live_bytes() == 0 && im_window_open_count() == 0);
 }
 
 static int test_mon_x = 0, test_mon_w = 1920, test_mon_h = 1080;
@@ -3510,6 +4247,8 @@ static void pane_tests(void) {
     a.host.clipboard_get_utf8 = read_text;
     a.host.clipboard_set_utf8 = write_text;
     a.clipboard_error = test_clipboard_error;
+    a.clipboard_sequence = test_clipboard_sequence;
+    test_clip_seq = 1u;
     a.get_monitor = pane_test_monitor;
     a.host.now_ms = test_time;
     a.schedule = schedule;
@@ -4413,15 +5152,25 @@ static void pane_tests(void) {
     busy_attempts = 2;
     w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .x = copy_x, .y = copy_y});
     w.event(&w, &(im_event){.kind = IM_POINTER_UP, .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .x = copy_x, .y = copy_y});
+    TEST(clipboard_pending(&a) && a.calc.error == CALC_DIV_ZERO && txt_eq(clipboard, ""));
+    for (int t = 0; t < 2; t++) {
+        clock_ms += 25;
+        calculator_tick(&w);
+    }
     busy_attempts = 0;
-    TEST(a.calc.error == CALC_DIV_ZERO && txt_eq(clipboard, "20"));
+    TEST(!clipboard_pending(&a) && a.calc.error == CALC_DIV_ZERO && txt_eq(clipboard, "20"));
     a.notice = NULL;
     txt_set(clipboard, sizeof clipboard, "");
     busy = true;
     w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .x = copy_x, .y = copy_y});
     w.event(&w, &(im_event){.kind = IM_POINTER_UP, .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .x = copy_x, .y = copy_y});
+    TEST(clipboard_pending(&a));
+    for (int t = 0; t < 62; t++) {
+        clock_ms += 25;
+        calculator_tick(&w);
+    }
     busy = false;
-    TEST(a.calc.error == CALC_DIV_ZERO && a.notice != NULL && txt_eq(clipboard, ""));
+    TEST(!clipboard_pending(&a) && a.calc.error == CALC_DIV_ZERO && a.notice != NULL && txt_eq(clipboard, ""));
     /* Gap 3: Copy while editing preserves entering/shown; exact fraction, regional comma, negative, and 32-digit operand. */
     key(&w, 27, 0);
     type(&w, "987");
@@ -5104,6 +5853,89 @@ static bool iso_clipboard_is(im_window *w, const char *want) {
     return ok;
 }
 
+static uint64_t pump_until_clip_done(im_window *w, uint64_t timeout_ms) {
+    Calculator *a = w->user;
+    uint64_t start = im_host_now_ms(&a->host);
+    while (clipboard_pending(a)) {
+        uint64_t elapsed = im_host_now_ms(&a->host) - start;
+        if (elapsed >= timeout_ms) break;
+        im_thread_sleep_ms(10);
+        w->tick(w);
+    }
+    return im_host_now_ms(&a->host) - start;
+}
+
+typedef struct Step12State {
+    void (*orig_tick)(im_window *);
+    const char *sync_dir;
+    int phase;
+    uint64_t start_ms;
+    bool copy_started;
+    bool paste_started;
+} Step12State;
+
+static Step12State g_s12;
+
+static void step12_tick(im_window *w) {
+    Calculator *a = w->user;
+    if (g_s12.orig_tick) g_s12.orig_tick(w);
+    uint64_t now = im_host_now_ms(&a->host);
+    if (now - g_s12.start_ms >= 20000) {
+        TEST(false);
+        im_window_close(w);
+        return;
+    }
+    if (g_s12.phase == 0) {
+        TEST(iso_write(g_s12.sync_dir, "req-12", "r12"));
+        g_s12.phase = 1;
+    } else if (g_s12.phase == 1) {
+        char p[512];
+        if (iso_path(p, sizeof p, g_s12.sync_dir, "ack-12") && im_exists(p)) {
+            key(w, 27, 0);
+            type(w, "77");
+            TEST(iso_write(g_s12.sync_dir, "req-12-hold", "r12h"));
+            g_s12.phase = 2;
+        }
+    } else if (g_s12.phase == 2) {
+        char p[512];
+        if (iso_path(p, sizeof p, g_s12.sync_dir, "ack-12-hold") && im_exists(p)) {
+            key(w, 'C', IM_MOD_CTRL);
+            TEST(clipboard_pending(a) && !a->notice);
+            key(w, 27, 0); /* Esc cancels busy retry without clearing or announcing. */
+            TEST(!clipboard_pending(a) && !a->notice && txt_eq(a->shown, "77"));
+            g_s12.phase = 3;
+        }
+    } else if (g_s12.phase == 3) {
+        char p[512];
+        if (!g_s12.copy_started) {
+            if (iso_path(p, sizeof p, g_s12.sync_dir, "rel-12-hold") && im_exists(p)) {
+                TEST(iso_clipboard_is(w, "hold-esc"));
+                key(w, 'C', IM_MOD_CTRL);
+                g_s12.copy_started = true;
+            }
+        } else if (!clipboard_pending(a)) {
+            TEST(a->notice && txt_eq(a->notice, "Copied") && iso_clipboard_is(w, "77"));
+            key(w, 27, 0);
+            key(w, 'V', IM_MOD_CTRL);
+            g_s12.paste_started = true;
+            g_s12.phase = 4;
+        }
+    } else if (g_s12.phase == 4) {
+        if (!clipboard_pending(a)) {
+            TEST(txt_eq(a->shown, "77"));
+            TEST(iso_write(g_s12.sync_dir, "done-12", "d12"));
+            g_s12.phase = 5;
+        }
+    } else if (g_s12.phase == 5) {
+        char p[512];
+        if (iso_path(p, sizeof p, g_s12.sync_dir, "ok-12") && im_exists(p)) {
+            im_window_close(w);
+            return;
+        }
+    }
+    if (a->schedule) a->schedule(w, 15);
+}
+
 static void clipboard_isolated_tests(const char *sync_dir) {
     Calculator a;
     im_window w;
@@ -5116,24 +5948,42 @@ static void clipboard_isolated_tests(const char *sync_dir) {
         calculator_free(&a);
         return;
     }
-    /* Step 1: real 1s hold during Ctrl+C survives retry and publishes exact 1/3. */
+    uint64_t bench_max_dispatch = 0, bench_max_input = 0;
+
+    /* Step 1: real 1s hold during Ctrl+C returns fast, stays responsive, survives retry, publishes 1/3. */
     type(&w, "1/3=");
     TEST(iso_write(sync_dir, "req-1", "r1") && iso_wait(&a.host, sync_dir, "ack-1", 10000));
     uint64_t t0 = im_host_now_ms(&a.host);
     key(&w, 'C', IM_MOD_CTRL);
-    uint64_t dt = im_host_now_ms(&a.host) - t0;
-    TEST(dt >= 900 && dt < 15000 && a.notice && txt_eq(a.notice, "Copied"));
+    uint64_t d_disp = im_host_now_ms(&a.host) - t0;
+    if (d_disp > bench_max_dispatch) bench_max_dispatch = d_disp;
+    TEST(d_disp < 50 && clipboard_pending(&a) && !a.notice);
+    uint64_t t_in = im_host_now_ms(&a.host);
+    w.event(&w, &(im_event){.kind = IM_POINTER_MOVE, .x = 120, .y = 220});
+    uint64_t d_in = im_host_now_ms(&a.host) - t_in;
+    if (d_in > bench_max_input) bench_max_input = d_in;
+    TEST(d_in < 50 && clipboard_pending(&a));
+    uint64_t dt = pump_until_clip_done(&w, 5000);
+    TEST(dt >= 850 && dt < 5000 && !clipboard_pending(&a) && a.notice && txt_eq(a.notice, "Copied"));
     TEST(iso_clipboard_is(&w, "1/3") && iso_wait(&a.host, sync_dir, "rel-1", 10000));
 
-    /* Step 2: real 1s hold during Ctrl+V survives retry and finishes calculation. */
+    /* Step 2: real 1s hold during Ctrl+V returns fast, stays responsive, survives retry, finishes 10+42.25. */
     key(&w, 27, 0);
     type(&w, "10+");
     TEST(iso_write(sync_dir, "req-2", "r2") && iso_wait(&a.host, sync_dir, "ack-2", 10000));
     t0 = im_host_now_ms(&a.host);
     key(&w, 'V', IM_MOD_CTRL);
-    dt = im_host_now_ms(&a.host) - t0;
+    d_disp = im_host_now_ms(&a.host) - t0;
+    if (d_disp > bench_max_dispatch) bench_max_dispatch = d_disp;
+    TEST(d_disp < 50 && clipboard_pending(&a) && !a.notice);
+    t_in = im_host_now_ms(&a.host);
+    w.event(&w, &(im_event){.kind = IM_POINTER_MOVE, .x = 120, .y = 220});
+    d_in = im_host_now_ms(&a.host) - t_in;
+    if (d_in > bench_max_input) bench_max_input = d_in;
+    TEST(d_in < 50 && clipboard_pending(&a));
+    dt = pump_until_clip_done(&w, 5000);
     key(&w, 13, 0);
-    TEST(dt >= 900 && dt < 15000 && txt_eq(a.shown, "52.25"));
+    TEST(dt >= 850 && dt < 5000 && !clipboard_pending(&a) && txt_eq(a.shown, "52.25"));
     TEST(iso_wait(&a.host, sync_dir, "rel-2", 10000));
 
     /* Step 3: real 2.5s hold exhausts copy retries, keeps prior text, then recovers. */
@@ -5142,11 +5992,16 @@ static void clipboard_isolated_tests(const char *sync_dir) {
     TEST(iso_write(sync_dir, "req-3", "r3") && iso_wait(&a.host, sync_dir, "ack-3", 10000));
     t0 = im_host_now_ms(&a.host);
     key(&w, 'C', IM_MOD_CTRL);
-    dt = im_host_now_ms(&a.host) - t0;
-    TEST(dt >= 900 && dt < 15000 && a.notice && txt_eq(a.notice, "Copy failed. Try again."));
+    d_disp = im_host_now_ms(&a.host) - t0;
+    if (d_disp > bench_max_dispatch) bench_max_dispatch = d_disp;
+    TEST(d_disp < 50 && clipboard_pending(&a) && !a.notice);
+    dt = pump_until_clip_done(&w, 5000);
+    TEST(dt >= 1400 && dt < 5000 && !clipboard_pending(&a) && a.notice &&
+         txt_eq(a.notice, "Copy failed. Try again."));
     TEST(iso_wait(&a.host, sync_dir, "rel-3", 10000) && iso_clipboard_is(&w, "keep-me"));
     key(&w, 'C', IM_MOD_CTRL);
-    TEST(a.notice && txt_eq(a.notice, "Copied") && iso_clipboard_is(&w, "77"));
+    pump_until_clip_done(&w, 3000);
+    TEST(!clipboard_pending(&a) && a.notice && txt_eq(a.notice, "Copied") && iso_clipboard_is(&w, "77"));
 
     /* Step 4: real 2.5s hold exhausts paste retries, keeps operand, then recovers. */
     key(&w, 27, 0);
@@ -5154,11 +6009,16 @@ static void clipboard_isolated_tests(const char *sync_dir) {
     TEST(iso_write(sync_dir, "req-4", "r4") && iso_wait(&a.host, sync_dir, "ack-4", 10000));
     t0 = im_host_now_ms(&a.host);
     key(&w, 'V', IM_MOD_CTRL);
-    dt = im_host_now_ms(&a.host) - t0;
-    TEST(dt >= 900 && dt < 15000 && a.notice && txt_eq(a.notice, "Paste unavailable"));
+    d_disp = im_host_now_ms(&a.host) - t0;
+    if (d_disp > bench_max_dispatch) bench_max_dispatch = d_disp;
+    TEST(d_disp < 50 && clipboard_pending(&a) && !a.notice);
+    dt = pump_until_clip_done(&w, 5000);
+    TEST(dt >= 1400 && dt < 5000 && !clipboard_pending(&a) && a.notice &&
+         txt_eq(a.notice, "Paste unavailable"));
     TEST(txt_eq(a.shown, "5") && a.calc.pending == STD_OP_ADD);
     TEST(iso_wait(&a.host, sync_dir, "rel-4", 10000));
     key(&w, 'V', IM_MOD_CTRL);
+    pump_until_clip_done(&w, 3000);
     key(&w, 13, 0);
     TEST(txt_eq(a.shown, "109"));
 
@@ -5167,18 +6027,22 @@ static void clipboard_isolated_tests(const char *sync_dir) {
     type(&w, "10+5");
     TEST(iso_write(sync_dir, "req-5", "r5") && iso_wait(&a.host, sync_dir, "ack-5", 10000));
     key(&w, 'V', IM_MOD_CTRL);
+    pump_until_clip_done(&w, 3000);
     TEST(a.notice && txt_eq(a.notice, "Paste unavailable") && txt_eq(a.shown, "5") &&
          a.calc.pending == STD_OP_ADD);
 
     /* Step 6: non-text clipboard format fails paste cleanly, then copy/paste recovers. */
     TEST(iso_write(sync_dir, "req-6", "r6") && iso_wait(&a.host, sync_dir, "ack-6", 10000));
     key(&w, 'V', IM_MOD_CTRL);
+    pump_until_clip_done(&w, 3000);
     TEST(a.notice && txt_eq(a.notice, "Paste unavailable") && txt_eq(a.shown, "5") &&
          a.calc.pending == STD_OP_ADD);
     key(&w, 'C', IM_MOD_CTRL);
+    pump_until_clip_done(&w, 3000);
     TEST(a.notice && txt_eq(a.notice, "Copied") && iso_clipboard_is(&w, "5"));
     key(&w, 27, 0);
     key(&w, 'V', IM_MOD_CTRL);
+    pump_until_clip_done(&w, 3000);
     TEST(txt_eq(a.shown, "5"));
 
     /* Step 7: Programmer real Win32 clipboard round-trip (Ctrl+C/V, RESULT click, DEC row, History copy). */
@@ -5189,13 +6053,17 @@ static void clipboard_isolated_tests(const char *sync_dir) {
     type(&w, "FF00|2A=");
     TEST(a.prog.value == 0xFF2Au);
     key(&w, 'C', IM_MOD_CTRL);
+    pump_until_clip_done(&w, 3000);
     TEST(a.notice && txt_eq(a.notice, "Copied") && iso_clipboard_is(&w, "FF2A"));
     key(&w, 27, 0);
     key(&w, 'V', IM_MOD_CTRL);
+    pump_until_clip_done(&w, 3000);
     TEST(a.prog.value == 0xFF2Au);
     click(&w, RESULT);
+    pump_until_clip_done(&w, 3000);
     TEST(a.notice && txt_eq(a.notice, "Copied") && iso_clipboard_is(&w, "FF2A"));
     TEST(programmer_copy_base_row(&w, 10));
+    pump_until_clip_done(&w, 3000);
     TEST(a.notice && txt_eq(a.notice, "Copied") && iso_clipboard_is(&w, "65322"));
     key(&w, 117, 0); /* DEC active */
     a.pane.open = true;
@@ -5206,13 +6074,103 @@ static void clipboard_isolated_tests(const char *sync_dir) {
     a.pane.focus_part = PANE_PART_ACTION_COPY;
     a.pane.focus_index = 0;
     key(&w, 13, 0);
+    pump_until_clip_done(&w, 3000);
     TEST(a.notice && txt_eq(a.notice, "Copied") && iso_clipboard_is(&w, "FF2A"));
     a.pane.has_focus = false;
     a.pane.open = false;
 
-    TEST(im_window_close(&w));
+    /* Step 8: slow WM_DESTROYCLIPBOARD (250 ms) never stalls UI dispatch. */
+    TEST(calculator_switch(&w, STANDARD_PAGE));
+    key(&w, 27, 0);
+    type(&w, "12345");
+    TEST(iso_write(sync_dir, "req-8", "r8") && iso_wait(&a.host, sync_dir, "ack-8", 10000));
+    t0 = im_host_now_ms(&a.host);
+    key(&w, 'C', IM_MOD_CTRL);
+    d_disp = im_host_now_ms(&a.host) - t0;
+    if (d_disp > bench_max_dispatch) bench_max_dispatch = d_disp;
+    TEST(d_disp < 50);
+    pump_until_clip_done(&w, 5000);
+    TEST(!clipboard_pending(&a) && a.notice && txt_eq(a.notice, "Copied") && iso_clipboard_is(&w, "12345"));
+
+    /* Step 9: delayed WM_RENDERFORMAT (1800 ms) never stalls UI dispatch; deadline discards, retry recovers. */
+    key(&w, 27, 0);
+    type(&w, "10+");
+    TEST(iso_write(sync_dir, "req-9", "r9") && iso_wait(&a.host, sync_dir, "ack-9", 10000));
+    t0 = im_host_now_ms(&a.host);
+    key(&w, 'V', IM_MOD_CTRL);
+    d_disp = im_host_now_ms(&a.host) - t0;
+    if (d_disp > bench_max_dispatch) bench_max_dispatch = d_disp;
+    TEST(d_disp < 50 && clipboard_pending(&a));
+    pump_until_clip_done(&w, 5000);
+    TEST(!clipboard_pending(&a) && a.notice && txt_eq(a.notice, "Paste unavailable"));
+    TEST(iso_wait(&a.host, sync_dir, "rel-9", 10000));
+    key(&w, 'V', IM_MOD_CTRL);
+    pump_until_clip_done(&w, 3000);
+    key(&w, 13, 0);
+    TEST(txt_eq(a.shown, "898"));
+
+    /* Step 10: oversized 2 MB clipboard payload refused cleanly without crash or UI stall. */
+    TEST(iso_write(sync_dir, "req-10", "r10") && iso_wait(&a.host, sync_dir, "ack-10", 10000));
+    t0 = im_host_now_ms(&a.host);
+    key(&w, 'V', IM_MOD_CTRL);
+    d_disp = im_host_now_ms(&a.host) - t0;
+    if (d_disp > bench_max_dispatch) bench_max_dispatch = d_disp;
+    TEST(d_disp < 50);
+    pump_until_clip_done(&w, 3000);
+    TEST(!clipboard_pending(&a) && a.notice && txt_eq(a.notice, "Paste unavailable") && txt_eq(a.shown, "898"));
+
+    /* Step 11: malformed CF_UNICODETEXT surrogate refused cleanly without crash or UI stall. */
+    TEST(iso_write(sync_dir, "req-11", "r11") && iso_wait(&a.host, sync_dir, "ack-11", 10000));
+    t0 = im_host_now_ms(&a.host);
+    key(&w, 'V', IM_MOD_CTRL);
+    d_disp = im_host_now_ms(&a.host) - t0;
+    if (d_disp > bench_max_dispatch) bench_max_dispatch = d_disp;
+    TEST(d_disp < 50);
+    pump_until_clip_done(&w, 3000);
+    TEST(!clipboard_pending(&a) && a.notice && txt_eq(a.notice, "Paste unavailable") && txt_eq(a.shown, "898"));
+
+    /* Step 12: rolled-back calculator_small keeps pending retry, then real IUIAutomation5 check. */
+    key(&w, 27, 0);
+    type(&w, "41");
+    a.clipboard_sequence = test_clipboard_sequence;
+    test_clip_seq = 1u;
+    a.host.clipboard_set_utf8 = write_text;
+    a.clipboard_error = test_clipboard_error;
+    test_clip_err = IM_CLIPBOARD_ERR_BUSY;
+    busy_attempts = 10;
+    refusals = 0;
+    a.set_maximum = refuse_largest_once;
+    key(&w, 'C', IM_MOD_CTRL);
+    TEST(clipboard_pending(&a));
+    TEST(!calculator_small(&w, true) && clipboard_pending(&a) && a.page == STANDARD_PAGE);
+    a.set_maximum = im_window_set_max_size;
+    a.host.clipboard_set_utf8 = a.default_clip_set;
+    a.clipboard_error = im_clipboard_last_error;
+    a.clipboard_sequence = im_clipboard_sequence;
+    busy_attempts = 0;
+    clipboard_cancel(&a);
+
+    g_s12 = (Step12State){.orig_tick = w.tick, .sync_dir = sync_dir, .phase = 0,
+                          .start_ms = im_host_now_ms(&a.host)};
+    w.tick = step12_tick;
+    if (a.schedule) a.schedule(&w, 15);
+    TEST(im_window_run_loop());
+
+    {
+        char summary[160];
+        size_t n = 0;
+        const char *p1 = "BENCH: clipboard_isolated max_dispatch_ms=";
+        const char *p2 = " max_input_ms=";
+        while (*p1 && n < sizeof summary - 1) summary[n++] = *p1++;
+        n += txt_from_u64(summary + n, sizeof summary - n, bench_max_dispatch);
+        while (*p2 && n < sizeof summary - 1) summary[n++] = *p2++;
+        n += txt_from_u64(summary + n, sizeof summary - n, bench_max_input);
+        summary[n++] = '\n';
+        summary[n] = 0;
+        im_print(summary);
+    }
     calculator_free(&a);
-    TEST(calc_live_bytes() == 0 && im_window_open_count() == 0);
+    TEST(calculator_clip_workers_live() == 0 && calc_live_bytes() == 0 && im_window_open_count() == 0);
 }
 
 static bool big_eq_exact(const Big *x, const Big *y) {
@@ -5259,6 +6217,8 @@ static void scientific_undo_redo_tests(void) {
     a.host.clipboard_set_utf8 = write_text;
     a.host.clipboard_get_utf8 = read_text;
     a.clipboard_error = test_clipboard_error;
+    a.clipboard_sequence = test_clipboard_sequence;
+    test_clip_seq = 1u;
     a.set_minimum = a.set_client = take_size;
     TEST(calculator_switch(&w, SCIENTIFIC_PAGE));
 
@@ -5900,6 +6860,8 @@ static void scientific_tests(void) {
     a.host.clipboard_set_utf8 = write_text;
     a.host.clipboard_get_utf8 = read_text;
     a.clipboard_error = test_clipboard_error;
+    a.clipboard_sequence = test_clipboard_sequence;
+    test_clip_seq = 1u;
     test_clip_err = IM_CLIPBOARD_ERR_BUSY;
     reads = writes = 0;
     busy = false;
@@ -6588,6 +7550,8 @@ static void programmer_tests(void) {
     a.host.clipboard_set_utf8 = write_text;
     a.host.clipboard_get_utf8 = read_text;
     a.clipboard_error = test_clipboard_error;
+    a.clipboard_sequence = test_clipboard_sequence;
+    test_clip_seq = 1u;
     a.host.number_format = read_region;
     clock_ms = 1000;
     requested = 0;
@@ -6887,12 +7851,22 @@ static void programmer_tests(void) {
         busy_attempts = 2;
         txt_set(clipboard, sizeof clipboard, "");
         key(&w, 'C', IM_MOD_CTRL);
-        TEST(writes == wstart + 3 && a.notice_kind == COPIED && txt_eq(clipboard, "FF"));
+        TEST(writes == wstart + 1 && clipboard_pending(&a));
+        for (int t = 0; t < 2; t++) {
+            clock_ms += 25;
+            calculator_tick(&w);
+        }
+        TEST(!clipboard_pending(&a) && writes == wstart + 3 && a.notice_kind == COPIED && txt_eq(clipboard, "FF"));
         wstart = writes;
-        busy_attempts = 4;
+        busy_attempts = 100;
         txt_set(clipboard, sizeof clipboard, "keep");
         key(&w, 'C', IM_MOD_CTRL);
-        TEST(writes == wstart + 3 && a.notice_kind == COPY_FAILED &&
+        TEST(writes == wstart + 1 && clipboard_pending(&a));
+        for (int t = 0; t < 62; t++) {
+            clock_ms += 25;
+            calculator_tick(&w);
+        }
+        TEST(!clipboard_pending(&a) && a.notice_kind == COPY_FAILED &&
              a.notice && txt_eq(a.notice, "Copy failed. Try again.") && txt_eq(clipboard, "keep") &&
              a.prog.value == csnap.value);
         busy_attempts = 0;
@@ -7612,6 +8586,7 @@ int im_main(void) {
     small_ends();
     small_tests();
     clipboard_tests();
+    clipboard_async_tests();
     erase_tests();
     interactions();
     pane_tests();
@@ -7633,6 +8608,12 @@ int im_main(void) {
     TEST(a.host.clipboard_get_utf8 && a.host.clipboard_set_utf8);
     a.host.clipboard_get_utf8 = read_text;
     a.host.clipboard_set_utf8 = write_text;
+    a.clipboard_sequence = test_clipboard_sequence;
+    a.clipboard_error = test_clipboard_error;
+    test_clip_err = IM_CLIPBOARD_ERR_BUSY;
+    test_clip_seq = 1u;
+    a.host.now_ms = test_time;
+    clock_ms = 10000;
     TEST(!calculator_enabled(&a, 0) && !calculator_enabled(&a, 1));
     key(&w, 9, IM_MOD_SHIFT);
     TEST(a.focus == calculator_last_key(&a));
@@ -7669,10 +8650,21 @@ int im_main(void) {
     TEST(writes == 1 && txt_eq(clipboard, "1244.5") && txt_eq(a.notice, "Copied"));
     busy = true;
     click(&w, RESULT);
-    TEST(writes == 2 && txt_eq(a.notice, "Copy failed. Try again."));
+    TEST(writes == 2 && clipboard_pending(&a) && !a.notice);
+    for (int t = 0; t < 62; t++) {
+        clock_ms += 25;
+        calculator_tick(&w);
+    }
+    TEST(!clipboard_pending(&a) && txt_eq(a.notice, "Copy failed. Try again."));
     key(&w, 'V', IM_MOD_CTRL);
-    TEST(reads == 2 && txt_eq(a.shown, "1,244.5"));
+    TEST(reads == 2 && clipboard_pending(&a));
+    for (int t = 0; t < 62; t++) {
+        clock_ms += 25;
+        calculator_tick(&w);
+    }
+    TEST(!clipboard_pending(&a) && txt_eq(a.shown, "1,244.5"));
     busy = false;
+    int writes_after_busy = writes;
     txt_set(clipboard, sizeof clipboard, "1,2");
     key(&w, 'V', IM_MOD_CTRL);
     TEST(txt_eq(a.shown, "1,244.5"));
@@ -7704,7 +8696,7 @@ int im_main(void) {
     }
     type(&w, "/0=");
     key(&w, 'C', IM_MOD_CTRL);
-    TEST(a.calc.error == CALC_DIV_ZERO && writes == 2);
+    TEST(a.calc.error == CALC_DIV_ZERO && writes == writes_after_busy);
     key(&w, 27, 0);
     for (int route = 0; route < 4; route++) {
         for (int i = 0; i < pad_count(PAD_STD); i++) {

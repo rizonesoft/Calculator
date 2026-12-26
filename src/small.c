@@ -64,9 +64,12 @@ bool calculator_small(im_window *w, bool small) {
     bool defer_ok = !small && a->placed[0];
     if (defer_ok) a->pane.defer_open = true;
     /* A limit is lifted before the window grows and set after it has shrunk. */
+    a->switching_small = true;
     bool ok = (small || hold(w, false)) && calculator_switch(w, to) && (!small || hold(w, true));
     if (ok && a->placed[small]) ok = a->set_place(w, &a->place[small]);
     if (ok) {
+        a->switching_small = false;
+        clipboard_cancel(a);
         a->pane.defer_open = false;
         a->place[!small] = here;
         a->placed[!small] = true;
@@ -81,6 +84,7 @@ bool calculator_small(im_window *w, bool small) {
     a->pane.defer_open = small;
     bool back = (!small || hold(w, false)) && calculator_switch(w, from) && (small || hold(w, true)) &&
                 a->set_place(w, &here);
+    a->switching_small = false;
     a->pane.defer_open = false;
     if (back) {
         sync_size(w);

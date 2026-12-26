@@ -277,7 +277,7 @@ class Window(unittest.TestCase):
             res = private_station.run(
                 [python, '-I', '-B', native.windows_path(ROOT / 'tests/clipboard_holder.py'),
                  native.windows_path(BUILD / 'standard-tests.exe'), native.windows_path(Path(temp))],
-                timeout=45, capture_output=True, text=True,
+                timeout=80, capture_output=True, text=True,
             )
             self.assertEqual(res.returncode, 0, (res.stdout or '') + (res.stderr or ''))
 

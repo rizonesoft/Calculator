@@ -50,7 +50,7 @@ WINDOW = {  # keys of docs/guide/keys.md, what they do, and the words of src/ th
     'Home, End': ('Show the start or the end of such a number',
                   '!e->mods && (e->key == 36 || e->key == 35)) {\n            '
                   'a->scroll = e->key == 36 ? a->overflow : 0'),
-    'Esc': ('Lets go of a button that you still hold down, and does not press it',
+    'Esc': ('Lets go of a held button, or cancels a pending clipboard retry without clearing the operand',
             'if (e->key == 27 && a->down != NO_CONTROL) {\n            a->blocked[27] = true;\n            cancel(a);'),
     'Menu key, Shift+F10': ('Opens the menu of the result once it is chosen; Esc closes it',
                             'im_menu_context_key(&input);\n    if (key && a->focus != RESULT) return false'),
@@ -66,9 +66,9 @@ WINDOW = {  # keys of docs/guide/keys.md, what they do, and the words of src/ th
 HEADS = {'docs/guide/standard.md': [('You press', 'It shows')],
          'docs/guide/keys.md': [('Keyboard', 'Button'), ('Keyboard', 'What it does')],
          'docs/guide/files.md': [], 'docs/guide/accessibility.md': []}
-READ = {'docs/guide/standard.md': '4da07a56591b955d', 'docs/guide/keys.md': 'a8eb9d743eb0c2db',
+READ = {'docs/guide/standard.md': '4da07a56591b955d', 'docs/guide/keys.md': '93a7e19747d8462c',
         'docs/guide/files.md': '41b510a1596b80c3', 'docs/guide/accessibility.md': 'a56da86ac5427690'}
-TAKES = {'dispatch': '5602d56a05602ce3', 'calculator_event': 'f8f090ca4c6475df',
+TAKES = {'dispatch': '0e5600d70e716e34', 'calculator_event': '3b4ff7c72a087db9',
          'handle_pane_key': '80722090dbcb130a', 'side_pane_event': '6fbba7050732eb39',
          'page_input': 'aca3a6d2158222f5', 'result_menu_input': '559ff08232fe7116',
          'scientific_key': '0015190324a7f564', 'scientific_nav_key': '51f712d399982b5e',
@@ -598,7 +598,9 @@ class Public(unittest.TestCase):
                 far.mkdir()
                 for rel in ('app.json', 'README.md', 'sdk.json', 'LICENSE',
                             'docs/building.md', 'docs/performance.md', 'todo/implementation-plan.md',
-                            'todo/01-calculator/TODO-02-windows-11-design.md', 'assets/fonts/OFL.txt'):
+                            'todo/01-calculator/TODO-02-windows-11-design.md', 'assets/fonts/OFL.txt',
+                            'assets/fonts/Argon-OFL.txt', 'design/SPEC.md', 'tools/sanitize.sh',
+                            'tests/test_public.py'):
                     dest = seed / rel
                     dest.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(ROOT / rel, dest)
