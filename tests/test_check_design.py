@@ -398,6 +398,38 @@ class Compare(unittest.TestCase):
             self.assertEqual(carry.inner_text().strip(), "Carry 0")
             browser.close()
 
+    def test_flyout_fast_close_does_not_leak_pointerdown(self):
+        from playwright.sync_api import sync_playwright
+        page_path = (ROOT / "design/calculator.html").as_uri()
+        with sync_playwright() as play:
+            browser = play.chromium.launch(args=["--disable-lcd-text", "--font-render-hinting=none"])
+            page = browser.new_page(viewport={"width": 1000, "height": 1000})
+            page.goto(page_path)
+            # Fast-closing a flyout before setTimeout(0) fires must not leak a stale pointerdown listener.
+            page.evaluate("go('Programmer'); S.hist=[]; S.mem=[]; Object.assign(S.p,{v:0n,a:null,op:'',lastOp:'',lastB:0n,base:16,bits:8,signed:false,view:'keys',fresh:true,afterOp:false,carry:false}); for (const k of ['F','F','+','F','F','NOT']) run(k); render();")
+            page.evaluate("""() => {
+                const rol = document.querySelector("button[data-k='ROL']");
+                rol.dispatchEvent(new MouseEvent('contextmenu', {bubbles:true, cancelable:true}));
+                closeFly();
+            }""")
+            page.wait_for_timeout(30)
+            page.locator("button[data-k='ROL']").click(button="right")
+            page.get_by_role("menuitem", name="Rotate left through carry").click()
+            page.evaluate("run('1'); run('=');")
+            self.assertEqual(page.evaluate("S.p.op"), "")
+            self.assertEqual(page.locator(".res").inner_text().strip(), "FE")
+            self.assertEqual(page.locator(".prow .carry").inner_text().strip(), "Carry 1")
+            # Same fast-close leak check for navpane().
+            page.evaluate("""() => {
+                navpane();
+                document.querySelector(".navpane [aria-label='Close navigation']").click();
+            }""")
+            page.wait_for_timeout(30)
+            page.evaluate("navpane();")
+            page.locator(".navpane button", has_text="Scientific").click()
+            self.assertEqual(page.evaluate("S.mode"), "Scientific")
+            browser.close()
+
 
 if __name__ == "__main__":
     unittest.main()
