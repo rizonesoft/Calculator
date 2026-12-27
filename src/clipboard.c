@@ -134,6 +134,7 @@ struct ClipJob {
     bool (*try_get)(im_window *, uint32_t, size_t, char *, size_t, size_t *, const volatile int32_t *);
     im_clipboard_error (*last_err)(void);
     bool done, ok, committed;
+    bool feedback_on_cancel;
     im_clipboard_error err;
     size_t out_len;
 };
@@ -359,6 +360,19 @@ void clipboard_cancel_with_feedback(im_window *window) {
     if (!a->clip.active) return;
     bool was_announced = a->clip.indicator_announced;
     bool was_paste = a->clip.paste;
+    ClipJob *in_flight_copy = (!was_paste && a->clip.use_worker) ? a->clip.job : NULL;
+    if (in_flight_copy) {
+        if (a->clip_worker) {
+            im_mutex_lock(&a->clip_worker->lock);
+            in_flight_copy->feedback_on_cancel = was_announced;
+            im_mutex_unlock(&a->clip_worker->lock);
+        } else {
+            in_flight_copy->feedback_on_cancel = was_announced;
+        }
+        clear_clip_retry(a, true);
+        (void)check_cancelled_copy(window);
+        return;
+    }
     clear_clip_retry(a, true);
     if (check_cancelled_copy(window)) return;
     if (was_announced) calculator_message(window, INFO, was_paste ? "Paste cancelled" : "Copy cancelled");
@@ -434,11 +448,11 @@ static bool check_cancelled_copy(im_window *window) {
     Calculator *a = window->user;
     if (!a->cancelled_copy) return false;
     ClipWorker *w = a->clip_worker;
-    bool lost = false, published = false;
+    bool lost = false, published = false, clean_cancel = false;
     ClipJob **pp = &a->cancelled_copy;
     while (*pp) {
         ClipJob *j = *pp;
-        bool done = false, ok = false, committed = false;
+        bool done = false, ok = false, committed = false, fb = false;
         im_clipboard_error err = IM_CLIPBOARD_OK;
         if (w) {
             im_mutex_lock(&w->lock);
@@ -446,9 +460,11 @@ static bool check_cancelled_copy(im_window *window) {
             ok = j->ok;
             committed = j->committed;
             err = j->err;
+            fb = j->feedback_on_cancel;
             im_mutex_unlock(&w->lock);
         } else {
             done = true;
+            fb = j->feedback_on_cancel;
         }
         if (!done) {
             pp = &j->next_cancelled;
@@ -459,13 +475,18 @@ static bool check_cancelled_copy(im_window *window) {
         clip_job_release(j);
         if (committed && !ok && err == IM_CLIPBOARD_ERR_LOST) lost = true;
         else if (committed && ok) published = true;
+        else if (fb) clean_cancel = true;
     }
     if (lost) {
-        calculator_message(window, COPY_FAILED, copy_error_message(IM_CLIPBOARD_ERR_LOST));
+        calculator_message(window, COPY_LOST, copy_error_message(IM_CLIPBOARD_ERR_LOST));
         return true;
     }
-    if (published && !a->clip.active) {
+    if (published) {
         calculator_message(window, COPIED, "Copied");
+        return true;
+    }
+    if (clean_cancel && !a->clip.active) {
+        calculator_message(window, INFO, "Copy cancelled");
         return true;
     }
     return false;
@@ -477,6 +498,8 @@ static bool update_pending_indicator(im_window *window, uint32_t now) {
     bool changed = false;
     if (!a->clip.indicator_shown && (int32_t)(now - a->clip.start_ms) >= CLIP_PENDING_DELAY_MS) {
         a->clip.indicator_shown = true;
+        if (a->hint_dragging && a->down == RESULT) a->down = NO_CONTROL;
+        if (a->preview_dragging && a->down == EXPR_ROW) a->down = NO_CONTROL;
         a->preview_dragging = false;
         a->hint_dragging = false;
         if (a->down == EXPR_ROW) a->down = NO_CONTROL;
@@ -543,7 +566,7 @@ static bool apply_pasted_text(im_window *window, const char *text, size_t len) {
             a->prog_ui.expr_kind = PROG_EXPR_NONE;
             a->prog_ui.expr_has_right = false;
         }
-        a->notice = NULL;
+        calculator_clear_notice(a);
         programmer_present(a);
         im_host_announce(&a->host, "Pasted");
         return true;
@@ -579,7 +602,7 @@ static bool apply_pasted_text(im_window *window, const char *text, size_t len) {
             return true;
         }
         scientific_commit_if_changed(a, &snap);
-        a->notice = NULL;
+        calculator_clear_notice(a);
         scientific_present(a);
         calculator_reconcile_sci_focus(a);
         result_menu_refresh(window);
@@ -594,7 +617,7 @@ static bool apply_pasted_text(im_window *window, const char *text, size_t len) {
         return true;
     }
     a->places = 0;
-    a->notice = NULL;
+    calculator_clear_notice(a);
     calculator_present_value(a);
     im_host_announce(&a->host, "Pasted");
     return true;
@@ -623,6 +646,12 @@ static ClipJob *submit_worker_job(Calculator *a, bool paste, uint32_t expected_s
     job->paste = paste;
     job->expected_seq = expected_seq;
     job->copy_len = copy_len;
+    job->done = false;
+    job->ok = false;
+    job->committed = false;
+    job->feedback_on_cancel = false;
+    job->err = IM_CLIPBOARD_OK;
+    job->out_len = 0;
     job->paste_text = NULL;
     job->try_set = a->clip_try_set ? a->clip_try_set : im_clipboard_try_set_text_if_seq;
     job->try_get = a->clip_try_get ? a->clip_try_get : im_clipboard_try_get_text_bounded;
@@ -668,7 +697,7 @@ static ClipJob *submit_worker_job(Calculator *a, bool paste, uint32_t expected_s
 static void finish_copy(im_window *window, bool ok, bool committed, im_clipboard_error err) {
     if (ok) calculator_message(window, COPIED, "Copied");
     else if (committed && err == IM_CLIPBOARD_ERR_LOST)
-        calculator_message(window, COPY_FAILED, copy_error_message(IM_CLIPBOARD_ERR_LOST));
+        calculator_message(window, COPY_LOST, copy_error_message(IM_CLIPBOARD_ERR_LOST));
     else calculator_message(window, COPY_FAILED, copy_error_message(err));
 }
 
@@ -871,9 +900,8 @@ bool clipboard_tick(im_window *window, uint32_t now) {
 static void start_clipboard_op(im_window *window, bool paste, char *owned_copy_text, size_t copy_len) {
     Calculator *a = window->user;
     clear_clip_retry(a, true);
-    a->notice = NULL;
-    a->clip_notice_keep = NULL;
-    a->clip_loss_unpainted = false;
+    calculator_clear_notice(a);
+    a->clip_notice_keep = a->notice;
     uint32_t seq = a->clipboard_sequence ? a->clipboard_sequence() : 0u;
     if (!paste && seq == 0u) {
         calc_free(owned_copy_text);

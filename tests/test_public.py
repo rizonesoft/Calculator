@@ -71,11 +71,11 @@ HEADS = {'docs/guide/standard.md': [('You press', 'It shows')],
          'docs/guide/files.md': [], 'docs/guide/accessibility.md': []}
 READ = {'docs/guide/standard.md': '4da07a56591b955d', 'docs/guide/keys.md': 'a25327a5d4470fc1',
         'docs/guide/files.md': '41b510a1596b80c3', 'docs/guide/accessibility.md': 'a56da86ac5427690'}
-TAKES = {'dispatch': '154b98b590bf8d14', 'calculator_event': '08c4aecec2752541',
+TAKES = {'dispatch': '154b98b590bf8d14', 'calculator_event': 'ebd985638cd4cf84',
          'handle_pane_key': 'd30773ceaf7a6ecc', 'side_pane_event': 'e75b0b1bc8dc3542',
          'page_input': 'aca3a6d2158222f5', 'result_menu_input': '70fb1bca9601f3cd',
          'scientific_key': '28ba6d1f3a3a74a6', 'scientific_nav_key': '1307d2b29ee6a9ee',
-         'scientific_preview_nav_key': '729ec9aeb2cf357a',
+         'scientific_preview_nav_key': 'fc2413ff3d6612f5',
          'scientific_tooltip_on_event': 'd3083afd705c5d4c',
          'programmer_key': 'ccca22be73028623', 'programmer_nav_key': 'b450d46131e00d47',
          'programmer_menu_input': 'bc828e6908058881'}

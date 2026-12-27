@@ -642,12 +642,11 @@ static void part(im_window *window, Paint *p, const im_appearance *appearance, A
             const char *clip_ind = clipboard_pending_indicator(a);
             bool is_pending = !a->notice && clip_ind != NULL;
             if (!is_pending) a->expression_overflow = 0;
-            if (a->notice && a->notice_kind == COPY_FAILED &&
-                txt_eq(a->notice, "Clipboard cleared; copy failed. Try again."))
+            if (a->notice && a->notice_kind == COPY_LOST)
                 a->clip_loss_unpainted = false;
             int top = px(p, standard_top(a));
             uint32_t message = c->dim;
-            bool crit = a->notice && a->notice_kind == COPY_FAILED;
+            bool crit = a->notice && notice_is_copy_error(a->notice_kind);
             if (crit && p->surface.palette.theme != IM_CONTRAST)
                 message = im_brush_over(&p->surface.palette, IM_BRUSH_SystemFillColorCritical, 0, 0, IM_ONE);
             int main_w = calculator_main_width_px(a);

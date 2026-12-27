@@ -26,6 +26,7 @@ WM_APP = 0x8000
 WM_QUIT = 0x0012
 WM_OWNER_SLOW_DESTROY = WM_APP + 1
 WM_OWNER_DELAY_RENDER = WM_APP + 2
+WM_OWNER_SLOW_DESTROY_ESC = WM_APP + 3
 HWND_MESSAGE = wintypes.HWND(-3)
 TREESCOPE_SUBTREE = 7
 
@@ -67,6 +68,8 @@ class _OwnerWindow:
         self.error: str = ""
         self.hwnd: int = 0
         self.tid: int = 0
+        self.slow_destroy_delay: float = 0.25
+        self.slow_destroy_rel: str = "rel-8"
         self._wndproc = None
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
@@ -124,14 +127,18 @@ class _OwnerWindow:
                 self.kernel32.GlobalFree(h)
 
         def wndproc(hwnd, msg, wp, lp):
-            if msg == WM_OWNER_SLOW_DESTROY:
+            if msg in (WM_OWNER_SLOW_DESTROY, WM_OWNER_SLOW_DESTROY_ESC):
+                is_esc = msg == WM_OWNER_SLOW_DESTROY_ESC
+                self.slow_destroy_delay = 0.55 if is_esc else 0.25
+                self.slow_destroy_rel = "rel-8b" if is_esc else "rel-8"
+                seed_text = "old-slow-esc" if is_esc else "old-slow"
                 try:
                     if not self.user32.OpenClipboard(hwnd):
                         raise RuntimeError(f"owner OpenClipboard failed (winerror={ctypes.get_last_error()})")
                     try:
                         if not self.user32.EmptyClipboard():
                             raise RuntimeError(f"owner EmptyClipboard failed (winerror={ctypes.get_last_error()})")
-                        payload = ("old-slow" + "\0").encode("utf-16-le")
+                        payload = (seed_text + "\0").encode("utf-16-le")
                         h = self.kernel32.GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, len(payload))
                         if not h:
                             raise RuntimeError(f"owner GlobalAlloc failed (winerror={ctypes.get_last_error()})")
@@ -168,8 +175,8 @@ class _OwnerWindow:
                 self.done_ev.set()
                 return 0
             if msg == WM_DESTROYCLIPBOARD:
-                time.sleep(0.25)
-                write_marker(self.sync_dir, "rel-8")
+                time.sleep(self.slow_destroy_delay)
+                write_marker(self.sync_dir, self.slow_destroy_rel)
                 return 0
             if msg == WM_RENDERFORMAT and wp == CF_UNICODETEXT:
                 time.sleep(1.8)
@@ -590,16 +597,19 @@ def main(argv: list[str]) -> int:
                     if wait_for(sync_dir, "req-8", proc, deadline):
                         owner.send(WM_OWNER_SLOW_DESTROY)
                         write_marker(sync_dir, "ack-8")
-                        if wait_for(sync_dir, "req-9", proc, deadline):
-                            owner.send(WM_OWNER_DELAY_RENDER)
-                            write_marker(sync_dir, "ack-9")
-                            if wait_for(sync_dir, "req-10", proc, deadline):
-                                clip.set_text("9" * (2 * 1024 * 1024))
-                                write_marker(sync_dir, "ack-10")
-                                if wait_for(sync_dir, "req-11", proc, deadline):
-                                    clip.set_raw(CF_UNICODETEXT, b"4\x00\x00\xd8\x00\x00")
-                                    write_marker(sync_dir, "ack-11")
-                                    _run_uia_check(sync_dir, proc, deadline, clip)
+                        if wait_for(sync_dir, "req-8b", proc, deadline):
+                            owner.send(WM_OWNER_SLOW_DESTROY_ESC)
+                            write_marker(sync_dir, "ack-8b")
+                            if wait_for(sync_dir, "req-9", proc, deadline):
+                                owner.send(WM_OWNER_DELAY_RENDER)
+                                write_marker(sync_dir, "ack-9")
+                                if wait_for(sync_dir, "req-10", proc, deadline):
+                                    clip.set_text("9" * (2 * 1024 * 1024))
+                                    write_marker(sync_dir, "ack-10")
+                                    if wait_for(sync_dir, "req-11", proc, deadline):
+                                        clip.set_raw(CF_UNICODETEXT, b"4\x00\x00\xd8\x00\x00")
+                                        write_marker(sync_dir, "ack-11")
+                                        _run_uia_check(sync_dir, proc, deadline, clip)
         remaining = max(1.0, deadline - time.monotonic())
         out, _ = proc.communicate(timeout=remaining)
         if out:

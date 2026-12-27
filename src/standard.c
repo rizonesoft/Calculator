@@ -277,14 +277,24 @@ void calculator_notify(im_window *window, const char *text) {
     calculator_message(window, INFO, text);
 }
 
+bool calculator_loss_notice_active(const Calculator *app, uint32_t now) {
+    return app && app->notice && app->notice_kind == COPY_LOST &&
+           (app->clip_loss_unpainted || (int32_t)(now - app->notice_until) < 0);
+}
+
+void calculator_clear_notice(Calculator *app) {
+    if (!app) return;
+    uint32_t now = im_host_now_ms(&app->host);
+    if (calculator_loss_notice_active(app, now)) return;
+    app->notice = NULL;
+    app->clip_loss_unpainted = false;
+}
+
 void calculator_message(im_window *window, NoticeKind kind, const char *text) {
     Calculator *app = window->user;
     uint32_t now = im_host_now_ms(&app->host);
-    bool incoming_loss = kind == COPY_FAILED && text &&
-                         txt_eq(text, "Clipboard cleared; copy failed. Try again.");
-    bool active_loss = app->notice && app->notice_kind == COPY_FAILED &&
-                       txt_eq(app->notice, "Clipboard cleared; copy failed. Try again.") &&
-                       (app->clip_loss_unpainted || (int32_t)(now - app->notice_until) < 0);
+    bool incoming_loss = kind == COPY_LOST;
+    bool active_loss = calculator_loss_notice_active(app, now);
     if (active_loss && !incoming_loss) {
         if (text) im_host_announce(&app->host, text);
         return;
@@ -293,7 +303,7 @@ void calculator_message(im_window *window, NoticeKind kind, const char *text) {
     app->notice = text;
     app->notice_gen++;
     app->clip_loss_unpainted = incoming_loss;
-    uint32_t delay = (kind == INFO && clipboard_pending(app)) ? 500
+    uint32_t delay = ((kind == INFO || kind == COPIED) && clipboard_pending(app)) ? 500
                    : (kind == COPIED ||
                       (kind == INFO && text && (txt_eq(text, "Copy cancelled") || txt_eq(text, "Paste cancelled"))))
                          ? 900
@@ -1063,6 +1073,7 @@ bool calculator_event(im_window *window, const im_event *e) {
                      e->kind == IM_WINDOW_ACTIVE_CHANGED;
     if (env_event) side_pane_on_env_change(window, e);
     bool handled = false;
+    bool tip_esc_handled = false;
     bool pointer_ev = e->kind == IM_POINTER_DOWN || e->kind == IM_POINTER_UP || e->kind == IM_POINTER_MOVE ||
                       e->kind == IM_TOUCH_DOWN || e->kind == IM_TOUCH_UP || e->kind == IM_TOUCH_MOVE;
     int hit_target = (pointer_ev && side_pane_contains(&a->pane, a->dpi, e->x, e->y)) ? NO_CONTROL : hit(a, e->x, e->y);
@@ -1084,12 +1095,20 @@ bool calculator_event(im_window *window, const im_event *e) {
             a->skip_text = true;
             handled = side_pane_undo(window);
         }
+    } else if (programmer_menu_input(window, e, hit_target)) {
+        handled = true;
+    } else if (a->page == SCIENTIFIC_PAGE && a->sci_tip.tip.is_open &&
+               e->kind == IM_KEY_DOWN && e->key == 27 && !e->mods &&
+               !e->key_repeat && !a->blocked[27] && a->down == NO_CONTROL) {
+        scientific_tooltip_on_event(window, e, hit_target);
+        a->held[27] = a->blocked[27] = a->skip_text = true;
+        tip_esc_handled = true;
+        handled = true;
     } else {
-        handled = programmer_menu_input(window, e, hit_target) ||
-                  (!is_global_shortcut && !esc_priority && side_pane_event(window, e)) ||
+        handled = (!is_global_shortcut && !esc_priority && side_pane_event(window, e)) ||
                   dispatch(window, e);
     }
-    scientific_tooltip_on_event(window, e, hit_target);
+    if (!tip_esc_handled) scientific_tooltip_on_event(window, e, hit_target);
     if (a->page == SCIENTIFIC_PAGE) calculator_reconcile_sci_focus(a);
     sync_list_gen(window);
     if (had_clip && clipboard_pending(a) && a->clip.gen == clip_gen) clipboard_check_paste_context(a);

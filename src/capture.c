@@ -52,7 +52,7 @@ static const char *state_name(const Calculator *a) {
     if (a->pane.open && a->pane.tab == PANE_TAB_MEMORY) return "memory-pane";
     if (a->pane.open) return "history-pane";
     if (a->notice && a->notice_kind == COPIED) return "copied";
-    if (a->notice && a->notice_kind == COPY_FAILED) return "copy-failed";
+    if (a->notice && notice_is_copy_error(a->notice_kind)) return "copy-failed";
     if (!a->notice && clipboard_pending_indicator(a))
         return a->clip.paste ? "clipboard-pending-paste" : "clipboard-pending";
     if (a->page == SCIENTIFIC_PAGE && !a->sci.finished && a->sci.error) return "scientific-error";

@@ -43,7 +43,11 @@ typedef struct {
     char text[128];
 } SciTooltip;
 
-typedef enum { INFO, COPIED, COPY_FAILED } NoticeKind;
+typedef enum { INFO, COPIED, COPY_FAILED, COPY_LOST } NoticeKind;
+
+static inline bool notice_is_copy_error(NoticeKind kind) {
+    return kind == COPY_FAILED || kind == COPY_LOST;
+}
 
 enum { CLIP_RETRY_INTERVAL_MS = 25, CLIP_PENDING_DELAY_MS = 250, CLIP_RETRY_BUDGET_MS = 1500 };
 
@@ -431,6 +435,8 @@ bool calculator_caption(im_window *window, im_surface *surface, bool accent);
 im_caption_hit calculator_caption_hit(const im_window *window, int x, int y, unsigned dpi);
 void calculator_notify(im_window *window, const char *text);
 void calculator_message(im_window *window, NoticeKind kind, const char *text);
+bool calculator_loss_notice_active(const Calculator *app, uint32_t now);
+void calculator_clear_notice(Calculator *app);
 void calculator_clipboard(im_window *window, bool paste);
 void calculator_copy_text(im_window *window, const char *text);
 void calculator_copy_value(im_window *window, const Num *value);

@@ -2300,10 +2300,9 @@ void programmer_paint(im_window *window, im_surface *surface, const Colors *c, i
     const char *clip_ind = clipboard_pending_indicator(a);
     bool is_pending = !a->notice && clip_ind != NULL;
     if (!is_pending) a->expression_overflow = 0;
-    if (a->notice && a->notice_kind == COPY_FAILED &&
-        txt_eq(a->notice, "Clipboard cleared; copy failed. Try again."))
+    if (a->notice && a->notice_kind == COPY_LOST)
         a->clip_loss_unpainted = false;
-    uint32_t msg_ink = (a->notice && a->notice_kind == COPY_FAILED && !contrast)
+    uint32_t msg_ink = (a->notice && notice_is_copy_error(a->notice_kind) && !contrast)
                            ? im_brush_over(&surface->palette, IM_BRUSH_SystemFillColorCritical, 0, 0, IM_ONE)
                            : c->dim;
     const char *expr_text = a->notice ? a->notice : is_pending ? clip_ind : a->prog_ui.expr;

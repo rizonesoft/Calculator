@@ -827,6 +827,7 @@ void scientific_from_store(Calculator *a, const Store *s) {
 bool scientific_preview_nav_key(Calculator *a, const im_event *e) {
     if (!a || !e || e->kind != IM_KEY_DOWN || e->mods != (IM_MOD_CTRL | IM_MOD_SHIFT)) return false;
     if (a->page != SCIENTIFIC_PAGE || a->sci.finished) return false;
+    if (!a->sci.error && clipboard_pending_indicator(a) != NULL) return false;
     if (e->key != 37 && e->key != 39 && e->key != 36 && e->key != 35) return false;
     im_fixed step = sci_px(a, 32) * IM_ONE;
     if (a->sci.error) {
