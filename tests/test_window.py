@@ -75,9 +75,26 @@ class Window(unittest.TestCase):
                 self.assertFalse(np.array_equal(frames['clipboard-pending'], frames['clipboard-pending-paste']))
                 self.assertFalse(np.array_equal(frames['clipboard-pending'], frames['copied']))
                 self.assertFalse(np.array_equal(frames['clipboard-pending'], frames['copy-failed']))
-                # Verify real Windows pending copy and paste renders across every remaining view.
-                for view, pad_y in (('scientific-preview', 180), ('scientific-error', 180),
-                                    ('programmer', 260), ('programmer-bits', 260), ('keep-on-top', 180)):
+                # Canonical pending-indicator view table derived from PAGES for D01 T02 s40.
+                # Inside (verified across copy+paste at 100% dark/light and 200% dark):
+                #   standard, scientific (normal, preview, error), programmer (Keypad, Bits), keep-on-top.
+                # Outside (with reason):
+                #   - date-calculation, add-to-a-date, converter, settings: no calculator expression/notice readout line.
+                #   - scientific-edit: shares identical expr_rect draw path with scientific normal.
+                #   - programmer-carry, programmer-shift: share identical programmer_paint expression line with programmer.
+                #   - Pointer/touch cancel control (D01 T02 s46), cause-specific paste refusal (s41), screen-reader audit (s23).
+                NON_READOUT_PAGES = frozenset({'date-calculation', 'add-to-a-date', 'converter', 'settings'})
+                EXTRA_LAYOUTS = ('scientific-preview', 'scientific-error', 'programmer-bits')
+                READOUT_BASE_PAGES = tuple(p for p in PAGES if p not in NON_READOUT_PAGES)
+                PENDING_VIEWS = tuple(
+                    (v, 260 if v.startswith('programmer') else 180)
+                    for v in (*READOUT_BASE_PAGES, *EXTRA_LAYOUTS)
+                )
+                # Exhaustiveness guard: fails if any page is added to PAGES without coverage or explicit exclusion.
+                self.assertEqual(set(READOUT_BASE_PAGES) | NON_READOUT_PAGES, set(PAGES))
+                self.assertEqual(set(READOUT_BASE_PAGES) & NON_READOUT_PAGES, set())
+                self.assertEqual(len(PENDING_VIEWS), 7)
+                for view, pad_y in PENDING_VIEWS:
                     base_out = Path(temp) / f'{view}-base-{theme}'
                     invoke(base_out, view, theme)
                     with Image.open(base_out / f'{view}-{theme}.png') as frame:

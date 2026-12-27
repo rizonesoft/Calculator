@@ -7006,6 +7006,66 @@ static void s40_verify_pending_render(im_window *w, const char *want, bool cance
     (void)cancel_after;
 }
 
+typedef struct {
+    Page page;
+    int width;
+    int height;
+    bool small_mode;
+    bool live_preview;
+    bool bits_view;
+    const char *input;
+} S40ViewSpec;
+
+/* Canonical pending-indicator view table for D01 T02 s40.
+ * Inside (verified across copy+paste x DPI 96..288 x text_scale 100..225% = 224 proofs + 4 HC palettes + Windows captures):
+ *   SMALL_PAGE (Keep on top), STANDARD_PAGE, SCIENTIFIC_PAGE (normal, live preview, error), PROGRAMMER_PAGE (Keypad, Bits).
+ * Outside (with reason):
+ *   - DATE_PAGE, ADD_DATE_PAGE, CONVERTER_PAGE, SETTINGS_PAGE: no calculator expression/notice readout line and clipboard retry does not apply.
+ *   - scientific-edit (empty/no-preview editing): shares the identical expr_rect draw path with SCIENTIFIC_PAGE normal.
+ *   - programmer-carry and programmer-shift: share the identical programmer_paint expression-line path with PROGRAMMER_PAGE Keypad.
+ *   - Pointer/touch cancel control inside readout: D01 T02 s46.
+ *   - Cause-specific clipboard paste refusal notices: D01 T02 s41.
+ *   - Full screen-reader audit: D01 T02 s23.
+ */
+static const Page kS40NonReadoutPages[] = {DATE_PAGE, ADD_DATE_PAGE, CONVERTER_PAGE, SETTINGS_PAGE};
+
+static const S40ViewSpec kS40Views[7] = {
+    {SMALL_PAGE, 248, 305, true, false, false, "77"},
+    {STANDARD_PAGE, 320, 481, false, false, false, "77"},
+    {SCIENTIFIC_PAGE, 320, 500, false, false, false, "2+3="},
+    {SCIENTIFIC_PAGE, 320, 500, false, true, false, "1+2+3+4+5+6+7+8+9+10"},
+    {SCIENTIFIC_PAGE, 320, 500, false, false, false, "sin(30+)+2^3="},
+    {PROGRAMMER_PAGE, 320, 565, false, false, false, "FF"},
+    {PROGRAMMER_PAGE, 320, 565, false, false, true, "FF"},
+};
+
+static void s40_setup_view(im_window *w, int idx, int *base_w, int *base_h) {
+    Calculator *a = w->user;
+    const S40ViewSpec *v = &kS40Views[idx];
+    a->dpi = 96;
+    a->row.text_scale = 100;
+    if (a->page == SMALL_PAGE && !v->small_mode) TEST(calculator_small(w, false));
+    if (v->small_mode) {
+        if (a->page != STANDARD_PAGE && a->page != SMALL_PAGE) TEST(calculator_switch(w, STANDARD_PAGE));
+        if (a->page != SMALL_PAGE) TEST(calculator_small(w, true));
+        *base_w = v->width;
+        *base_h = v->height;
+    } else {
+        TEST(calculator_switch(w, v->page));
+        *base_w = pages[v->page].width;
+        *base_h = pages[v->page].height;
+    }
+    a->width = *base_w;
+    a->height = *base_h;
+    key(w, 27, 0);
+    if (v->page == SCIENTIFIC_PAGE) a->live_preview = v->live_preview;
+    if (v->page == PROGRAMMER_PAGE) click(w, v->bits_view ? PROG_VIEW_BITS : PROG_VIEW_KEYS);
+    type(w, v->input);
+    if (idx == 2) TEST(a->sci.finished && !a->sci.error);
+    else if (idx == 3) TEST(!a->sci.finished && !a->sci.error && a->expression[0]);
+    else if (idx == 4) TEST(a->sci.error != 0 && a->sci.has_error_pos);
+}
+
 static void clipboard_pending_indicator_tests(void) {
     static const char *const kCopyCue = "Copying\xe2\x80\xa6 Press Esc to cancel";
     static const char *const kPasteCue = "Pasting\xe2\x80\xa6 Press Esc to cancel";
@@ -7591,70 +7651,77 @@ static void clipboard_pending_indicator_tests(void) {
         calculator_free(&a);
     }
 
-    /* 7. Finding 6: Per-view native rendering matrix (Standard, Scientific, Programmer Keypad/Bits, Small, entry paths,
-       text_scale 100..225%, DPI 96..288, and all 4 High Contrast palettes). */
+    /* 7. Redesign pending-view-render-coverage: ONE canonical 7-state table (Small, Standard, Scientific normal,
+       Scientific preview, Scientific error, Programmer Keypad, Programmer Bits) across 4 DPIs x 4 text_scales x
+       copy/paste (224 proofs), plus real menu/pane entry-point dispatch and all 4 High Contrast palettes. */
     {
         Calculator a;
         im_window w;
         TEST(ca_init_stub(&a, &w));
         clock_ms = 50000u;
-        const int pages_list[3] = {STANDARD_PAGE, SCIENTIFIC_PAGE, PROGRAMMER_PAGE};
-        for (int pi = 0; pi < 3; pi++) {
-            TEST(calculator_switch(&w, (Page)pages_list[pi]));
-            key(&w, 27, 0);
-            type(&w, pi == 2 ? "FF" : "77");
-            for (int op = 0; op < 2; op++) {
-                busy_attempts = 100;
-                key(&w, op ? 'V' : 'C', IM_MOD_CTRL);
-                clock_ms += 250u;
-                w.tick(&w);
-                const char *want = op ? kPasteCue : kCopyCue;
-                TEST(clipboard_pending_indicator(&a) && txt_eq(clipboard_pending_indicator(&a), want));
-                s40_verify_pending_render(&w, want, true);
+        /* Program-derived exhaustiveness guard: every Page in 0..PAGE_COUNT-1 must be covered or explicitly non-readout. */
+        {
+            uint32_t covered = 0u, non_readout = 0u;
+            bool sci_normal = false, sci_preview = false, sci_error = false;
+            bool prog_keys = false, prog_bits = false;
+            for (size_t vi = 0; vi < sizeof kS40Views / sizeof kS40Views[0]; vi++) {
+                const S40ViewSpec *v = &kS40Views[vi];
+                covered |= 1u << (unsigned)v->page;
+                if (v->page == SCIENTIFIC_PAGE) {
+                    if (v->live_preview) sci_preview = true;
+                    else if (txt_eq(v->input, "sin(30+)+2^3=")) sci_error = true;
+                    else sci_normal = true;
+                } else if (v->page == PROGRAMMER_PAGE) {
+                    if (v->bits_view) prog_bits = true;
+                    else prog_keys = true;
+                }
+            }
+            for (size_t ni = 0; ni < sizeof kS40NonReadoutPages / sizeof kS40NonReadoutPages[0]; ni++)
+                non_readout |= 1u << (unsigned)kS40NonReadoutPages[ni];
+            uint32_t all_pages = (1u << (unsigned)PAGE_COUNT) - 1u;
+            TEST((covered & non_readout) == 0u);
+            TEST((covered | non_readout) == all_pages);
+            TEST(sci_normal && sci_preview && sci_error && prog_keys && prog_bits);
+        }
+        static const int dpis[4] = {96, 144, 192, 288};
+        static const uint32_t scales[4] = {100, 150, 200, 225};
+        for (int vi = 0; vi < (int)(sizeof kS40Views / sizeof kS40Views[0]); vi++) {
+            int base_w = 0, base_h = 0;
+            s40_setup_view(&w, vi, &base_w, &base_h);
+            char prev_snap[256] = {0};
+            if (vi == 3) txt_set(prev_snap, sizeof prev_snap, a.expression);
+            int se_code = a.sci.error;
+            size_t se_caret = a.sci.caret, se_pos = a.sci.error_pos;
+            for (int di = 0; di < 4; di++) {
+                a.dpi = dpis[di];
+                a.width = base_w * dpis[di] / 96;
+                a.height = base_h * dpis[di] / 96;
+                for (int si = 0; si < 4; si++) {
+                    a.row.text_scale = scales[si];
+                    for (int op = 0; op < 2; op++) {
+                        busy_attempts = 100;
+                        key(&w, op ? 'V' : 'C', IM_MOD_CTRL);
+                        clock_ms += 250u;
+                        w.tick(&w);
+                        const char *want = op ? kPasteCue : kCopyCue;
+                        TEST(clipboard_pending_indicator(&a) && txt_eq(clipboard_pending_indicator(&a), want));
+                        s40_verify_pending_render(&w, want, true);
+                        if (di == 0 && si == 0) {
+                            if (vi == 3) TEST(!a.sci.finished && !a.sci.error && txt_eq(a.expression, prev_snap));
+                            else if (vi == 4) TEST(a.sci.error == se_code && a.sci.caret == se_caret && a.sci.error_pos == se_pos);
+                        }
+                    }
+                }
             }
         }
-        /* Scientific live preview copy and paste pixels + restoration. */
-        TEST(calculator_switch(&w, SCIENTIFIC_PAGE));
-        key(&w, 27, 0);
-        a.live_preview = true;
-        type(&w, "1+2+3+4+5+6+7+8+9+10");
-        TEST(!a.sci.finished && !a.sci.error && a.expression[0]);
-        char prev_snap[256];
-        txt_set(prev_snap, sizeof prev_snap, a.expression);
-        for (int op = 0; op < 2; op++) {
-            busy_attempts = 100;
-            key(&w, op ? 'V' : 'C', IM_MOD_CTRL);
-            clock_ms += 250u;
-            w.tick(&w);
-            s40_verify_pending_render(&w, op ? kPasteCue : kCopyCue, true);
-            TEST(!a.sci.finished && !a.sci.error && txt_eq(a.expression, prev_snap));
-        }
-
-        /* Scientific error copy and paste pixels + restoration. */
-        key(&w, 27, 0);
-        type(&w, "sin(30+)+2^3=");
-        TEST(a.sci.error != 0 && a.sci.has_error_pos);
-        int se_code = a.sci.error;
-        size_t se_caret = a.sci.caret, se_pos = a.sci.error_pos;
-        for (int op = 0; op < 2; op++) {
-            busy_attempts = 100;
-            key(&w, op ? 'V' : 'C', IM_MOD_CTRL);
-            clock_ms += 250u;
-            w.tick(&w);
-            s40_verify_pending_render(&w, op ? kPasteCue : kCopyCue, true);
-            TEST(a.sci.error == se_code && a.sci.caret == se_caret && a.sci.error_pos == se_pos);
-        }
-
-        /* Programmer Bits view copy and paste pixels. */
+        a.dpi = 96;
+        a.row.text_scale = 100;
         TEST(calculator_switch(&w, PROGRAMMER_PAGE));
-        click(&w, PROG_VIEW_BITS);
-        for (int op = 0; op < 2; op++) {
-            busy_attempts = 100;
-            key(&w, op ? 'V' : 'C', IM_MOD_CTRL);
-            clock_ms += 250u;
-            w.tick(&w);
-            s40_verify_pending_render(&w, op ? kPasteCue : kCopyCue, true);
-        }
+        a.width = pages[PROGRAMMER_PAGE].width;
+        a.height = pages[PROGRAMMER_PAGE].height;
+        click(&w, PROG_VIEW_KEYS);
+        key(&w, 27, 0);
+        type(&w, "FF");
         /* Gap 2: Programmer base-row Copy dispatched via context menu key (HEX) and right-click (DEC). */
         a.focus = PROG_BASE_HEX;
         key(&w, 0x5d, 0);
@@ -7712,65 +7779,6 @@ static void clipboard_pending_indicator_tests(void) {
         a.pane.has_focus = false;
         a.pane.open = false;
 
-        /* Small window (248 x 305) copy and paste shrink-to-fit. */
-        TEST(calculator_small(&w, true));
-        for (int op = 0; op < 2; op++) {
-            busy_attempts = 100;
-            key(&w, op ? 'V' : 'C', IM_MOD_CTRL);
-            clock_ms += 250u;
-            w.tick(&w);
-            s40_verify_pending_render(&w, op ? kPasteCue : kCopyCue, true);
-        }
-        /* DPI 96..288 x text_scale 100..225% across Small, Standard, Scientific (preview+error), and Programmer (Keypad+Bits). */
-        static const int dpis[4] = {96, 144, 192, 288};
-        static const uint32_t scales[4] = {100, 150, 200, 225};
-        for (int mode = 0; mode < 6; mode++) {
-            int base_w = 0, base_h = 0;
-            if (mode == 0) {
-                base_w = 248;
-                base_h = 305;
-            } else if (mode == 1) {
-                TEST(calculator_small(&w, false));
-                base_w = pages[STANDARD_PAGE].width;
-                base_h = pages[STANDARD_PAGE].height;
-            } else if (mode == 2) {
-                TEST(calculator_switch(&w, SCIENTIFIC_PAGE));
-                key(&w, 27, 0);
-                a.live_preview = true;
-                type(&w, "1+2+3+4+5+6+7+8+9+10");
-                base_w = pages[SCIENTIFIC_PAGE].width;
-                base_h = pages[SCIENTIFIC_PAGE].height;
-            } else if (mode == 3) {
-                key(&w, 27, 0);
-                type(&w, "sin(30+)+2^3=");
-                base_w = pages[SCIENTIFIC_PAGE].width;
-                base_h = pages[SCIENTIFIC_PAGE].height;
-            } else if (mode == 4) {
-                TEST(calculator_switch(&w, PROGRAMMER_PAGE));
-                click(&w, PROG_VIEW_KEYS);
-                base_w = pages[PROGRAMMER_PAGE].width;
-                base_h = pages[PROGRAMMER_PAGE].height;
-            } else {
-                click(&w, PROG_VIEW_BITS);
-                base_w = pages[PROGRAMMER_PAGE].width;
-                base_h = pages[PROGRAMMER_PAGE].height;
-            }
-            for (int di = 0; di < 4; di++) {
-                a.dpi = dpis[di];
-                a.width = base_w * dpis[di] / 96;
-                a.height = base_h * dpis[di] / 96;
-                for (int si = 0; si < 4; si++) {
-                    a.row.text_scale = scales[si];
-                    for (int op = 0; op < 2; op++) {
-                        busy_attempts = 100;
-                        key(&w, op ? 'V' : 'C', IM_MOD_CTRL);
-                        clock_ms += 250u;
-                        w.tick(&w);
-                        s40_verify_pending_render(&w, op ? kPasteCue : kCopyCue, true);
-                    }
-                }
-            }
-        }
         a.dpi = 96;
         a.width = pages[STANDARD_PAGE].width;
         a.height = pages[STANDARD_PAGE].height;
