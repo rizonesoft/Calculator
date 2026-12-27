@@ -2,6 +2,8 @@
 import copy
 import importlib.util
 import json
+import re
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -780,60 +782,152 @@ class Compare(unittest.TestCase):
                     }""", [cx, cy, ptype])
                     page.wait_for_timeout(480)
                     self.assertEqual(page.locator("[role=tooltip]").count(), 0)
-                    # Hold >= 450 ms opens tooltip and suppresses click activation on release.
+                    # Hold >= 450 ms opens tooltip and suppresses even a 50 ms delayed compatibility click on release.
                     page.evaluate("""([x, y, pt]) => {
                         const nav = document.querySelector('.nav');
-                        nav.dispatchEvent(new PointerEvent('pointerdown', {clientX:x, clientY:y, pointerType:pt, bubbles:true}));
+                        nav.dispatchEvent(new PointerEvent('pointerdown', {clientX:x, clientY:y, pointerType:pt, pointerId:1, bubbles:true}));
                     }""", [cx, cy, ptype])
                     page.wait_for_timeout(480)
                     tip = page.locator("[role=tooltip]")
                     self.assertEqual(tip.count(), 1)
                     self.assertIn(want_sub, tip.inner_text())
                     page.evaluate("""([x, y, pt]) => {
-                        document.dispatchEvent(new PointerEvent('pointerup', {clientX:x, clientY:y, pointerType:pt, bubbles:true}));
+                        document.dispatchEvent(new PointerEvent('pointerup', {clientX:x, clientY:y, pointerType:pt, pointerId:1, bubbles:true}));
                     }""", [cx, cy, ptype])
+                    page.wait_for_timeout(50)
+                    page.evaluate("""(name) => {
+                        const b = document.querySelector(`.nav button[aria-label='${name}']`);
+                        if (b && !b.disabled) b.click();
+                    }""", label_name)
+                    self.assertEqual(page.locator("[role=tooltip]").count(), 1)
                     self.assertEqual(page.evaluate("S.sciUndo.length"), undo_depth)
                     page.keyboard.press("Escape")
                     self.assertEqual(page.locator("[role=tooltip]").count(), 0)
-                    # Escape while contact is still down: release neither reopens tooltip nor activates command.
+                    if label_name == "Undo":
+                        # After long-press release + Escape, Tab+Enter undoes and Tab+Space redoes immediately.
+                        page.evaluate("document.activeElement?.blur?.()")
+                        found_undo = False
+                        for _ in range(20):
+                            page.keyboard.press("Tab")
+                            if page.evaluate("document.activeElement?.getAttribute('aria-label')") == "Undo":
+                                found_undo = True
+                                break
+                        self.assertTrue(found_undo)
+                        page.keyboard.press("Enter")
+                        self.assertEqual(page.evaluate("S.sciUndo.length"), undo_depth - 1)
+                        found_redo = False
+                        for _ in range(20):
+                            page.keyboard.press("Tab")
+                            if page.evaluate("document.activeElement?.getAttribute('aria-label')") == "Redo":
+                                found_redo = True
+                                break
+                        self.assertTrue(found_redo)
+                        page.keyboard.press("Space")
+                        self.assertEqual(page.evaluate("S.sciUndo.length"), undo_depth)
+                        # Hold >= 450 ms + pointerup with NO click: Tab+Enter still executes Undo on first press.
+                        page.evaluate("""([x, y, pt]) => {
+                            document.querySelector('.nav').dispatchEvent(new PointerEvent('pointerdown', {clientX:x, clientY:y, pointerType:pt, pointerId:2, bubbles:true}));
+                        }""", [cx, cy, ptype])
+                        page.wait_for_timeout(480)
+                        self.assertEqual(page.locator("[role=tooltip]").count(), 1)
+                        page.evaluate("""([x, y, pt]) => {
+                            document.dispatchEvent(new PointerEvent('pointerup', {clientX:x, clientY:y, pointerType:pt, pointerId:2, bubbles:true}));
+                        }""", [cx, cy, ptype])
+                        self.assertEqual(page.evaluate("S.sciUndo.length"), undo_depth)
+                        page.evaluate("document.activeElement?.blur?.()")
+                        found_undo = False
+                        for _ in range(20):
+                            page.keyboard.press("Tab")
+                            if page.evaluate("document.activeElement?.getAttribute('aria-label')") == "Undo":
+                                found_undo = True
+                                break
+                        self.assertTrue(found_undo)
+                        page.keyboard.press("Enter")
+                        self.assertEqual(page.evaluate("S.sciUndo.length"), undo_depth - 1)
+                        found_redo = False
+                        for _ in range(20):
+                            page.keyboard.press("Tab")
+                            if page.evaluate("document.activeElement?.getAttribute('aria-label')") == "Redo":
+                                found_redo = True
+                                break
+                        self.assertTrue(found_redo)
+                        page.keyboard.press("Space")
+                        self.assertEqual(page.evaluate("S.sciUndo.length"), undo_depth)
+                    # Escape while contact is still down: release + immediate click neither reopens nor activates.
                     page.evaluate("""([x, y, pt]) => {
-                        document.querySelector('.nav').dispatchEvent(new PointerEvent('pointerdown', {clientX:x, clientY:y, pointerType:pt, bubbles:true}));
+                        document.querySelector('.nav').dispatchEvent(new PointerEvent('pointerdown', {clientX:x, clientY:y, pointerType:pt, pointerId:3, bubbles:true}));
                     }""", [cx, cy, ptype])
                     page.wait_for_timeout(480)
                     self.assertEqual(page.locator("[role=tooltip]").count(), 1)
                     page.keyboard.press("Escape")
                     self.assertEqual(page.locator("[role=tooltip]").count(), 0)
                     page.evaluate("""([x, y, pt, name]) => {
-                        document.dispatchEvent(new PointerEvent('pointerup', {clientX:x, clientY:y, pointerType:pt, bubbles:true}));
+                        document.dispatchEvent(new PointerEvent('pointerup', {clientX:x, clientY:y, pointerType:pt, pointerId:3, bubbles:true}));
                         const b = document.querySelector(`.nav button[aria-label='${name}']`);
                         if (b && !b.disabled) b.click();
                     }""", [cx, cy, ptype, label_name])
                     self.assertEqual(page.locator("[role=tooltip]").count(), 0)
                     self.assertEqual(page.evaluate("S.sciUndo.length"), undo_depth)
-                    # Blur while contact is still down: release neither reopens tooltip nor activates command.
+                    # Escape while contact is still down: release + 50 ms delayed click neither reopens nor activates.
                     page.evaluate("""([x, y, pt]) => {
-                        document.querySelector('.nav').dispatchEvent(new PointerEvent('pointerdown', {clientX:x, clientY:y, pointerType:pt, bubbles:true}));
+                        document.querySelector('.nav').dispatchEvent(new PointerEvent('pointerdown', {clientX:x, clientY:y, pointerType:pt, pointerId:31, bubbles:true}));
+                    }""", [cx, cy, ptype])
+                    page.wait_for_timeout(480)
+                    self.assertEqual(page.locator("[role=tooltip]").count(), 1)
+                    page.keyboard.press("Escape")
+                    self.assertEqual(page.locator("[role=tooltip]").count(), 0)
+                    page.evaluate("""([x, y, pt]) => {
+                        document.dispatchEvent(new PointerEvent('pointerup', {clientX:x, clientY:y, pointerType:pt, pointerId:31, bubbles:true}));
+                    }""", [cx, cy, ptype])
+                    page.wait_for_timeout(50)
+                    page.evaluate("""(name) => {
+                        const b = document.querySelector(`.nav button[aria-label='${name}']`);
+                        if (b && !b.disabled) b.click();
+                    }""", label_name)
+                    self.assertEqual(page.locator("[role=tooltip]").count(), 0)
+                    self.assertEqual(page.evaluate("S.sciUndo.length"), undo_depth)
+                    # Blur while contact is still down: release + immediate click neither reopens nor activates.
+                    page.evaluate("""([x, y, pt]) => {
+                        document.querySelector('.nav').dispatchEvent(new PointerEvent('pointerdown', {clientX:x, clientY:y, pointerType:pt, pointerId:4, bubbles:true}));
                     }""", [cx, cy, ptype])
                     page.wait_for_timeout(480)
                     self.assertEqual(page.locator("[role=tooltip]").count(), 1)
                     page.evaluate("window.dispatchEvent(new Event('blur'));")
                     self.assertEqual(page.locator("[role=tooltip]").count(), 0)
                     page.evaluate("""([x, y, pt, name]) => {
-                        document.dispatchEvent(new PointerEvent('pointerup', {clientX:x, clientY:y, pointerType:pt, bubbles:true}));
+                        document.dispatchEvent(new PointerEvent('pointerup', {clientX:x, clientY:y, pointerType:pt, pointerId:4, bubbles:true}));
                         const b = document.querySelector(`.nav button[aria-label='${name}']`);
                         if (b && !b.disabled) b.click();
                     }""", [cx, cy, ptype, label_name])
                     self.assertEqual(page.locator("[role=tooltip]").count(), 0)
                     self.assertEqual(page.evaluate("S.sciUndo.length"), undo_depth)
+                    # Blur while contact is still down: release + 50 ms delayed click neither reopens nor activates.
+                    page.evaluate("""([x, y, pt]) => {
+                        document.querySelector('.nav').dispatchEvent(new PointerEvent('pointerdown', {clientX:x, clientY:y, pointerType:pt, pointerId:41, bubbles:true}));
+                    }""", [cx, cy, ptype])
+                    page.wait_for_timeout(480)
+                    self.assertEqual(page.locator("[role=tooltip]").count(), 1)
+                    page.evaluate("window.dispatchEvent(new Event('blur'));")
+                    self.assertEqual(page.locator("[role=tooltip]").count(), 0)
+                    page.evaluate("""([x, y, pt]) => {
+                        document.dispatchEvent(new PointerEvent('pointerup', {clientX:x, clientY:y, pointerType:pt, pointerId:41, bubbles:true}));
+                    }""", [cx, cy, ptype])
+                    page.wait_for_timeout(50)
+                    page.evaluate("""(name) => {
+                        const b = document.querySelector(`.nav button[aria-label='${name}']`);
+                        if (b && !b.disabled) b.click();
+                    }""", label_name)
+                    self.assertEqual(page.locator("[role=tooltip]").count(), 0)
+                    self.assertEqual(page.evaluate("S.sciUndo.length"), undo_depth)
                     # Pre-450 ms Escape cancels pending hold timer and suppresses click on release.
                     page.evaluate("""([x, y, pt]) => {
-                        document.querySelector('.nav').dispatchEvent(new PointerEvent('pointerdown', {clientX:x, clientY:y, pointerType:pt, bubbles:true}));
+                        document.querySelector('.nav').dispatchEvent(new PointerEvent('pointerdown', {clientX:x, clientY:y, pointerType:pt, pointerId:5, bubbles:true}));
                     }""", [cx, cy, ptype])
                     page.keyboard.press("Escape")
                     page.wait_for_timeout(480)
                     self.assertEqual(page.locator("[role=tooltip]").count(), 0)
                     page.evaluate("""([x, y, pt, name]) => {
-                        document.dispatchEvent(new PointerEvent('pointerup', {clientX:x, clientY:y, pointerType:pt, bubbles:true}));
+                        document.dispatchEvent(new PointerEvent('pointerup', {clientX:x, clientY:y, pointerType:pt, pointerId:5, bubbles:true}));
                         const b = document.querySelector(`.nav button[aria-label='${name}']`);
                         if (b && !b.disabled) b.click();
                     }""", [cx, cy, ptype, label_name])
@@ -841,18 +935,18 @@ class Compare(unittest.TestCase):
                     self.assertEqual(page.evaluate("S.sciUndo.length"), undo_depth)
                     # pointercancel dismisses tooltip and release neither reopens nor activates.
                     page.evaluate("""([x, y, pt]) => {
-                        document.querySelector('.nav').dispatchEvent(new PointerEvent('pointerdown', {clientX:x, clientY:y, pointerType:pt, bubbles:true}));
+                        document.querySelector('.nav').dispatchEvent(new PointerEvent('pointerdown', {clientX:x, clientY:y, pointerType:pt, pointerId:6, bubbles:true}));
                     }""", [cx, cy, ptype])
                     page.wait_for_timeout(480)
                     self.assertEqual(page.locator("[role=tooltip]").count(), 1)
                     page.evaluate("""([x, y, pt]) => {
-                        document.dispatchEvent(new PointerEvent('pointercancel', {clientX:x, clientY:y, pointerType:pt, bubbles:true}));
-                        document.dispatchEvent(new PointerEvent('pointerup', {clientX:x, clientY:y, pointerType:pt, bubbles:true}));
+                        document.dispatchEvent(new PointerEvent('pointercancel', {clientX:x, clientY:y, pointerType:pt, pointerId:6, bubbles:true}));
+                        document.dispatchEvent(new PointerEvent('pointerup', {clientX:x, clientY:y, pointerType:pt, pointerId:6, bubbles:true}));
                     }""", [cx, cy, ptype])
                     self.assertEqual(page.locator("[role=tooltip]").count(), 0)
                     self.assertEqual(page.evaluate("S.sciUndo.length"), undo_depth)
                     if label_name == "Undo":
-                        self.assertFalse(page.evaluate("!!document.querySelector('.nav button[aria-label=\"Undo\"]')?._lp"))
+                        self.assertFalse(page.evaluate("!!document.querySelector('.nav button[aria-label=\"Undo\"]')?._suppress"))
                         # After pointercancel, Tab to Undo and Enter executes Undo on first press, then Tab to Redo + Space restores.
                         page.evaluate("document.activeElement?.blur?.()")
                         found_undo = False
@@ -875,7 +969,7 @@ class Compare(unittest.TestCase):
                         self.assertEqual(page.evaluate("S.sciUndo.length"), undo_depth)
                         # After Escape during hold with NO release click, Tab to Undo + Enter still executes immediately.
                         page.evaluate("""([x, y, pt]) => {
-                            document.querySelector('.nav').dispatchEvent(new PointerEvent('pointerdown', {clientX:x, clientY:y, pointerType:pt, bubbles:true}));
+                            document.querySelector('.nav').dispatchEvent(new PointerEvent('pointerdown', {clientX:x, clientY:y, pointerType:pt, pointerId:7, bubbles:true}));
                         }""", [cx, cy, ptype])
                         page.wait_for_timeout(480)
                         self.assertEqual(page.locator("[role=tooltip]").count(), 1)
@@ -913,6 +1007,38 @@ class Compare(unittest.TestCase):
             self.assertEqual(page.evaluate("S.sciUndo.length"), depth_before)
             self.assertFalse(undo_btn.is_disabled())
             browser.close()
+
+    def test_scientific_sdk_pin_contract(self):
+        pin = json.loads((ROOT / "sdk.json").read_text(encoding="utf-8"))["commit"]
+        self.assertRegex(pin, r"^[0-9a-f]{40}$")
+        sdk_dir = ROOT.parent / "SDK"
+        self.assertTrue(sdk_dir.is_dir(), f"missing SDK checkout at {sdk_dir}")
+        self.assertEqual(list(self.check.symbols(sdk_dir, pin)), [])
+
+        def read_sdk_header(rel):
+            shown = subprocess.run(
+                ["git", "-C", str(sdk_dir), "show", f"{pin}:{rel}"],
+                capture_output=True, text=True, check=False,
+            )
+            if shown.returncode == 0:
+                return shown.stdout
+            head = subprocess.run(
+                ["git", "-C", str(sdk_dir), "rev-parse", "HEAD"],
+                capture_output=True, text=True, check=True,
+            ).stdout.strip()
+            self.assertEqual(head, pin, f"SDK checkout HEAD {head} != pinned {pin}")
+            return (sdk_dir / rel).read_text(encoding="utf-8")
+
+        contracts = {
+            "ui/controls/menu.h": ("im_menu_sync_peers", "im_menu_restore_selection", "im_menu_create_peer"),
+            "ui/controls/tooltip.h": ("im_tooltip_on_touch_hold", "IM_TOOLTIP_PLACE_BOTTOM", "im_tooltip_on_pointer_press", "im_tooltip_on_key_down", "im_tooltip_step_timers", "im_tooltip_paint", "im_tooltip_create_peer"),
+            "ui/peer.h": ("im_peer_set_help_text", "IM_PEER_STATE_ENABLED", "im_peer_get_info"),
+        }
+        for rel, names in contracts.items():
+            text = read_sdk_header(rel)
+            for name in names:
+                with self.subTest(header=rel, symbol=name):
+                    self.assertIn(name, text)
 
 
 if __name__ == "__main__":
