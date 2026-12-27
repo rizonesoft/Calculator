@@ -572,6 +572,128 @@ class Compare(unittest.TestCase):
             self.assertEqual(page.locator(".res").inner_text().strip(), "C0")
             browser.close()
 
+    def test_scientific_undo_negative_mutations(self):
+        state = "scientific-undo"
+        layout = self.layouts[state]
+        for theme in ("dark", "light"):
+            frame = np.asarray(self.check.Image.open(self.check.FRAMES / f"{state}-{theme}.png").convert("RGB"))
+            self.assertIsNone(self.check.compare_frame(frame, frame, layout))
+            # 1. Erased Undo or Redo symbol must be rejected.
+            for label in ("Undo", "Redo"):
+                idx = next(i for i, it in enumerate(layout["items"]) if it.get("name") == label)
+                sym = layout["items"][idx + 1]
+                self.assertEqual(sym["name"], "symbol")
+                sx, sy, sw, sh = (int(round(v)) for v in sym["box"])
+                erased = frame.copy()
+                bg = tuple(int(c) for c in np.median(erased[max(0, sy - 4):sy, sx:sx + sw].reshape(-1, 3), axis=0))
+                erased[sy:sy + sh, sx:sx + sw] = bg
+                self.assertIsNotNone(self.check.compare_frame(frame, erased, layout))
+                # 2. Displaced symbol in layout must be rejected.
+                moved = copy.deepcopy(layout)
+                moved["items"][idx + 1]["box"][0] += 2
+                self.assertIsNotNone(self.check.compare_layout(layout, moved))
+            # 3. Erased "= 32.5" preview text must be rejected.
+            preview_item = next(i for i in layout["items"] if i.get("text") == "= 32.5")
+            px, py, pw, ph = (int(round(v)) for v in preview_item["box"])
+            erased_prev = frame.copy()
+            pbg = tuple(int(c) for c in np.median(erased_prev[py:py + ph, px:px + 40].reshape(-1, 3), axis=0))
+            erased_prev[py:py + ph, px:px + pw] = pbg
+            self.assertIsNotNone(self.check.compare_frame(frame, erased_prev, layout))
+
+    @unittest.skipUnless(importlib.util.find_spec("playwright"), "needs Playwright")
+    def test_scientific_undo_redo_html_interactive(self):
+        from playwright.sync_api import sync_playwright
+        page_path = (ROOT / "design/calculator.html").as_uri()
+        with sync_playwright() as play:
+            browser = play.chromium.launch(args=["--disable-lcd-text", "--font-render-hinting=none"])
+            page = browser.new_page(viewport={"width": 1000, "height": 1000})
+            page.goto(page_path)
+            page.evaluate("demo(); go('Scientific'); S.sci=''; S.done=false; S.deg=true; S.preview=true; S.sciUndo=[]; S.sciRedo=[]; S.memUndo=null; S.lastActionWasMemory=false; S.paneFocused=false; render();")
+            undo_btn = page.get_by_role("button", name="Undo", exact=True)
+            redo_btn = page.get_by_role("button", name="Redo", exact=True)
+            # Empty stacks: disabled with explicit reason and Ctrl+Shift+Z advertised on Redo.
+            self.assertTrue(undo_btn.is_disabled())
+            self.assertTrue(redo_btn.is_disabled())
+            self.assertEqual(undo_btn.get_attribute("title"), "Undo (Ctrl+Z): Nothing to undo")
+            self.assertEqual(redo_btn.get_attribute("title"), "Redo (Ctrl+Y, Ctrl+Shift+Z): Nothing to redo")
+            # Typing, Ctrl+K (pi), DEG/RAD toggle, and = record exact operation labels.
+            page.get_by_role("button", name="2", exact=True).click()
+            page.get_by_role("button", name="+", exact=True).click()
+            page.keyboard.press("Control+k")
+            self.assertIn("\u03c0", page.locator(".res").inner_text())
+            page.get_by_role("button", name="Switch degrees and radians").click()
+            self.assertEqual(undo_btn.get_attribute("title"), "Undo angle change (Ctrl+Z)")
+            page.get_by_role("button", name="=", exact=True).click()
+            self.assertEqual(undo_btn.get_attribute("title"), "Undo calculation (Ctrl+Z)")
+            self.assertTrue(redo_btn.is_disabled())
+            # Undo & Redo transfer exact operation labels both ways and advertise Ctrl+Shift+Z.
+            undo_btn.click()
+            self.assertEqual(undo_btn.get_attribute("title"), "Undo angle change (Ctrl+Z)")
+            self.assertEqual(redo_btn.get_attribute("title"), "Redo calculation (Ctrl+Y, Ctrl+Shift+Z)")
+            self.assertFalse(redo_btn.is_disabled())
+            undo_btn.click()
+            self.assertEqual(redo_btn.get_attribute("title"), "Redo angle change (Ctrl+Y, Ctrl+Shift+Z)")
+            page.keyboard.press("Control+Shift+Z")
+            self.assertEqual(undo_btn.get_attribute("title"), "Undo angle change (Ctrl+Z)")
+            self.assertEqual(redo_btn.get_attribute("title"), "Redo calculation (Ctrl+Y, Ctrl+Shift+Z)")
+            # 4-item Scientific result context menu: Copy, sep, Undo, Redo with descriptions.
+            res = page.locator(".res")
+            res.click(button="right")
+            self.assertEqual(page.locator(".fly [role=menuitem]").count(), 3)
+            self.assertEqual(page.locator(".fly hr").count(), 1)
+            redo_item = page.locator(".fly [role=menuitem]", has_text="Redo calculation")
+            self.assertEqual(redo_item.get_attribute("aria-description"), "Redo calculation (Ctrl+Y, Ctrl+Shift+Z)")
+            redo_item.click()
+            self.assertEqual(page.locator(".fly").count(), 0)
+            self.assertEqual(undo_btn.get_attribute("title"), "Undo calculation (Ctrl+Z)")
+            self.assertTrue(redo_btn.is_disabled())
+            res.focus()
+            page.keyboard.press("Shift+F10")
+            self.assertTrue(page.locator(".fly [role=menuitem]", has_text="Redo").is_disabled())
+            self.assertEqual(
+                page.locator(".fly [role=menuitem]", has_text="Redo").get_attribute("aria-description"),
+                "Redo (Ctrl+Y, Ctrl+Shift+Z): Nothing to redo",
+            )
+            page.keyboard.press("Escape")
+            # Memory M+ undo, close/reopen pane ownership, pane focus, and empty-stack fallback.
+            page.get_by_role("button", name="History and memory").click()
+            page.get_by_role("button", name="Memory", exact=True).click()
+            page.get_by_role("button", name="MS", exact=True).click()
+            mem_before = page.evaluate("S.mem[0]")
+            page.get_by_role("button", name="1", exact=True).click()
+            expr_before_mem = page.evaluate("S.sci")
+            page.locator(".list .ent").first.hover()
+            page.locator(".list .ent button[title='Add to memory entry']").first.click()
+            self.assertTrue(undo_btn.is_disabled())
+            self.assertEqual(undo_btn.get_attribute("title"), "Undo (Ctrl+Z): Recent memory update owns Ctrl+Z")
+            # Ctrl+Z reverses Memory value while preserving Scientific expression.
+            page.keyboard.press("Control+z")
+            self.assertEqual(page.evaluate("S.mem[0]"), mem_before)
+            self.assertEqual(page.evaluate("S.sci"), expr_before_mem)
+            self.assertFalse(undo_btn.is_disabled())
+            # M+ -> close pane -> Undo reverses Scientific expression, Memory preserved; reopen keeps flag false.
+            page.locator(".list .ent").first.hover()
+            page.locator(".list .ent button[title='Add to memory entry']").first.click()
+            mem_after_add = page.evaluate("S.mem[0]")
+            page.get_by_role("button", name="History and memory").click()
+            self.assertFalse(undo_btn.is_disabled())
+            undo_btn.click()
+            self.assertEqual(page.evaluate("S.mem[0]"), mem_after_add)
+            self.assertNotEqual(page.evaluate("S.sci"), expr_before_mem)
+            page.get_by_role("button", name="History and memory").click()
+            self.assertFalse(page.evaluate("S.lastActionWasMemory"))
+            # Pane focus disables both Undo and Redo with explicit reason.
+            page.evaluate("S.paneFocused = true; render();")
+            self.assertTrue(undo_btn.is_disabled())
+            self.assertTrue(redo_btn.is_disabled())
+            self.assertEqual(undo_btn.get_attribute("title"), "Undo (Ctrl+Z): History and memory has focus")
+            self.assertEqual(redo_btn.get_attribute("title"), "Redo (Ctrl+Y, Ctrl+Shift+Z): History and memory has focus")
+            # Empty Scientific stack falls back Ctrl+Z to pending Memory undo.
+            page.evaluate("S.paneFocused = false; S.sciUndo = []; S.memUndo = {index: 0, prev: '42'}; render();")
+            page.keyboard.press("Control+z")
+            self.assertEqual(page.evaluate("S.mem[0]"), "42")
+            browser.close()
+
 
 if __name__ == "__main__":
     unittest.main()
