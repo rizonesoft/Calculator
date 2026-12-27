@@ -6496,8 +6496,7 @@ typedef struct Step12State {
     const char *sync_dir;
     int phase;
     uint64_t start_ms;
-    bool copy_started;
-    bool paste_started;
+    uint64_t op_start;
 } Step12State;
 
 static Step12State g_s12;
@@ -6506,16 +6505,16 @@ static void step12_tick(im_window *w) {
     Calculator *a = w->user;
     if (g_s12.orig_tick) g_s12.orig_tick(w);
     uint64_t now = im_host_now_ms(&a->host);
-    if (now - g_s12.start_ms >= 20000) {
+    if (now - g_s12.start_ms >= 25000) {
         TEST(false);
         im_window_close(w);
         return;
     }
+    char p[512];
     if (g_s12.phase == 0) {
         TEST(iso_write(g_s12.sync_dir, "req-12", "r12"));
         g_s12.phase = 1;
     } else if (g_s12.phase == 1) {
-        char p[512];
         if (iso_path(p, sizeof p, g_s12.sync_dir, "ack-12") && im_exists(p)) {
             key(w, 27, 0);
             type(w, "77");
@@ -6523,37 +6522,77 @@ static void step12_tick(im_window *w) {
             g_s12.phase = 2;
         }
     } else if (g_s12.phase == 2) {
-        char p[512];
         if (iso_path(p, sizeof p, g_s12.sync_dir, "ack-12-hold") && im_exists(p)) {
             key(w, 'C', IM_MOD_CTRL);
-            TEST(clipboard_pending(a) && !a->notice);
-            key(w, 27, 0); /* Esc cancels busy retry without clearing or announcing. */
-            TEST(!clipboard_pending(a) && !a->notice && txt_eq(a->shown, "77"));
+            TEST(clipboard_pending(a) && !a->notice && !clipboard_pending_indicator(a));
+            key(w, 27, 0); /* Esc cancels busy retry < 250 ms without clearing or announcing. */
+            TEST(!clipboard_pending(a) && !a->notice && !clipboard_pending_indicator(a) && txt_eq(a->shown, "77"));
             g_s12.phase = 3;
         }
     } else if (g_s12.phase == 3) {
-        char p[512];
-        if (!g_s12.copy_started) {
-            if (iso_path(p, sizeof p, g_s12.sync_dir, "rel-12-hold") && im_exists(p)) {
-                TEST(iso_clipboard_is(w, "hold-esc"));
-                key(w, 'C', IM_MOD_CTRL);
-                g_s12.copy_started = true;
-            }
-        } else if (!clipboard_pending(a)) {
-            TEST(a->notice && txt_eq(a->notice, "Copied") && iso_clipboard_is(w, "77"));
-            key(w, 27, 0);
-            key(w, 'V', IM_MOD_CTRL);
-            g_s12.paste_started = true;
+        if (iso_path(p, sizeof p, g_s12.sync_dir, "rel-12-hold") && im_exists(p)) {
+            TEST(iso_clipboard_is(w, "hold-esc"));
+            TEST(iso_write(g_s12.sync_dir, "req-12-pending-copy", "r12c"));
             g_s12.phase = 4;
         }
     } else if (g_s12.phase == 4) {
-        if (!clipboard_pending(a)) {
-            TEST(txt_eq(a->shown, "77"));
-            TEST(iso_write(g_s12.sync_dir, "done-12", "d12"));
+        if (iso_path(p, sizeof p, g_s12.sync_dir, "ack-12-pending-copy") && im_exists(p)) {
+            key(w, 'C', IM_MOD_CTRL);
+            TEST(clipboard_pending(a) && !clipboard_pending_indicator(a));
+            g_s12.op_start = now;
             g_s12.phase = 5;
         }
     } else if (g_s12.phase == 5) {
-        char p[512];
+        if (now - g_s12.op_start >= 300) {
+            const char *ind = clipboard_pending_indicator(a);
+            TEST(clipboard_pending(a) && ind && txt_eq(ind, "Copying\xe2\x80\xa6 Press Esc to cancel"));
+            key(w, 27, 0);
+            TEST(!clipboard_pending(a) && txt_eq(a->shown, "77") &&
+                 a->notice && txt_eq(a->notice, "Copy cancelled"));
+            g_s12.phase = 6;
+        }
+    } else if (g_s12.phase == 6) {
+        if (iso_path(p, sizeof p, g_s12.sync_dir, "rel-12-pending-copy") && im_exists(p)) {
+            TEST(iso_clipboard_is(w, "hold-copy"));
+            TEST(iso_write(g_s12.sync_dir, "req-12-pending-paste", "r12p"));
+            g_s12.phase = 7;
+        }
+    } else if (g_s12.phase == 7) {
+        if (iso_path(p, sizeof p, g_s12.sync_dir, "ack-12-pending-paste") && im_exists(p)) {
+            key(w, 'V', IM_MOD_CTRL);
+            TEST(clipboard_pending(a) && !clipboard_pending_indicator(a));
+            g_s12.op_start = now;
+            g_s12.phase = 8;
+        }
+    } else if (g_s12.phase == 8) {
+        if (now - g_s12.op_start >= 300) {
+            const char *ind = clipboard_pending_indicator(a);
+            TEST(clipboard_pending(a) && ind && txt_eq(ind, "Pasting\xe2\x80\xa6 Press Esc to cancel"));
+            key(w, 27, 0);
+            TEST(!clipboard_pending(a) && txt_eq(a->shown, "77") &&
+                 a->notice && txt_eq(a->notice, "Paste cancelled"));
+            g_s12.phase = 9;
+        }
+    } else if (g_s12.phase == 9) {
+        if (iso_path(p, sizeof p, g_s12.sync_dir, "rel-12-pending-paste") && im_exists(p)) {
+            TEST(iso_clipboard_is(w, "hold-paste"));
+            key(w, 'C', IM_MOD_CTRL);
+            g_s12.phase = 10;
+        }
+    } else if (g_s12.phase == 10) {
+        if (!clipboard_pending(a)) {
+            TEST(a->notice && txt_eq(a->notice, "Copied") && iso_clipboard_is(w, "77"));
+            key(w, 27, 0);
+            key(w, 'V', IM_MOD_CTRL);
+            g_s12.phase = 11;
+        }
+    } else if (g_s12.phase == 11) {
+        if (!clipboard_pending(a)) {
+            TEST(txt_eq(a->shown, "77"));
+            TEST(iso_write(g_s12.sync_dir, "done-12", "d12"));
+            g_s12.phase = 12;
+        }
+    } else if (g_s12.phase == 12) {
         if (iso_path(p, sizeof p, g_s12.sync_dir, "ok-12") && im_exists(p)) {
             im_window_close(w);
             return;
@@ -6819,6 +6858,616 @@ static void clipboard_isolated_tests(const char *sync_dir) {
     }
     calculator_free(&a);
     TEST(calculator_clip_workers_live() == 0 && calc_live_bytes() == 0 && im_window_open_count() == 0);
+}
+
+static char g_s40_anns[16][80];
+static int g_s40_ann_count;
+
+static im_host_result s40_announce(void *ctx, const char *text) {
+    (void)ctx;
+    if (g_s40_ann_count < 16)
+        txt_set(g_s40_anns[g_s40_ann_count], sizeof g_s40_anns[0], text ? text : "");
+    g_s40_ann_count++;
+    return ca_announce(ctx, text);
+}
+
+static bool s40_paint_canvas(im_window *w, uint32_t **out_px, int *out_w, int *out_h) {
+    Calculator *a = w->user;
+    uint32_t *px = calc_alloc((size_t)a->width * (size_t)a->height * 4u);
+    if (!px) return false;
+    im_canvas cv = {.width = a->width, .height = a->height, .scale = (float)a->dpi / 96.0f, .pixels = px};
+    w->paint(w, &cv);
+    *out_px = px;
+    *out_w = a->width;
+    *out_h = a->height;
+    return !a->failed;
+}
+
+static int s40_count_ink(const uint32_t *px, int w, int h, int x0, int y0, int x1, int y1, uint32_t target_rgb) {
+    int hits = 0;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > w) x1 = w;
+    if (y1 > h) y1 = h;
+    for (int y = y0; y < y1; y++) {
+        for (int x = x0; x < x1; x++) {
+            uint32_t c = px[y * w + x] & 0x00ffffffu;
+            int dr = (int)((c >> 16) & 255) - (int)((target_rgb >> 16) & 255);
+            int dg = (int)((c >> 8) & 255) - (int)((target_rgb >> 8) & 255);
+            int db = (int)(c & 255) - (int)(target_rgb & 255);
+            if (dr < 0) dr = -dr;
+            if (dg < 0) dg = -dg;
+            if (db < 0) db = -db;
+            if (dr <= 48 && dg <= 48 && db <= 48) hits++;
+        }
+    }
+    return hits;
+}
+
+static int s40_diff_px(const uint32_t *a, const uint32_t *b, int w, int h, int x0, int y0, int x1, int y1) {
+    int diffs = 0;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > w) x1 = w;
+    if (y1 > h) y1 = h;
+    for (int y = y0; y < y1; y++)
+        for (int x = x0; x < x1; x++)
+            if ((a[y * w + x] & 0x00ffffffu) != (b[y * w + x] & 0x00ffffffu)) diffs++;
+    return diffs;
+}
+
+static bool s40_find_body_text(const Calculator *a, const char *want) {
+    for (int i = 0; i < a->body_count; i++)
+        if (a->body[i].text && txt_eq(a->body[i].text, want)) return true;
+    return false;
+}
+
+static void clipboard_pending_indicator_tests(void) {
+    static const char *const kCopyCue = "Copying\xe2\x80\xa6 Press Esc to cancel";
+    static const char *const kPasteCue = "Pasting\xe2\x80\xa6 Press Esc to cancel";
+    static const char *const kLossMsg = "Clipboard cleared; copy failed. Try again.";
+    static const uint32_t hc_pal[4][4] = {
+        {0xFF000000u, 0xFFFFFFFFu, 0xFF00FFFFu, 0xFF1AEBFFu},
+        {0xFF202020u, 0xFFFFFFFFu, 0xFFFFEE32u, 0xFF8EE3F0u},
+        {0xFF2D3236u, 0xFFFFFFFFu, 0xFFA6E3A1u, 0xFFA1BFDEu},
+        {0xFFFFFFFFu, 0xFF000000u, 0xFF37006Eu, 0xFF37006Eu},
+    };
+
+    /* 1. Threshold 249 ms NULL vs 250 ms non-NULL, single announce, wrap-safe tick math, silent <250 vs Esc cancel >=250. */
+    {
+        Calculator a;
+        im_window w;
+        TEST(ca_init_stub(&a, &w));
+        a.host.announce = s40_announce;
+        g_s40_ann_count = 0;
+        type(&w, "123");
+        clock_ms = 0xFFFFFF00u; /* force uint32_t wrap-around across 250 ms */
+        busy_attempts = 100;
+        key(&w, 'C', IM_MOD_CTRL);
+        TEST(clipboard_pending(&a) && !clipboard_pending_indicator(&a) && g_s40_ann_count == 0);
+        uint32_t dl = 0;
+        TEST(clipboard_next_deadline_ms(&a, clock_ms, &dl) && dl <= CLIP_RETRY_INTERVAL_MS);
+        clock_ms += 249u;
+        w.tick(&w);
+        TEST(clipboard_pending(&a) && !clipboard_pending_indicator(&a) && g_s40_ann_count == 0);
+        clock_ms += 1u; /* exact 250 ms after wrap */
+        w.tick(&w);
+        TEST(clipboard_pending(&a) && clipboard_pending_indicator(&a) &&
+             txt_eq(clipboard_pending_indicator(&a), kCopyCue) &&
+             g_s40_ann_count == 1 && txt_eq(g_s40_anns[0], kCopyCue));
+        /* Repeated ticks must NOT re-announce. */
+        clock_ms += 25u;
+        w.tick(&w);
+        clock_ms += 25u;
+        w.tick(&w);
+        TEST(g_s40_ann_count == 1 && txt_eq(clipboard_pending_indicator(&a), kCopyCue));
+        /* Esc after 250 ms emits "Copy cancelled" and preserves operand "123". */
+        key(&w, 27, 0);
+        TEST(!clipboard_pending(&a) && !clipboard_pending_indicator(&a) && txt_eq(a.shown, "123") &&
+             a.notice && txt_eq(a.notice, "Copy cancelled") &&
+             g_s40_ann_count == 2 && txt_eq(g_s40_anns[1], "Copy cancelled"));
+        clock_ms += 900u;
+        w.tick(&w);
+        TEST(!a.notice);
+
+        /* Fast < 250 ms cancel is silent and preserves operand. */
+        g_s40_ann_count = 0;
+        busy_attempts = 100;
+        key(&w, 'C', IM_MOD_CTRL);
+        clock_ms += 100u;
+        w.tick(&w);
+        TEST(clipboard_pending(&a) && !clipboard_pending_indicator(&a));
+        key(&w, 27, 0);
+        TEST(!clipboard_pending(&a) && !a.notice && g_s40_ann_count == 0 && txt_eq(a.shown, "123"));
+
+        /* Paste >= 250 ms shows Pasting cue and Esc emits "Paste cancelled" preserving operand. */
+        g_s40_ann_count = 0;
+        busy_attempts = 100;
+        key(&w, 'V', IM_MOD_CTRL);
+        clock_ms += 249u;
+        w.tick(&w);
+        TEST(!clipboard_pending_indicator(&a) && g_s40_ann_count == 0);
+        clock_ms += 1u;
+        w.tick(&w);
+        TEST(clipboard_pending_indicator(&a) && txt_eq(clipboard_pending_indicator(&a), kPasteCue) &&
+             g_s40_ann_count == 1 && txt_eq(g_s40_anns[0], kPasteCue));
+        key(&w, 27, 0);
+        TEST(!clipboard_pending(&a) && !clipboard_pending_indicator(&a) && txt_eq(a.shown, "123") &&
+             a.notice && txt_eq(a.notice, "Paste cancelled") &&
+             g_s40_ann_count == 2 && txt_eq(g_s40_anns[1], "Paste cancelled"));
+
+        /* Supersession resets 250 ms delay cleanly. */
+        clock_ms += 900u;
+        w.tick(&w);
+        g_s40_ann_count = 0;
+        busy_attempts = 100;
+        key(&w, 'C', IM_MOD_CTRL);
+        clock_ms += 250u;
+        w.tick(&w);
+        TEST(clipboard_pending_indicator(&a) && g_s40_ann_count == 1);
+        key(&w, 'C', IM_MOD_CTRL);
+        TEST(clipboard_pending(&a) && !clipboard_pending_indicator(&a));
+        clock_ms += 249u;
+        w.tick(&w);
+        TEST(!clipboard_pending_indicator(&a));
+        clock_ms += 1u;
+        w.tick(&w);
+        TEST(clipboard_pending_indicator(&a) && g_s40_ann_count == 2);
+
+        /* Terminal timeout, focus loss, deactivation, page switch, and schedule failure clear cue. */
+        clock_ms += 1600u;
+        w.tick(&w);
+        TEST(!clipboard_pending(&a) && !clipboard_pending_indicator(&a));
+        busy_attempts = 100;
+        key(&w, 'C', IM_MOD_CTRL);
+        clock_ms += 250u;
+        w.tick(&w);
+        TEST(clipboard_pending_indicator(&a) != NULL);
+        w.event(&w, &(im_event){.kind = IM_WINDOW_FOCUS_LOST});
+        TEST(!clipboard_pending(&a) && !clipboard_pending_indicator(&a));
+        busy_attempts = 100;
+        key(&w, 'C', IM_MOD_CTRL);
+        clock_ms += 250u;
+        w.tick(&w);
+        w.event(&w, &(im_event){.kind = IM_WINDOW_ACTIVE_CHANGED, .active = false});
+        TEST(!clipboard_pending(&a) && !clipboard_pending_indicator(&a));
+        busy_attempts = 100;
+        key(&w, 'C', IM_MOD_CTRL);
+        clock_ms += 250u;
+        w.tick(&w);
+        TEST(calculator_switch(&w, SCIENTIFIC_PAGE));
+        TEST(!clipboard_pending(&a) && !clipboard_pending_indicator(&a));
+        busy_attempts = 100;
+        key(&w, 'C', IM_MOD_CTRL);
+        clock_ms += 250u;
+        w.tick(&w);
+        w.event(&w, &(im_event){.kind = IM_NUMBER_FORMAT_CHANGED});
+        TEST(!clipboard_pending(&a) && !clipboard_pending_indicator(&a));
+        busy_attempts = 100;
+        key(&w, 'C', IM_MOD_CTRL);
+        clock_ms += 250u;
+        w.tick(&w);
+        clipboard_on_schedule_failed(&w);
+        TEST(!clipboard_pending(&a) && !clipboard_pending_indicator(&a));
+        calculator_free(&a);
+    }
+
+    /* 2. Notice overlap: 500 ms INFO cap, deferred single announce, and Esc during overlap. */
+    {
+        Calculator a;
+        im_window w;
+        TEST(ca_init_stub(&a, &w));
+        a.host.announce = s40_announce;
+        g_s40_ann_count = 0;
+        clock_ms = 5000u;
+        type(&w, "42");
+        busy_attempts = 100;
+        key(&w, 'C', IM_MOD_CTRL);
+        calculator_notify(&w, "Temp info");
+        TEST(clipboard_pending(&a) && a.notice && txt_eq(a.notice, "Temp info") &&
+             a.notice_until == 5500u);
+        clock_ms = 5250u;
+        w.tick(&w);
+        /* Indicator is shown logically, occluded by Temp info, so NOT yet announced. */
+        TEST(a.clip.indicator_shown && !a.clip.indicator_announced && g_s40_ann_count == 1);
+        clock_ms = 5500u;
+        w.tick(&w);
+        /* Notice expires at 500 ms -> pending cue resumes visually and announces ONCE. */
+        TEST(!a.notice && clipboard_pending_indicator(&a) && a.clip.indicator_announced &&
+             g_s40_ann_count == 2 && txt_eq(g_s40_anns[1], kCopyCue));
+        clock_ms = 5525u;
+        w.tick(&w);
+        TEST(g_s40_ann_count == 2);
+        /* Overlapping INFO after announcement does NOT cause a duplicate announce on expiry. */
+        calculator_notify(&w, "Second info");
+        TEST(a.notice_until == 6025u);
+        clock_ms = 6025u;
+        w.tick(&w);
+        TEST(!a.notice && clipboard_pending_indicator(&a) && g_s40_ann_count == 3 &&
+             txt_eq(g_s40_anns[2], "Second info"));
+        /* Esc during overlap cancels cleanly preserving operand. */
+        calculator_notify(&w, "Third info");
+        key(&w, 27, 0);
+        TEST(!clipboard_pending(&a) && txt_eq(a.shown, "42"));
+        calculator_free(&a);
+    }
+
+    /* 3. Finding 1: irreversible committed && ok copy racing Esc reports "Copied" with clipboard read-back. */
+    {
+        Calculator a;
+        im_window w;
+        TEST(ca_init_stub(&a, &w));
+        a.host.now_ms = ca_test_time;
+        a.host.announce = s40_announce;
+        a.clip_try_set = cw_try_set;
+        a.clip_try_get = cw_try_get;
+        a.clipboard_error = cw_last_err;
+        a.clip_start_thread = im_thread_start;
+        a.clip_detach_thread = im_thread_detach;
+        a.clip_cond_wait_ms = im_cond_wait_ms;
+        g_s40_ann_count = 0;
+        clock_ms = 10000u;
+        type(&w, "888");
+        cw_reset(true, true, true, true, IM_CLIPBOARD_OK);
+        g_cw.ignore_cancel_for_commit = true;
+        key(&w, 'C', IM_MOD_CTRL);
+        TEST(cw_wait_entered(1, 2000) && clipboard_pending(&a));
+        clock_ms += 250u;
+        w.tick(&w);
+        TEST(clipboard_pending_indicator(&a) != NULL && g_s40_ann_count == 1);
+        key(&w, 27, 0);
+        TEST(!clipboard_pending(&a));
+        im_mutex_lock(&g_cw.lock);
+        g_cw.hold = false;
+        im_cond_broadcast(&g_cw.ev);
+        im_mutex_unlock(&g_cw.lock);
+        bool saw_copied = false;
+        for (int i = 0; i < 60 && !saw_copied; i++) {
+            im_thread_sleep_ms(5);
+            clock_ms += 25u;
+            w.tick(&w);
+            saw_copied = a.notice && txt_eq(a.notice, "Copied");
+        }
+        TEST(saw_copied && txt_eq(g_cw.last_set, "888") &&
+             g_s40_ann_count >= 2 && txt_eq(g_s40_anns[g_s40_ann_count - 1], "Copied"));
+        calculator_free(&a);
+        for (int i = 0; i < 200 && calculator_clip_workers_live() > 0; i++) im_thread_sleep_ms(10);
+        TEST(calculator_clip_workers_live() == 0);
+    }
+
+    /* 4. Finding 4: late IM_CLIPBOARD_ERR_LOST survives same-tick replacement to painted pixels + 1200 ms + order. */
+    {
+        Calculator a;
+        im_window w;
+        TEST(ca_init_stub(&a, &w));
+        a.host.now_ms = ca_test_time;
+        a.host.announce = s40_announce;
+        a.clip_try_set = cw_try_set;
+        a.clip_try_get = cw_try_get;
+        a.clipboard_error = cw_last_err;
+        a.clip_start_thread = im_thread_start;
+        a.clip_detach_thread = im_thread_detach;
+        a.clip_cond_wait_ms = im_cond_wait_ms;
+        g_s40_ann_count = 0;
+        clock_ms = 20000u;
+        type(&w, "321");
+        cw_reset(true, true, true, true, IM_CLIPBOARD_OK);
+        txt_set(g_cw.lost_text, sizeof g_cw.lost_text, "321");
+        calculator_copy_text(&w, "321");
+        TEST(cw_wait_entered(1, 2000) && clipboard_pending(&a));
+        calculator_copy_text(&w, "654");
+        im_mutex_lock(&g_cw.lock);
+        g_cw.hold = false;
+        im_cond_broadcast(&g_cw.ev);
+        im_mutex_unlock(&g_cw.lock);
+        for (int i = 0; i < 60; i++) {
+            im_thread_sleep_ms(5);
+            clock_ms += 25u;
+            w.tick(&w);
+            if (!clipboard_pending(&a) && !a.cancelled_copy) break;
+        }
+        TEST(a.notice && txt_eq(a.notice, kLossMsg) && a.notice_kind == COPY_FAILED);
+        TEST(g_s40_ann_count >= 2 && txt_eq(g_s40_anns[0], kLossMsg) && txt_eq(g_s40_anns[1], "Copied"));
+        uint32_t expiry = a.notice_until;
+        uint32_t *px_loss = NULL;
+        int pw = 0, ph = 0;
+        TEST(s40_paint_canvas(&w, &px_loss, &pw, &ph));
+        TEST(s40_find_body_text(&a, kLossMsg) && !a.clip_loss_unpainted);
+        /* Verify critical warning ink actually painted in expr_rect (y=72..96). */
+        uint32_t crit = im_brush_over(&a.caption.options.palette, IM_BRUSH_SystemFillColorCritical, 0, 0, IM_ONE);
+        TEST(s40_count_ink(px_loss, pw, ph, 9, 72, pw - 9, 96, crit) > 10);
+        calc_free(px_loss);
+        /* Remains visible through 1199 ms and clears at 1200 ms. */
+        clock_ms = expiry - 1u;
+        w.tick(&w);
+        TEST(a.notice && txt_eq(a.notice, kLossMsg));
+        clock_ms = expiry;
+        w.tick(&w);
+        TEST(!a.notice);
+        calculator_free(&a);
+        for (int i = 0; i < 200 && calculator_clip_workers_live() > 0; i++) im_thread_sleep_ms(10);
+        TEST(calculator_clip_workers_live() == 0);
+    }
+
+    /* 5. Finding 2: Scientific hidden EXPR_ROW targets suppressed across pointer/pen/touch + drag cancel at 250 ms. */
+    {
+        Calculator a;
+        im_window w;
+        TEST(ca_init_stub(&a, &w));
+        TEST(calculator_switch(&w, SCIENTIFIC_PAGE));
+        clock_ms = 30000u;
+        type(&w, "1+2+3+4+5+6+7+8+9+10+11+12+13+14+15+16+17+18+19+20+21+22");
+        uint32_t *p0 = NULL;
+        int pw = 0, ph = 0;
+        TEST(s40_paint_canvas(&w, &p0, &pw, &ph));
+        calc_free(p0);
+        /* Overflowing preview: start drag, let pending cue appear at 250 ms -> cancels drag & suppresses hit. */
+        a.preview_overflow = 80 * IM_ONE;
+        PadRect er = {0};
+        TEST(calculator_bounds(&a, EXPR_ROW, &er));
+        int ex = er.x + er.w / 2, ey = er.y + er.h / 2;
+        im_fixed scroll0 = a.preview_scroll;
+        w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .pointer_id = 5, .x = ex, .y = ey,
+                                .mouse_button = IM_MOUSE_BUTTON_PRIMARY});
+        TEST(a.preview_dragging);
+        busy_attempts = 100;
+        key(&w, 'C', IM_MOD_CTRL);
+        clock_ms += 250u;
+        w.tick(&w);
+        TEST(clipboard_pending_indicator(&a) && !a.preview_dragging);
+        PadRect dummy = {0};
+        TEST(!calculator_bounds(&a, EXPR_ROW, &dummy) && !calculator_enabled(&a, EXPR_ROW));
+        for (int pt = 0; pt < 3; pt++) {
+            im_event_kind dk = pt == 2 ? IM_TOUCH_DOWN : IM_POINTER_DOWN;
+            im_event_kind mk = pt == 2 ? IM_TOUCH_MOVE : IM_POINTER_MOVE;
+            im_event_kind uk = pt == 2 ? IM_TOUCH_UP : IM_POINTER_UP;
+            im_pointer_kind pk = pt == 0 ? IM_POINTER_KIND_MOUSE : pt == 1 ? IM_POINTER_KIND_PEN : IM_POINTER_KIND_TOUCH;
+            w.event(&w, &(im_event){.kind = dk, .pointer_id = 6 + pt, .x = ex, .y = ey, .pointer_kind = pk,
+                                    .mouse_button = IM_MOUSE_BUTTON_PRIMARY});
+            w.event(&w, &(im_event){.kind = mk, .pointer_id = 6 + pt, .x = ex + 40, .y = ey, .pointer_kind = pk});
+            w.event(&w, &(im_event){.kind = uk, .pointer_id = 6 + pt, .x = ex + 40, .y = ey, .pointer_kind = pk,
+                                    .mouse_button = IM_MOUSE_BUTTON_PRIMARY});
+        }
+        TEST(a.preview_scroll == scroll0 && !a.preview_dragging);
+        clipboard_cancel(&a);
+
+        /* Error state: caret/error untouched on pointer/pen/touch over pending cue, restored after cancel. */
+        key(&w, 27, 0);
+        type(&w, "sin(30+)+2^3=");
+        TEST(a.sci.error != 0 && a.sci.has_error_pos);
+        size_t err_caret = a.sci.caret, err_pos = a.sci.error_pos;
+        int err_code = a.sci.error;
+        busy_attempts = 100;
+        key(&w, 'C', IM_MOD_CTRL);
+        clock_ms += 250u;
+        w.tick(&w);
+        TEST(clipboard_pending_indicator(&a) && !calculator_enabled(&a, EXPR_ROW));
+        uint32_t *pe = NULL;
+        TEST(s40_paint_canvas(&w, &pe, &pw, &ph));
+        TEST(s40_find_body_text(&a, kCopyCue));
+        calc_free(pe);
+        w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .pointer_id = 9, .x = 80, .y = 82,
+                                .mouse_button = IM_MOUSE_BUTTON_PRIMARY});
+        w.event(&w, &(im_event){.kind = IM_POINTER_UP, .pointer_id = 9, .x = 80, .y = 82,
+                                .mouse_button = IM_MOUSE_BUTTON_PRIMARY});
+        TEST(a.sci.error == err_code && a.sci.caret == err_caret && a.sci.error_pos == err_pos);
+        key(&w, 27, 0);
+        TEST(!clipboard_pending(&a) && a.sci.error == err_code && a.sci.caret == err_caret && a.sci.error_pos == err_pos);
+        calculator_free(&a);
+    }
+
+    /* 6. Finding 3: live operand overflow/shorten/resize/text_scale updates RESULT geometry without stale scroll. */
+    {
+        Calculator a;
+        im_window w;
+        TEST(ca_init_stub(&a, &w));
+        clock_ms = 40000u;
+        uint32_t *p = NULL;
+        int pw = 0, ph = 0;
+        /* (a) Hidden expression_overflow is preserved while pending indicator hides the expression line. */
+        type(&w, "1234567890123456+1234567890123456=");
+        TEST(s40_paint_canvas(&w, &p, &pw, &ph));
+        im_fixed saved_eo = a.expression_overflow;
+        TEST(saved_eo > 0);
+        calc_free(p);
+        busy_attempts = 100;
+        key(&w, 'C', IM_MOD_CTRL);
+        clock_ms += 250u;
+        w.tick(&w);
+        TEST(clipboard_pending_indicator(&a) != NULL);
+        TEST(s40_paint_canvas(&w, &p, &pw, &ph));
+        TEST(a.expression_overflow == saved_eo && a.overflow >= saved_eo);
+        calc_free(p);
+        /* (b) Live operand overflow/text_scale/resize/shorten updates RESULT geometry cleanly during pending copy. */
+        clipboard_cancel(&a);
+        TEST(calculator_switch(&w, SCIENTIFIC_PAGE));
+        type(&w, "12");
+        busy_attempts = 100;
+        key(&w, 'C', IM_MOD_CTRL);
+        clock_ms += 250u;
+        w.tick(&w);
+        TEST(clipboard_pending_indicator(&a) != NULL);
+        type(&w, "123456789012345678901234567890123456789012345678901234567890");
+        TEST(s40_paint_canvas(&w, &p, &pw, &ph));
+        im_fixed ov_long = a.overflow;
+        TEST(ov_long > 0);
+        calc_free(p);
+        a.row.text_scale = 200;
+        TEST(s40_paint_canvas(&w, &p, &pw, &ph));
+        TEST(a.overflow >= ov_long);
+        calc_free(p);
+        a.row.text_scale = 100;
+        a.width = 900;
+        TEST(s40_paint_canvas(&w, &p, &pw, &ph));
+        TEST(a.overflow < ov_long);
+        calc_free(p);
+        a.width = pages[SCIENTIFIC_PAGE].width;
+        key(&w, 46, 0); /* Delete = CE */
+        TEST(s40_paint_canvas(&w, &p, &pw, &ph));
+        TEST(a.overflow == 0);
+        calc_free(p);
+        /* Cancel pending copy and clear notice -> redraw matches clean state. */
+        key(&w, 27, 0);
+        a.notice = NULL;
+        TEST(s40_paint_canvas(&w, &p, &pw, &ph));
+        uint32_t *p2 = NULL;
+        TEST(s40_paint_canvas(&w, &p2, &pw, &ph));
+        TEST(a.expression_overflow == 0 && s40_diff_px(p, p2, pw, ph, 0, 0, pw, ph) == 0);
+        calc_free(p);
+        calc_free(p2);
+        calculator_free(&a);
+    }
+
+    /* 7. Finding 6: Per-view native rendering matrix (Standard, Scientific, Programmer Keypad/Bits, Small, entry paths,
+       text_scale 100..225%, DPI 96..288, and all 4 High Contrast palettes). */
+    {
+        Calculator a;
+        im_window w;
+        TEST(ca_init_stub(&a, &w));
+        clock_ms = 50000u;
+        const int pages_list[3] = {STANDARD_PAGE, SCIENTIFIC_PAGE, PROGRAMMER_PAGE};
+        for (int pi = 0; pi < 3; pi++) {
+            TEST(calculator_switch(&w, (Page)pages_list[pi]));
+            key(&w, 27, 0);
+            type(&w, pi == 2 ? "FF" : "77");
+            for (int op = 0; op < 2; op++) {
+                busy_attempts = 100;
+                key(&w, op ? 'V' : 'C', IM_MOD_CTRL);
+                clock_ms += 250u;
+                w.tick(&w);
+                const char *want = op ? kPasteCue : kCopyCue;
+                TEST(clipboard_pending_indicator(&a) && txt_eq(clipboard_pending_indicator(&a), want));
+                uint32_t *px_p = NULL, *px_b = NULL;
+                int pw = 0, ph = 0;
+                TEST(s40_paint_canvas(&w, &px_p, &pw, &ph));
+                TEST(s40_find_body_text(&a, want));
+                clipboard_cancel(&a);
+                TEST(s40_paint_canvas(&w, &px_b, &pw, &ph));
+                TEST(!s40_find_body_text(&a, want));
+                int top = standard_top(&a);
+                TEST(s40_diff_px(px_p, px_b, pw, ph, 0, top, pw, top + 24) > 20);
+                calc_free(px_p);
+                calc_free(px_b);
+            }
+        }
+        /* Programmer Bits view. */
+        TEST(calculator_switch(&w, PROGRAMMER_PAGE));
+        click(&w, PROG_VIEW_BITS);
+        busy_attempts = 100;
+        key(&w, 'C', IM_MOD_CTRL);
+        clock_ms += 250u;
+        w.tick(&w);
+        {
+            uint32_t *px_p = NULL;
+            int pw = 0, ph = 0;
+            TEST(s40_paint_canvas(&w, &px_p, &pw, &ph));
+            TEST(s40_find_body_text(&a, kCopyCue));
+            calc_free(px_p);
+        }
+        /* Programmer base-row copy entry path. */
+        clipboard_cancel(&a);
+        busy_attempts = 100;
+        TEST(programmer_copy_base_row(&w, 16));
+        clock_ms += 250u;
+        w.tick(&w);
+        TEST(clipboard_pending_indicator(&a) && txt_eq(clipboard_pending_indicator(&a), kCopyCue));
+        clipboard_cancel(&a);
+
+        /* History and Memory pane Copy entry paths. */
+        TEST(calculator_switch(&w, STANDARD_PAGE));
+        key(&w, 27, 0);
+        type(&w, "2+3=");
+        key(&w, 'M', IM_MOD_CTRL);
+        a.pane.open = true;
+        for (int tab = 0; tab < 2; tab++) {
+            a.pane.tab = tab == 0 ? PANE_TAB_HISTORY : PANE_TAB_MEMORY;
+            calculator_bump_list(&a);
+            side_pane_on_list_mutation(&w);
+            a.pane.has_focus = true;
+            a.pane.focus_part = PANE_PART_ACTION_COPY;
+            a.pane.focus_index = 0;
+            a.pane.actions_index = 0;
+            busy_attempts = 100;
+            key(&w, 13, 0);
+            clock_ms += 250u;
+            w.tick(&w);
+            TEST(clipboard_pending_indicator(&a) && txt_eq(clipboard_pending_indicator(&a), kCopyCue));
+            clipboard_cancel(&a);
+        }
+        a.pane.has_focus = false;
+        a.pane.open = false;
+
+        /* Small window (248 x 305) copy and paste shrink-to-fit. */
+        TEST(calculator_small(&w, true));
+        for (int op = 0; op < 2; op++) {
+            busy_attempts = 100;
+            key(&w, op ? 'V' : 'C', IM_MOD_CTRL);
+            clock_ms += 250u;
+            w.tick(&w);
+            const char *want = op ? kPasteCue : kCopyCue;
+            uint32_t *px_s = NULL;
+            int pw = 0, ph = 0;
+            TEST(s40_paint_canvas(&w, &px_s, &pw, &ph));
+            TEST(s40_find_body_text(&a, want));
+            calc_free(px_s);
+            clipboard_cancel(&a);
+        }
+        TEST(calculator_small(&w, false));
+
+        /* DPI 96..288 x text_scale 100..225% + all 4 High Contrast palettes. */
+        static const int dpis[4] = {96, 144, 192, 288};
+        static const uint32_t scales[4] = {100, 150, 200, 225};
+        for (int di = 0; di < 4; di++) {
+            a.dpi = dpis[di];
+            a.width = pages[STANDARD_PAGE].width * dpis[di] / 96;
+            a.height = pages[STANDARD_PAGE].height * dpis[di] / 96;
+            for (int si = 0; si < 4; si++) {
+                a.row.text_scale = scales[si];
+                busy_attempts = 100;
+                key(&w, 'C', IM_MOD_CTRL);
+                clock_ms += 250u;
+                w.tick(&w);
+                uint32_t *px_d = NULL;
+                int pw = 0, ph = 0;
+                TEST(s40_paint_canvas(&w, &px_d, &pw, &ph));
+                TEST(s40_find_body_text(&a, kCopyCue));
+                calc_free(px_d);
+                clipboard_cancel(&a);
+            }
+        }
+        a.dpi = 96;
+        a.width = pages[STANDARD_PAGE].width;
+        a.height = pages[STANDARD_PAGE].height;
+        a.row.text_scale = 100;
+        a.host.appearance = appearance;
+        a.host.transparency_enabled = transparency;
+        for (int hci = 0; hci < 4; hci++) {
+            a.theme = FOLLOW_SYSTEM;
+            im_appearance_defaults(&system_style);
+            system_style.palette.theme = IM_CONTRAST;
+            system_style.palette.slot[IM_SLOT_COLOR_WINDOW] = hc_pal[hci][0];
+            system_style.palette.slot[IM_SLOT_COLOR_WINDOW_TEXT] = hc_pal[hci][1];
+            system_style.palette.slot[IM_SLOT_COLOR_BUTTON_TEXT] = hc_pal[hci][2];
+            system_style.palette.slot[IM_SLOT_COLOR_HIGHLIGHT] = hc_pal[hci][3];
+            w.event(&w, &(im_event){.kind = IM_THEME_CHANGED});
+            busy_attempts = 100;
+            key(&w, 'C', IM_MOD_CTRL);
+            clock_ms += 250u;
+            w.tick(&w);
+            uint32_t *px_h = NULL;
+            int pw = 0, ph = 0;
+            TEST(s40_paint_canvas(&w, &px_h, &pw, &ph));
+            TEST(s40_find_body_text(&a, kCopyCue));
+            int top = standard_top(&a);
+            TEST(s40_count_ink(px_h, pw, ph, 9, top, pw - 9, top + 24, hc_pal[hci][1]) > 15);
+            calc_free(px_h);
+            clipboard_cancel(&a);
+        }
+        im_appearance_defaults(&system_style);
+        calculator_free(&a);
+    }
+    clock_ms = 0;
+    busy_attempts = 0;
 }
 
 static bool big_eq_exact(const Big *x, const Big *y) {
@@ -13264,6 +13913,7 @@ int im_main(void) {
     programmer_carry_indicator_tests();
     programmer_persistent_shift_tests();
     scientific_undo_redo_commands_tests();
+    clipboard_pending_indicator_tests();
     TEST(calc_live_bytes() == 0 && im_window_open_count() == 0);
     return failures ? 1 : 0;
 }

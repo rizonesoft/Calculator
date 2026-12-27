@@ -1708,8 +1708,10 @@ static void draw_text_line(Calculator *a, im_surface *surface, im_allocator allo
         style.features = &tabular;
         style.feature_count = 1;
     }
+    const char *clip_ind = clipboard_pending_indicator(a);
+    bool is_pending = text && text == clip_ind;
     if (track && !a->prog.error) style.letter_spacing = -surface->scale;
-    int inset = align_right ? ppx(a, min_size < size ? 7 : 9) : 0;
+    int inset = align_right ? ppx(a, min_size < size && control == RESULT ? 7 : 9) : 0;
     int space = box.w - 2 * inset;
     if (space < 1) space = 1;
     size_t bytes = txt_len(text);
@@ -1719,7 +1721,7 @@ static void draw_text_line(Calculator *a, im_surface *surface, im_allocator allo
         a->failed = true;
         return;
     }
-    if (layout.width > space * IM_ONE && min_size < size) {
+    if ((layout.width > space * IM_ONE || (is_pending && layout.height > box.h * IM_ONE)) && min_size < size) {
         im_text_layout_destroy(&layout);
         im_text_layout best = {0};
         int best_size = min_size;
@@ -1733,7 +1735,7 @@ static void draw_text_line(Calculator *a, im_surface *surface, im_allocator allo
                 a->failed = true;
                 return;
             }
-            if (cand.width <= space * IM_ONE) {
+            if (cand.width <= space * IM_ONE && (!is_pending || cand.height <= box.h * IM_ONE)) {
                 im_text_layout_destroy(&best);
                 best = cand;
                 best_size = mid;
@@ -1785,7 +1787,7 @@ static void draw_text_line(Calculator *a, im_surface *surface, im_allocator allo
             rail.right = rail.left + thumb;
             im_fill_argb(surface, rail, pcorners(0), a->frame_colors.accent);
         }
-    } else if (align_right && spare < 0 && clip_h) {
+    } else if (align_right && spare < 0 && clip_h && !is_pending) {
         a->expression_overflow = -spare;
         im_fixed off = a->scroll > a->expression_overflow ? a->expression_overflow : a->scroll;
         x += off;
@@ -2295,13 +2297,18 @@ void programmer_paint(im_window *window, im_surface *surface, const Colors *c, i
     PadRect result = {x9, extra + ppx(a, 96), w_px, ppx(a, 154) - ppx(a, 96)};
 
     a->body_count = 0;
-    a->expression_overflow = 0;
+    const char *clip_ind = clipboard_pending_indicator(a);
+    bool is_pending = !a->notice && clip_ind != NULL;
+    if (!is_pending) a->expression_overflow = 0;
+    if (a->notice && a->notice_kind == COPY_FAILED &&
+        txt_eq(a->notice, "Clipboard cleared; copy failed. Try again."))
+        a->clip_loss_unpainted = false;
     uint32_t msg_ink = (a->notice && a->notice_kind == COPY_FAILED && !contrast)
                            ? im_brush_over(&surface->palette, IM_BRUSH_SystemFillColorCritical, 0, 0, IM_ONE)
                            : c->dim;
-    const char *expr_text = a->notice ? a->notice : a->prog_ui.expr;
+    const char *expr_text = a->notice ? a->notice : is_pending ? clip_ind : a->prog_ui.expr;
     draw_text_line(a, surface, alloc, (PadRect){x9, top, w_px, result.y - top}, expr_text, 400, 15, msg_ink,
-                   true, true, false, 15, true, expr_text, 0, NO_CONTROL, true);
+                   true, true, false, is_pending ? 11 : 15, true, expr_text, 0, NO_CONTROL, true);
 
     im_rect rr = prect(result);
     if (!contrast && a->hover == RESULT && !a->prog.error) {

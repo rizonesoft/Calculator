@@ -53,6 +53,8 @@ static const char *state_name(const Calculator *a) {
     if (a->pane.open) return "history-pane";
     if (a->notice && a->notice_kind == COPIED) return "copied";
     if (a->notice && a->notice_kind == COPY_FAILED) return "copy-failed";
+    if (!a->notice && clipboard_pending_indicator(a))
+        return a->clip.paste ? "clipboard-pending-paste" : "clipboard-pending";
     if (a->page == SCIENTIFIC_PAGE && !a->sci.finished && a->sci.error) return "scientific-error";
     if (a->page == SCIENTIFIC_PAGE && !a->sci.finished && scientific_can_redo(a) && a->sci.angle == ANGLE_DEG &&
         a->live_preview && a->expression[0])
@@ -304,6 +306,32 @@ static im_host_result capture_copy(void *ctx, const char *text, size_t n) {
     return n == 6 && im_equal(text, "1435.2") ? IM_HOST_OK : IM_HOST_FAILED;
 }
 
+static uint32_t capture_clock_ms = 1000u;
+
+static uint32_t capture_clock(void *ctx) {
+    (void)ctx;
+    return capture_clock_ms;
+}
+
+static im_clipboard_error capture_busy_error(void) {
+    return IM_CLIPBOARD_ERR_BUSY;
+}
+
+static im_host_result capture_busy_set(void *ctx, const char *text, size_t n) {
+    (void)ctx;
+    (void)text;
+    (void)n;
+    return IM_HOST_FAILED;
+}
+
+static im_host_result capture_busy_get(void *ctx, char *out, size_t cap, size_t *out_len) {
+    (void)ctx;
+    (void)out;
+    (void)cap;
+    if (out_len) *out_len = 0;
+    return IM_HOST_FAILED;
+}
+
 static uint32_t capture_sequence(void) {
     return 1u;
 }
@@ -462,6 +490,8 @@ static bool capture(int count, char **args) {
     bool inactive = im_equal(args[2], "inactive-window");
     bool menu = im_equal(args[2], "result-menu");
     bool copied = im_equal(args[2], "copied"), failed = im_equal(args[2], "copy-failed");
+    bool clip_pend_copy = im_equal(args[2], "clipboard-pending");
+    bool clip_pend_paste = im_equal(args[2], "clipboard-pending-paste");
     bool hist_alias = im_equal(args[2], "history");
     bool hist_pane = hist_alias || im_equal(args[2], "history-pane");
     bool mem_actions = im_equal(args[2], "memory-actions");
@@ -485,7 +515,8 @@ static bool capture(int count, char **args) {
     else if (prog_bits || prog_carry || prog_shift || prog_word_menu || prog_shift_menu || prog_rol_menu || prog_ror_menu)
         page = PROGRAMMER_PAGE;
     else
-        while (!inactive && !menu && !copied && !failed && !hist_pane && !mem_pane && !narrow_hist &&
+        while (!inactive && !menu && !copied && !failed && !clip_pend_copy && !clip_pend_paste &&
+               !hist_pane && !mem_pane && !narrow_hist &&
                page < PAGE_COUNT && !im_equal(args[2], pages[page].state))
             page++;
     bool light = im_equal(args[4], "light");
@@ -552,6 +583,16 @@ static bool capture(int count, char **args) {
             a.host.clipboard_set_utf8 = failed ? NULL : capture_copy;
             a.clipboard_sequence = capture_sequence;
             w.event(&w, &(im_event){.kind=IM_KEY_DOWN, .key='C', .mods=IM_MOD_CTRL});
+        } else if (clip_pend_copy || clip_pend_paste) {
+            capture_clock_ms = 1000u;
+            a.host.now_ms = capture_clock;
+            a.host.clipboard_set_utf8 = capture_busy_set;
+            a.host.clipboard_get_utf8 = capture_busy_get;
+            a.clipboard_error = capture_busy_error;
+            a.clipboard_sequence = capture_sequence;
+            w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = clip_pend_paste ? 'V' : 'C', .mods = IM_MOD_CTRL});
+            capture_clock_ms = 1250u;
+            w.tick(&w);
         }
         im_canvas canvas = {.width = a.width,
                             .height = a.height,

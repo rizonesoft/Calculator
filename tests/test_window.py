@@ -34,7 +34,8 @@ class Window(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='copy ', dir=native.capture_temp()) as temp:
             for theme in DESIGN.THEMES:
                 frames = {}
-                for state in ('standard', 'result-menu', 'copied', 'copy-failed'):
+                for state in ('standard', 'result-menu', 'copied', 'copy-failed',
+                              'clipboard-pending', 'clipboard-pending-paste'):
                     out = Path(temp) / f'{state}-{theme}'
                     invoke(out, state, theme)
                     layout = json.loads((out / 'layout.json').read_text(encoding='utf-8'))[state]
@@ -49,7 +50,12 @@ class Window(unittest.TestCase):
                         self.assertLess(menu_info['left'], 250)
                         menu_box = menu_info
                     elif state != 'standard':
-                        expected = 'Copied' if state == 'copied' else 'Copy failed. Try again.'
+                        expected = {
+                            'copied': 'Copied',
+                            'copy-failed': 'Copy failed. Try again.',
+                            'clipboard-pending': 'Copying\u2026 Press Esc to cancel',
+                            'clipboard-pending-paste': 'Pasting\u2026 Press Esc to cancel',
+                        }[state]
                         line = next(item for item in layout['items'] if item.get('text') == expected)
                         self.assertEqual(line['box'], [9, 72, 302, 24])
                         self.assertEqual(line['type'], [15, 400])
@@ -62,10 +68,13 @@ class Window(unittest.TestCase):
                 self.assertGreater(np.count_nonzero(menu[158:185, left + 6:right - 6] != base[158:185, left + 6:right - 6]), 1000)
                 self.assertGreater(int(np.ptp(menu[162:183, left + 10:left + 50])), 80)
                 self.assertTrue(np.array_equal(menu[160:185, 15:60], base[160:185, 15:60]))
-                for state in ('copied', 'copy-failed'):
+                for state in ('copied', 'copy-failed', 'clipboard-pending', 'clipboard-pending-paste'):
                     self.assertTrue(np.array_equal(frames[state][96:], base[96:]))
                     self.assertFalse(np.array_equal(frames[state][72:96], base[72:96]))
                 self.assertFalse(np.array_equal(frames['copied'], frames['copy-failed']))
+                self.assertFalse(np.array_equal(frames['clipboard-pending'], frames['clipboard-pending-paste']))
+                self.assertFalse(np.array_equal(frames['clipboard-pending'], frames['copied']))
+                self.assertFalse(np.array_equal(frames['clipboard-pending'], frames['copy-failed']))
             # Verify copied-state capture does not depend on host GetClipboardSequenceNumber() != 0.
             sdk_tools = str(native.sdk_tools())
             if sdk_tools not in sys.path:

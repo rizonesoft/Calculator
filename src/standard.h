@@ -45,7 +45,7 @@ typedef struct {
 
 typedef enum { INFO, COPIED, COPY_FAILED } NoticeKind;
 
-enum { CLIP_RETRY_INTERVAL_MS = 25, CLIP_RETRY_BUDGET_MS = 1500 };
+enum { CLIP_RETRY_INTERVAL_MS = 25, CLIP_PENDING_DELAY_MS = 250, CLIP_RETRY_BUDGET_MS = 1500 };
 
 typedef struct ClipWorker ClipWorker;
 typedef struct ClipJob ClipJob;
@@ -64,8 +64,10 @@ typedef struct {
 typedef struct {
     bool active, paste, use_worker;
     uint32_t gen;
+    uint32_t start_ms;
     uint32_t next_try_ms, deadline_ms;
     uint32_t start_seq;
+    bool indicator_shown, indicator_announced;
     char *copy_text;
     size_t copy_len;
     ClipPasteSnap paste_snap;
@@ -269,6 +271,7 @@ typedef struct {
     bool (*clip_try_get)(im_window *, uint32_t, size_t, char *, size_t, size_t *, const volatile int32_t *);
     ClipRetry clip;
     const char *clip_notice_keep;
+    bool clip_loss_unpainted;
     ClipJob *cancelled_copy;
     ClipWorker *clip_worker;
     im_window *window;
@@ -433,9 +436,11 @@ void calculator_copy_text(im_window *window, const char *text);
 void calculator_copy_value(im_window *window, const Num *value);
 void calculator_schedule_next(im_window *w);
 bool clipboard_pending(const Calculator *a);
+const char *clipboard_pending_indicator(const Calculator *a);
 bool clipboard_next_deadline_ms(const Calculator *a, uint32_t now_ms, uint32_t *out_delay_ms);
 bool clipboard_tick(im_window *window, uint32_t now_ms);
 void clipboard_cancel(Calculator *a);
+void clipboard_cancel_with_feedback(im_window *window);
 void clipboard_cancel_paste(Calculator *a);
 void clipboard_check_paste_context(Calculator *a);
 void clipboard_on_schedule_failed(im_window *window);

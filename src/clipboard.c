@@ -321,22 +321,47 @@ static void clear_clip_retry(Calculator *a, bool keep_cancelled_copy) {
     }
 }
 
+static const char *pending_label(bool paste) {
+    return paste ? "Pasting\xe2\x80\xa6 Press Esc to cancel" : "Copying\xe2\x80\xa6 Press Esc to cancel";
+}
+
 bool clipboard_pending(const Calculator *a) {
     return a && a->clip.active;
+}
+
+const char *clipboard_pending_indicator(const Calculator *a) {
+    return (a && a->clip.active && a->clip.indicator_shown) ? pending_label(a->clip.paste) : NULL;
 }
 
 bool clipboard_next_deadline_ms(const Calculator *a, uint32_t now_ms, uint32_t *out_delay_ms) {
     if (!a || (!a->clip.active && !a->cancelled_copy)) return false;
     uint32_t target = a->clip.active ? a->clip.next_try_ms : now_ms + CLIP_RETRY_INTERVAL_MS;
+    if (a->clip.active && !a->clip.indicator_shown) {
+        uint32_t ind_at = a->clip.start_ms + CLIP_PENDING_DELAY_MS;
+        if ((int32_t)(ind_at - target) < 0) target = ind_at;
+    }
     if (a->clip.active && (int32_t)(a->clip.deadline_ms - target) < 0) target = a->clip.deadline_ms;
     int32_t rem = (int32_t)(target - now_ms);
     if (out_delay_ms) *out_delay_ms = rem > 0 ? (uint32_t)rem : 1u;
     return true;
 }
 
+static bool check_cancelled_copy(im_window *window);
+
 void clipboard_cancel(Calculator *a) {
     if (!a || !a->clip.active) return;
     clear_clip_retry(a, true);
+}
+
+void clipboard_cancel_with_feedback(im_window *window) {
+    if (!window || !window->user) return;
+    Calculator *a = window->user;
+    if (!a->clip.active) return;
+    bool was_announced = a->clip.indicator_announced;
+    bool was_paste = a->clip.paste;
+    clear_clip_retry(a, true);
+    if (check_cancelled_copy(window)) return;
+    if (was_announced) calculator_message(window, INFO, was_paste ? "Paste cancelled" : "Copy cancelled");
 }
 
 void clipboard_cancel_paste(Calculator *a) {
@@ -405,11 +430,11 @@ void clipboard_free(Calculator *a) {
     clip_worker_release(w);
 }
 
-static bool check_cancelled_copy_lost(im_window *window) {
+static bool check_cancelled_copy(im_window *window) {
     Calculator *a = window->user;
     if (!a->cancelled_copy) return false;
     ClipWorker *w = a->clip_worker;
-    bool lost = false;
+    bool lost = false, published = false;
     ClipJob **pp = &a->cancelled_copy;
     while (*pp) {
         ClipJob *j = *pp;
@@ -433,12 +458,36 @@ static bool check_cancelled_copy_lost(im_window *window) {
         j->next_cancelled = NULL;
         clip_job_release(j);
         if (committed && !ok && err == IM_CLIPBOARD_ERR_LOST) lost = true;
+        else if (committed && ok) published = true;
     }
     if (lost) {
         calculator_message(window, COPY_FAILED, copy_error_message(IM_CLIPBOARD_ERR_LOST));
         return true;
     }
+    if (published && !a->clip.active) {
+        calculator_message(window, COPIED, "Copied");
+        return true;
+    }
     return false;
+}
+
+static bool update_pending_indicator(im_window *window, uint32_t now) {
+    Calculator *a = window->user;
+    if (!a->clip.active) return false;
+    bool changed = false;
+    if (!a->clip.indicator_shown && (int32_t)(now - a->clip.start_ms) >= CLIP_PENDING_DELAY_MS) {
+        a->clip.indicator_shown = true;
+        a->preview_dragging = false;
+        a->hint_dragging = false;
+        if (a->down == EXPR_ROW) a->down = NO_CONTROL;
+        if (a->hover == EXPR_ROW) a->hover = NO_CONTROL;
+        changed = true;
+    }
+    if (a->clip.indicator_shown && !a->clip.indicator_announced && !a->notice) {
+        a->clip.indicator_announced = true;
+        im_host_announce(&a->host, pending_label(a->clip.paste));
+    }
+    return changed;
 }
 
 static int normalize_sci_expr(const im_number_format *f, const char *src, size_t len, char *out, size_t cap,
@@ -745,7 +794,7 @@ static bool run_attempt(im_window *window, uint32_t now) {
 bool clipboard_tick(im_window *window, uint32_t now) {
     if (!window || !window->user) return false;
     Calculator *a = window->user;
-    bool changed = check_cancelled_copy_lost(window);
+    bool changed = check_cancelled_copy(window);
     if (!a->clip.active) return changed;
 
     if (a->clip.paste && !paste_snap_matches(a, &a->clip.paste_snap)) {
@@ -785,12 +834,12 @@ bool clipboard_tick(im_window *window, uint32_t now) {
                 a->clip.job = NULL;
                 clip_job_release(job);
                 a->clip.next_try_ms = now + CLIP_RETRY_INTERVAL_MS;
-                return changed;
+                return update_pending_indicator(window, now) || changed;
             }
             bool paste = a->clip.paste;
             clear_clip_retry(a, false);
             if (paste) calculator_notify(window, err == IM_CLIPBOARD_ERR_OUT_OF_MEMORY ? calc_error_text(CALC_MEMORY) : "Paste unavailable");
-            else if (past_deadline && !(committed && err == IM_CLIPBOARD_ERR_LOST))
+            else if (past_deadline && !(committed && (ok || err == IM_CLIPBOARD_ERR_LOST)))
                 calculator_message(window, COPY_FAILED, "Copy failed. Try again.");
             else finish_copy(window, ok, committed, err);
             return true;
@@ -803,7 +852,7 @@ bool clipboard_tick(im_window *window, uint32_t now) {
             return true;
         }
         a->clip.next_try_ms = now + CLIP_RETRY_INTERVAL_MS;
-        return changed;
+        return update_pending_indicator(window, now) || changed;
     }
 
     if (past_deadline) {
@@ -813,8 +862,10 @@ bool clipboard_tick(im_window *window, uint32_t now) {
         else calculator_message(window, COPY_FAILED, "Copy failed. Try again.");
         return true;
     }
-    if ((int32_t)(now - a->clip.next_try_ms) < 0) return changed;
-    return run_attempt(window, now) || changed;
+    if ((int32_t)(now - a->clip.next_try_ms) < 0) return update_pending_indicator(window, now) || changed;
+    bool res = run_attempt(window, now);
+    if (a->clip.active) res = update_pending_indicator(window, now) || res;
+    return res || changed;
 }
 
 static void start_clipboard_op(im_window *window, bool paste, char *owned_copy_text, size_t copy_len) {
@@ -822,6 +873,7 @@ static void start_clipboard_op(im_window *window, bool paste, char *owned_copy_t
     clear_clip_retry(a, true);
     a->notice = NULL;
     a->clip_notice_keep = NULL;
+    a->clip_loss_unpainted = false;
     uint32_t seq = a->clipboard_sequence ? a->clipboard_sequence() : 0u;
     if (!paste && seq == 0u) {
         calc_free(owned_copy_text);
@@ -834,6 +886,9 @@ static void start_clipboard_op(im_window *window, bool paste, char *owned_copy_t
     a->clip.paste = paste;
     a->clip.use_worker = use_native_worker(a);
     a->clip.start_seq = seq;
+    a->clip.start_ms = now;
+    a->clip.indicator_shown = false;
+    a->clip.indicator_announced = false;
     a->clip.next_try_ms = now;
     a->clip.deadline_ms = now + CLIP_RETRY_BUDGET_MS;
     a->clip.copy_text = paste ? NULL : owned_copy_text;

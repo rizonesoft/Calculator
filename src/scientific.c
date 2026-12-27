@@ -875,6 +875,7 @@ void scientific_present(Calculator *a) {
             calculator_format_text(&fmt, a->sci.display, a->shown, sizeof a->shown);
         a->scroll = 0;
         a->overflow = 0;
+        a->expression_overflow = 0;
         a->preview_scroll = 0;
         a->preview_overflow = 0;
         a->preview_show_leading = false;
@@ -885,6 +886,7 @@ void scientific_present(Calculator *a) {
         sci_diag_format(&a->sci.error_diag, a->sci.error, a->shown, sizeof a->shown);
         a->scroll = 0;
         a->overflow = 0;
+        a->expression_overflow = 0;
         a->show_leading = true;
         a->preview_scroll = 0;
         a->preview_overflow = 0;
@@ -894,6 +896,7 @@ void scientific_present(Calculator *a) {
     } else {
         /* Unconditionally clear preview state before evaluating so no stale answer survives. */
         a->expression[0] = 0;
+        a->expression_overflow = 0;
         a->preview_scroll = 0;
         a->preview_overflow = 0;
         a->preview_show_leading = false;

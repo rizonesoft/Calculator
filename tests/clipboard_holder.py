@@ -372,10 +372,15 @@ def _run_uia_check(sync_dir: Path, proc: subprocess.Popen, deadline: float, clip
     if err_box:
         raise RuntimeError(err_box[0])
     write_marker(sync_dir, "ack-12")
-    if not hold_step(clip, sync_dir, "12-hold", "hold-esc", 0.4, proc, deadline):
-        stop_ev.set()
-        t.join(timeout=3.0)
-        raise RuntimeError("proc exited before req-12-hold")
+    for step_id, text, hold_s in (
+        ("12-hold", "hold-esc", 0.4),
+        ("12-pending-copy", "hold-copy", 0.6),
+        ("12-pending-paste", "hold-paste", 0.6),
+    ):
+        if not hold_step(clip, sync_dir, step_id, text, hold_s, proc, deadline):
+            stop_ev.set()
+            t.join(timeout=3.0)
+            raise RuntimeError(f"proc exited before req-{step_id}")
     if not wait_for(sync_dir, "done-12", proc, deadline):
         stop_ev.set()
         t.join(timeout=3.0)
@@ -383,7 +388,14 @@ def _run_uia_check(sync_dir: Path, proc: subprocess.Popen, deadline: float, clip
     time.sleep(0.2)
     stop_ev.set()
     t.join(timeout=3.0)
-    expected = [(2, 1, "Copied", "status"), (2, 1, "Pasted", "status")]
+    expected = [
+        (2, 1, "Copying\u2026 Press Esc to cancel", "status"),
+        (2, 1, "Copy cancelled", "status"),
+        (2, 1, "Pasting\u2026 Press Esc to cancel", "status"),
+        (2, 1, "Paste cancelled", "status"),
+        (2, 1, "Copied", "status"),
+        (2, 1, "Pasted", "status"),
+    ]
     if events != expected:
         raise RuntimeError(f"UIA notifications mismatch: got {events!r}, expected {expected!r}")
     write_marker(sync_dir, "ok-12")

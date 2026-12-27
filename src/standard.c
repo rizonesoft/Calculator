@@ -21,6 +21,7 @@ int calculator_main_width_dip(const Calculator *app) {
 }
 
 static bool preview_hit_active(const Calculator *app) {
+    if (clipboard_pending_indicator(app)) return false;
     return app->page == SCIENTIFIC_PAGE && !app->sci.finished && !app->sci.error && app->preview_overflow > 0;
 }
 
@@ -29,6 +30,7 @@ bool calculator_bounds(const Calculator *app, int control, PadRect *r) {
     int x = scale(app, 9);
     int width = calculator_main_width_px(app);
     if (control == EXPR_ROW) {
+        if (clipboard_pending_indicator(app)) return false;
         if (preview_hit_active(app)) {
             int top = scale(app, standard_top(app));
             *r = (PadRect){0, top, width, scale(app, 32)};
@@ -106,7 +108,7 @@ static bool key_enabled(const Calculator *app, StdKey key) {
 bool calculator_enabled(const Calculator *app, int control) {
     PadRect box;
     if (control == EXPR_ROW)
-        return app->page == SCIENTIFIC_PAGE &&
+        return !clipboard_pending_indicator(app) && app->page == SCIENTIFIC_PAGE &&
                (((app->sci.finished || app->sci.error) && app->sci.length > 0) || preview_hit_active(app));
     if (control == SCI_UNDO) return scientific_undo_enabled(app);
     if (control == SCI_REDO) return scientific_redo_enabled(app);
@@ -277,11 +279,26 @@ void calculator_notify(im_window *window, const char *text) {
 
 void calculator_message(im_window *window, NoticeKind kind, const char *text) {
     Calculator *app = window->user;
+    uint32_t now = im_host_now_ms(&app->host);
+    bool incoming_loss = kind == COPY_FAILED && text &&
+                         txt_eq(text, "Clipboard cleared; copy failed. Try again.");
+    bool active_loss = app->notice && app->notice_kind == COPY_FAILED &&
+                       txt_eq(app->notice, "Clipboard cleared; copy failed. Try again.") &&
+                       (app->clip_loss_unpainted || (int32_t)(now - app->notice_until) < 0);
+    if (active_loss && !incoming_loss) {
+        if (text) im_host_announce(&app->host, text);
+        return;
+    }
     app->notice_kind = kind;
     app->notice = text;
     app->notice_gen++;
-    uint32_t delay = kind == COPIED ? 900 : 1200;
-    app->notice_until = im_host_now_ms(&app->host) + delay;
+    app->clip_loss_unpainted = incoming_loss;
+    uint32_t delay = (kind == INFO && clipboard_pending(app)) ? 500
+                   : (kind == COPIED ||
+                      (kind == INFO && text && (txt_eq(text, "Copy cancelled") || txt_eq(text, "Paste cancelled"))))
+                         ? 900
+                         : 1200;
+    app->notice_until = now + delay;
     if (text) im_host_announce(&app->host, text);
 }
 
@@ -523,6 +540,7 @@ typedef struct {
     unsigned revision;
     im_fixed scroll;
     const char *notice;
+    const char *clip_indicator;
     NoticeKind kind;
     uint32_t notice_gen;
     bool menu, pmenu, leading, live_preview, preview_show_leading;
@@ -550,6 +568,7 @@ typedef struct {
 
 static Look look(const Calculator *a) {
     Look seen = {.page = a->page, .angle = a->sci.angle, .revision = a->revision, .scroll = a->scroll, .notice = a->notice,
+                 .clip_indicator = clipboard_pending_indicator(a),
                  .kind = a->notice_kind, .notice_gen = a->notice_gen, .leading = a->show_leading,
                  .live_preview = a->live_preview, .preview_show_leading = a->preview_show_leading,
                  .preview_scroll = a->preview_scroll, .preview_overflow = a->preview_overflow,
@@ -618,6 +637,7 @@ static Change ask(im_window *w, const Look *old) {
     Calculator *a = w->user;
     Look now = look(a);
     bool readout = now.revision != old->revision || now.scroll != old->scroll || now.notice != old->notice ||
+                   now.clip_indicator != old->clip_indicator ||
                    now.kind != old->kind || now.notice_gen != old->notice_gen || now.leading != old->leading ||
                    now.live_preview != old->live_preview ||
                    now.preview_show_leading != old->preview_show_leading ||
@@ -727,7 +747,10 @@ void calculator_tick(im_window *window) {
     Look old = look(app);
     uint32_t now = im_host_now_ms(&app->host);
     bool changed = app->notice && (int32_t)(now - app->notice_until) >= 0;
-    if (changed) app->notice = NULL;
+    if (changed) {
+        app->notice = NULL;
+        app->clip_loss_unpainted = false;
+    }
     if (clipboard_tick(window, now)) changed = true;
     if (scientific_tooltip_tick(window, now)) changed = true;
     if (app->result_menu && im_menu_context_frame(&app->result_menu->context, now) &&
@@ -911,7 +934,7 @@ static bool dispatch(im_window *window, const im_event *e) {
         }
         if (e->key == 27 && !e->mods && clipboard_pending(a)) {
             a->held[27] = a->blocked[27] = a->skip_text = true;
-            clipboard_cancel(a);
+            clipboard_cancel_with_feedback(window);
             return true;
         }
         if (e->key != 8)

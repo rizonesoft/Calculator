@@ -331,6 +331,75 @@ static void scientific_paint_error_hint(Paint *p, PadRect box, const char *text,
     im_text_layout_destroy(&layout);
 }
 
+static void paint_pending_line(Paint *p, PadRect box, const char *text, uint32_t color) {
+    Calculator *a = p->app;
+    if (!text || !*text) return;
+    im_text_style style = calculator_style(a, 400, true);
+    style.color = color;
+    size_t bytes = txt_len(text);
+    int inset = px(p, 9);
+    int space = box.w - 2 * inset;
+    if (space <= 0) return;
+    uint32_t ts = a->row.text_scale ? a->row.text_scale : 100;
+    int box_h_dip = (box.h * 96) / p->dpi;
+    int max_dip = box_h_dip * 5 / 6;
+    if (max_dip < 11) max_dip = 11;
+    int target = ts <= 100 ? 15 : (int)((im_scale_text_size(15 * IM_ONE, ts) + IM_ONE / 2) / IM_ONE);
+    if (target > max_dip) target = max_dip;
+    if (target < 11) target = 11;
+    int minimum = 11;
+    im_text_layout layout = {0};
+    int high = target, low = minimum;
+    for (int i = target;; i = low + (high - low + 1) / 2) {
+        style.font_size = px(p, i) * IM_ONE;
+        if (!im_text_layout_build(&layout, p->alloc, text, bytes, &style)) {
+            a->failed = true;
+            return;
+        }
+        if (layout.width <= space * IM_ONE && layout.height <= box.h * IM_ONE) {
+            if (i == high) break;
+            low = i;
+        } else {
+            if (i == low) break;
+            high = i - 1;
+        }
+        im_text_layout_destroy(&layout);
+    }
+    im_surface viewport = p->surface;
+    box.x += inset;
+    int left = box.x * IM_ONE;
+    bool clipped = box.x >= 0 && box.x + space <= viewport.width;
+    if (clipped && viewport.layers) {
+        if (!im_layer_push_clip_irect(viewport.layers, box.x, 0, box.x + space, viewport.height)) {
+            im_text_layout_destroy(&layout);
+            a->failed = true;
+            return;
+        }
+    } else if (clipped) {
+        viewport.pixels += box.x;
+        viewport.width = space;
+        left = 0;
+    }
+    int spare = space * IM_ONE - layout.width;
+    int x = left + spare;
+    RowItem *item = &a->body[a->body_count++];
+    *item = (RowItem){.name = text, .text = text, .control = NO_CONTROL,
+                      .x = (box.x - inset) * IM_ONE, .y = box.y * IM_ONE, .width = box.w * IM_ONE,
+                      .height = box.h * IM_ONE, .size = style.font_size / IM_ONE, .weight = 400,
+                      .radius = 0, .ink = color};
+    int y = box.y * IM_ONE + (box.h * IM_ONE - layout.height) / 2;
+    if (layout.line_count) {
+        int baseline = layout.lines[0].baseline;
+        int ascent = (baseline + IM_ONE / 2) / IM_ONE;
+        int descent = (layout.height - baseline + IM_ONE / 2) / IM_ONE;
+        int line = box.y + (box.h + ascent - descent) / 2;
+        y = line * IM_ONE - baseline;
+    }
+    if (!im_text_layout_draw(&viewport, p->alloc, &layout, &style, x, y)) a->failed = true;
+    if (clipped && viewport.layers) im_layer_pop_clip(viewport.layers);
+    im_text_layout_destroy(&layout);
+}
+
 static bool asked(const Paint *p, Area b) {
     return b.left < p->area.right && b.right > p->area.left && b.top < p->area.bottom && b.bottom > p->area.top;
 }
@@ -570,7 +639,12 @@ static void part(im_window *window, Paint *p, const im_appearance *appearance, A
         bool readouts = asked(p, calculator_extent(a, RESULT));
         a->body_count = readouts ? 0 : a->readouts;
         if (readouts) {
-            a->expression_overflow = 0;
+            const char *clip_ind = clipboard_pending_indicator(a);
+            bool is_pending = !a->notice && clip_ind != NULL;
+            if (!is_pending) a->expression_overflow = 0;
+            if (a->notice && a->notice_kind == COPY_FAILED &&
+                txt_eq(a->notice, "Clipboard cleared; copy failed. Try again."))
+                a->clip_loss_unpainted = false;
             int top = px(p, standard_top(a));
             uint32_t message = c->dim;
             bool crit = a->notice && a->notice_kind == COPY_FAILED;
@@ -578,7 +652,9 @@ static void part(im_window *window, Paint *p, const im_appearance *appearance, A
                 message = im_brush_over(&p->surface.palette, IM_BRUSH_SystemFillColorCritical, 0, 0, IM_ONE);
             int main_w = calculator_main_width_px(a);
             PadRect expr_rect = {px(p, 9), top, main_w - 2 * px(p, 9), result.y - top};
-            if (!a->notice && a->page == SCIENTIFIC_PAGE && !a->sci.finished && a->sci.error && a->sci.length) {
+            if (is_pending) {
+                paint_pending_line(p, expr_rect, clip_ind, message);
+            } else if (!a->notice && a->page == SCIENTIFIC_PAGE && !a->sci.finished && a->sci.error && a->sci.length) {
                 PadRect sci_expr_rect = {px(p, 9), top, main_w - 2 * px(p, 9), result.y - top + px(p, 14)};
                 scientific_paint_error_expr(a, &p->surface, c, p->alloc, p->dpi, sci_expr_rect,
                                             p->surface.palette.theme == IM_CONTRAST);
