@@ -82,26 +82,27 @@ Sections: 2 | Checklist items: 11
 
 ### Phase 99: Manual, operator only
 
-Sections: 15 | Checklist items: 55
+Sections: 16 | Checklist items: 58
 
-| Status | Reference   | Deliverable                                             | Needs           | Items |
-| ------ | ----------- | ------------------------------------------------------- | --------------- | ----- |
-| [x]    | D01 T02 §32 | Per-entry memory arithmetic                             | display-session | 5     |
-| [x]    | D01 T02 §33 | Scientific live preview                                 | display-session | 5     |
-| [x]    | D01 T02 §34 | Scientific multilevel undo and redo                     | display-session | 3     |
-| [x]    | D01 T02 §35 | Busy clipboard async retry                              | display-session | 4     |
-| [x]    | D01 T02 §36 | Scientific diagnostic error hints                       | display-session | 4     |
-| [x]    | D01 T02 §37 | Programmer carry indicator                              | display-session | 3     |
-| [x]    | D01 T02 §38 | Programmer persistent shift mode                        | display-session | 4     |
-| [x]    | D01 T02 §39 | Scientific undo and redo commands                       | display-session | 4     |
-| [ ]    | D01 T02 §40 | Pending clipboard retry indicator                       | display-session | 4     |
-| [ ]    | D01 T02 §41 | Cause-specific clipboard paste refusal notices          | display-session | 3     |
-| [ ]    | D01 T02 §28 | The operator's look                                     | operator        | 3     |
-| [ ]    | D01 T02 §42 | Scientific combined exact and approximate preview       | operator        | 3     |
-| [ ]    | D01 T02 §43 | Host comparative benchmark against Qalculate!           | operator        | 3     |
-| [ ]    | D01 T02 §44 | Direct pointer and touch single-bit rotate discovery    | operator        | 3     |
-| [ ]    | D01 T02 §45 | Qualify Scientific undo and redo on pinned SDK 9a5dcdc6 | display-session | 4     |
+| Status | Reference   | Deliverable                                             | Needs                     | Items |
+| ------ | ----------- | ------------------------------------------------------- | ------------------------- | ----- |
+| [x]    | D01 T02 §32 | Per-entry memory arithmetic                             | display-session           | 5     |
+| [x]    | D01 T02 §33 | Scientific live preview                                 | display-session           | 5     |
+| [x]    | D01 T02 §34 | Scientific multilevel undo and redo                     | display-session           | 3     |
+| [x]    | D01 T02 §35 | Busy clipboard async retry                              | display-session           | 4     |
+| [x]    | D01 T02 §36 | Scientific diagnostic error hints                       | display-session           | 4     |
+| [x]    | D01 T02 §37 | Programmer carry indicator                              | display-session           | 3     |
+| [x]    | D01 T02 §38 | Programmer persistent shift mode                        | display-session           | 4     |
+| [x]    | D01 T02 §39 | Scientific undo and redo commands                       | display-session           | 4     |
+| [ ]    | D01 T02 §40 | Pending clipboard retry indicator                       | display-session           | 4     |
+| [ ]    | D01 T02 §41 | Cause-specific clipboard paste refusal notices          | display-session           | 3     |
+| [ ]    | D01 T02 §28 | The operator's look                                     | operator                  | 3     |
+| [ ]    | D01 T02 §42 | Scientific combined exact and approximate preview       | operator                  | 3     |
+| [ ]    | D01 T02 §43 | Host comparative benchmark against Qalculate!           | operator                  | 3     |
+| [ ]    | D01 T02 §44 | Direct pointer and touch single-bit rotate discovery    | operator                  | 3     |
+| [ ]    | D01 T02 §45 | Qualify Scientific undo and redo on pinned SDK 9a5dcdc6 | display-session           | 4     |
+| [ ]    | D01 T02 §46 | Pointer and touch cancel for pending retry              | operator, display-session | 3     |
 
-Progress: 36/61 verified sections, 8 withdrawn, 4 ready to run now.
+Progress: 36/62 verified sections, 8 withdrawn, 4 ready to run now.
 
-Checklist: 225/346 items completed (includes Commit items).
+Checklist: 225/349 items completed (includes Commit items).
