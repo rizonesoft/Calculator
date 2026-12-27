@@ -763,37 +763,99 @@ class Compare(unittest.TestCase):
             self.assertEqual(page.evaluate("S.mem"), ["99", "5"])
             redo_btn.click()
             self.assertEqual(page.evaluate("S.mem"), ["99", "10"])
-            # F13: Non-activating 450 ms touch/pen hold shows tooltip on both enabled and disabled buttons.
+            # F13 + completion gap 1: Non-activating 450 ms touch/pen hold and final cancellation.
             page.evaluate("S.sciUndo=[]; S.sciRedo=[]; S.sci='7'; S.done=false; render();")
             page.locator(".grid button[data-k='8']").click()
             undo_depth = page.evaluate("S.sciUndo.length")
-            for label_name, want_sub in (("Undo", "Undo typing (Ctrl+Z)"), ("Redo", "Nothing to redo")):
-                btn = page.locator(f".nav button[aria-label='{label_name}']")
-                box = btn.bounding_box()
-                cx, cy = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
-                # Move out before 450 ms cancels without showing tooltip.
-                page.evaluate("""([x, y]) => {
-                    const nav = document.querySelector('.nav');
-                    nav.dispatchEvent(new PointerEvent('pointerdown', {clientX:x, clientY:y, pointerType:'touch', bubbles:true}));
-                    document.dispatchEvent(new PointerEvent('pointermove', {clientX:x+40, clientY:y, pointerType:'touch', bubbles:true}));
-                }""", [cx, cy])
-                page.wait_for_timeout(480)
-                self.assertEqual(page.locator("[role=tooltip]").count(), 0)
-                # Hold >= 450 ms opens tooltip and suppresses click activation on release.
-                page.evaluate("""([x, y]) => {
-                    const nav = document.querySelector('.nav');
-                    nav.dispatchEvent(new PointerEvent('pointerdown', {clientX:x, clientY:y, pointerType:'touch', bubbles:true}));
-                }""", [cx, cy])
-                page.wait_for_timeout(480)
-                tip = page.locator("[role=tooltip]")
-                self.assertEqual(tip.count(), 1)
-                self.assertIn(want_sub, tip.inner_text())
-                page.evaluate("""([x, y]) => {
-                    document.dispatchEvent(new PointerEvent('pointerup', {clientX:x, clientY:y, pointerType:'touch', bubbles:true}));
-                }""", [cx, cy])
-                self.assertEqual(page.evaluate("S.sciUndo.length"), undo_depth)
-                page.keyboard.press("Escape")
-                self.assertEqual(page.locator("[role=tooltip]").count(), 0)
+            for ptype in ("touch", "pen"):
+                for label_name, want_sub in (("Undo", "Undo typing (Ctrl+Z)"), ("Redo", "Nothing to redo")):
+                    btn = page.locator(f".nav button[aria-label='{label_name}']")
+                    box = btn.bounding_box()
+                    cx, cy = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+                    # Move out before 450 ms cancels without showing tooltip.
+                    page.evaluate("""([x, y, pt]) => {
+                        const nav = document.querySelector('.nav');
+                        nav.dispatchEvent(new PointerEvent('pointerdown', {clientX:x, clientY:y, pointerType:pt, bubbles:true}));
+                        document.dispatchEvent(new PointerEvent('pointermove', {clientX:x+40, clientY:y, pointerType:pt, bubbles:true}));
+                    }""", [cx, cy, ptype])
+                    page.wait_for_timeout(480)
+                    self.assertEqual(page.locator("[role=tooltip]").count(), 0)
+                    # Hold >= 450 ms opens tooltip and suppresses click activation on release.
+                    page.evaluate("""([x, y, pt]) => {
+                        const nav = document.querySelector('.nav');
+                        nav.dispatchEvent(new PointerEvent('pointerdown', {clientX:x, clientY:y, pointerType:pt, bubbles:true}));
+                    }""", [cx, cy, ptype])
+                    page.wait_for_timeout(480)
+                    tip = page.locator("[role=tooltip]")
+                    self.assertEqual(tip.count(), 1)
+                    self.assertIn(want_sub, tip.inner_text())
+                    page.evaluate("""([x, y, pt]) => {
+                        document.dispatchEvent(new PointerEvent('pointerup', {clientX:x, clientY:y, pointerType:pt, bubbles:true}));
+                    }""", [cx, cy, ptype])
+                    self.assertEqual(page.evaluate("S.sciUndo.length"), undo_depth)
+                    page.keyboard.press("Escape")
+                    self.assertEqual(page.locator("[role=tooltip]").count(), 0)
+                    # Escape while contact is still down: release neither reopens tooltip nor activates command.
+                    page.evaluate("""([x, y, pt]) => {
+                        document.querySelector('.nav').dispatchEvent(new PointerEvent('pointerdown', {clientX:x, clientY:y, pointerType:pt, bubbles:true}));
+                    }""", [cx, cy, ptype])
+                    page.wait_for_timeout(480)
+                    self.assertEqual(page.locator("[role=tooltip]").count(), 1)
+                    page.keyboard.press("Escape")
+                    self.assertEqual(page.locator("[role=tooltip]").count(), 0)
+                    page.evaluate("""([x, y, pt, name]) => {
+                        document.dispatchEvent(new PointerEvent('pointerup', {clientX:x, clientY:y, pointerType:pt, bubbles:true}));
+                        const b = document.querySelector(`.nav button[aria-label='${name}']`);
+                        if (b && !b.disabled) b.click();
+                    }""", [cx, cy, ptype, label_name])
+                    self.assertEqual(page.locator("[role=tooltip]").count(), 0)
+                    self.assertEqual(page.evaluate("S.sciUndo.length"), undo_depth)
+                    # Blur while contact is still down: release neither reopens tooltip nor activates command.
+                    page.evaluate("""([x, y, pt]) => {
+                        document.querySelector('.nav').dispatchEvent(new PointerEvent('pointerdown', {clientX:x, clientY:y, pointerType:pt, bubbles:true}));
+                    }""", [cx, cy, ptype])
+                    page.wait_for_timeout(480)
+                    self.assertEqual(page.locator("[role=tooltip]").count(), 1)
+                    page.evaluate("window.dispatchEvent(new Event('blur'));")
+                    self.assertEqual(page.locator("[role=tooltip]").count(), 0)
+                    page.evaluate("""([x, y, pt, name]) => {
+                        document.dispatchEvent(new PointerEvent('pointerup', {clientX:x, clientY:y, pointerType:pt, bubbles:true}));
+                        const b = document.querySelector(`.nav button[aria-label='${name}']`);
+                        if (b && !b.disabled) b.click();
+                    }""", [cx, cy, ptype, label_name])
+                    self.assertEqual(page.locator("[role=tooltip]").count(), 0)
+                    self.assertEqual(page.evaluate("S.sciUndo.length"), undo_depth)
+                    # Pre-450 ms Escape cancels pending hold timer and suppresses click on release.
+                    page.evaluate("""([x, y, pt]) => {
+                        document.querySelector('.nav').dispatchEvent(new PointerEvent('pointerdown', {clientX:x, clientY:y, pointerType:pt, bubbles:true}));
+                    }""", [cx, cy, ptype])
+                    page.keyboard.press("Escape")
+                    page.wait_for_timeout(480)
+                    self.assertEqual(page.locator("[role=tooltip]").count(), 0)
+                    page.evaluate("""([x, y, pt, name]) => {
+                        document.dispatchEvent(new PointerEvent('pointerup', {clientX:x, clientY:y, pointerType:pt, bubbles:true}));
+                        const b = document.querySelector(`.nav button[aria-label='${name}']`);
+                        if (b && !b.disabled) b.click();
+                    }""", [cx, cy, ptype, label_name])
+                    self.assertEqual(page.locator("[role=tooltip]").count(), 0)
+                    self.assertEqual(page.evaluate("S.sciUndo.length"), undo_depth)
+                    # pointercancel dismisses tooltip and release neither reopens nor activates.
+                    page.evaluate("""([x, y, pt]) => {
+                        document.querySelector('.nav').dispatchEvent(new PointerEvent('pointerdown', {clientX:x, clientY:y, pointerType:pt, bubbles:true}));
+                    }""", [cx, cy, ptype])
+                    page.wait_for_timeout(480)
+                    self.assertEqual(page.locator("[role=tooltip]").count(), 1)
+                    page.evaluate("""([x, y, pt]) => {
+                        document.dispatchEvent(new PointerEvent('pointercancel', {clientX:x, clientY:y, pointerType:pt, bubbles:true}));
+                        document.dispatchEvent(new PointerEvent('pointerup', {clientX:x, clientY:y, pointerType:pt, bubbles:true}));
+                    }""", [cx, cy, ptype])
+                    self.assertEqual(page.locator("[role=tooltip]").count(), 0)
+                    self.assertEqual(page.evaluate("S.sciUndo.length"), undo_depth)
+            # Subsequent normal click on Undo still works cleanly.
+            undo_btn.click()
+            self.assertEqual(page.evaluate("S.sciUndo.length"), undo_depth - 1)
+            redo_btn.click()
+            self.assertEqual(page.evaluate("S.sciUndo.length"), undo_depth)
             # Closing/reopening pane and focus changes add nothing and keep the single history intact.
             depth_before = page.evaluate("S.sciUndo.length")
             page.get_by_role("button", name="Memory", exact=True).focus()
