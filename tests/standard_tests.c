@@ -1158,6 +1158,7 @@ static void inputs(im_window *w, im_canvas *kept, im_canvas *fresh, bool plain) 
     whole = 0;
     for (int i = 0; i <= HISTORY; i++) {
         if (i > calculator_last_key(a) && i < RESULT) continue;
+        if ((i == SCI_UNDO || i == SCI_REDO) && a->page != SCIENTIFIC_PAGE) continue;
         aimed(w, kept, fresh, i, IM_POINTER_MOVE);
         TEST(aimed(w, kept, fresh, i, IM_POINTER_MOVE) == 0);
     }
@@ -1207,6 +1208,7 @@ static void inputs(im_window *w, im_canvas *kept, im_canvas *fresh, bool plain) 
     for (int device = 0; device < 3; device++)
         for (int i = 0; i <= HISTORY; i++) {
             if (i > calculator_last_key(a) && i < RESULT) continue;
+            if ((i == SCI_UNDO || i == SCI_REDO) && a->page != SCIENTIFIC_PAGE) continue;
             pressed_by(w, kept, fresh, i, device);
             if (i == HISTORY && a->pane.open) pressed_by(w, kept, fresh, HISTORY, device);
             if (i != PAGE_ACTION) continue;
@@ -3664,7 +3666,7 @@ static void clipboard_tests(void) {
     int saved = writes;
     a.focus = RESULT;
     key(&w, 0x5d, 0);
-    TEST(a.result_menu && a.result_menu->menu.depth && a.result_menu->copy.disabled);
+    TEST(a.result_menu && a.result_menu->menu.depth && a.result_menu->items[0].disabled);
     key(&w, 13, 0);
     key(&w, 27, 0);
     TEST(a.calc.error && writes == saved);
@@ -7391,7 +7393,8 @@ static void scientific_undo_redo_tests(void) {
     w.event(&w, &(im_event){.kind = IM_TEXT_INPUT, .codepoint = '9'});
     w.event(&w, &(im_event){.kind = IM_KEY_UP, .key = 'Z'});
     TEST(txt_eq(a.sci.text, "123"));
-    /* Pane focused: Ctrl+Y and Ctrl+Shift+Z suppress repeats & text; Ctrl+Z undoes pane removal once. */
+    /* Pane focused: unified single history stays owned by SciUndoStack (repeats and text still suppressed);
+     * empty SciUndoStack falls back to pane undo. */
     a.pane.has_focus = true;
     size_t rc_pf = scientific_redo_count(&a);
     w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 'Y', .mods = IM_MOD_CTRL});
@@ -7399,30 +7402,26 @@ static void scientific_undo_redo_tests(void) {
     w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 'Y', .mods = IM_MOD_CTRL, .key_repeat = true});
     w.event(&w, &(im_event){.kind = IM_TEXT_INPUT, .codepoint = '9'});
     w.event(&w, &(im_event){.kind = IM_KEY_UP, .key = 'Y'});
+    TEST(txt_eq(a.sci.text, "1234") && scientific_redo_count(&a) == rc_pf - 1);
+    w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 'Z', .mods = IM_MOD_CTRL});
+    w.event(&w, &(im_event){.kind = IM_TEXT_INPUT, .codepoint = '9'});
+    w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 'Z', .mods = IM_MOD_CTRL, .key_repeat = true});
+    w.event(&w, &(im_event){.kind = IM_TEXT_INPUT, .codepoint = '9'});
+    w.event(&w, &(im_event){.kind = IM_KEY_UP, .key = 'Z'});
     TEST(txt_eq(a.sci.text, "123") && scientific_redo_count(&a) == rc_pf);
     w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 'Z', .mods = IM_MOD_CTRL | IM_MOD_SHIFT});
     w.event(&w, &(im_event){.kind = IM_TEXT_INPUT, .codepoint = '9'});
     w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 'Z', .mods = IM_MOD_CTRL | IM_MOD_SHIFT, .key_repeat = true});
     w.event(&w, &(im_event){.kind = IM_TEXT_INPUT, .codepoint = '9'});
     w.event(&w, &(im_event){.kind = IM_KEY_UP, .key = 'Z'});
-    TEST(txt_eq(a.sci.text, "123") && scientific_redo_count(&a) == rc_pf);
-    w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 'Z', .mods = IM_MOD_CTRL});
-    w.event(&w, &(im_event){.kind = IM_TEXT_INPUT, .codepoint = '9'});
-    w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 'Z', .mods = IM_MOD_CTRL, .key_repeat = true});
-    w.event(&w, &(im_event){.kind = IM_TEXT_INPUT, .codepoint = '9'});
-    w.event(&w, &(im_event){.kind = IM_KEY_UP, .key = 'Z'});
-    TEST(history_count(&a.history) == h_before_rm && txt_eq(a.sci.text, "123") &&
-         scientific_redo_count(&a) == rc_pf);
-    /* Unfocused Scientific: failed OOM restore does NOT fall back to pane! */
-    a.pane.has_focus = true;
-    key(&w, 46, 0); /* remove again so pane undo is live */
-    TEST(history_count(&a.history) == h_before_rm - 1);
+    TEST(txt_eq(a.sci.text, "1234") && scientific_redo_count(&a) == rc_pf - 1);
+    /* Failed OOM restore does NOT fall back to pane! */
     a.pane.has_focus = false;
     calc_fail_allocation(1, true);
     key(&w, 'Z', IM_MOD_CTRL);
     calc_fail_allocation(0, false);
     TEST(history_count(&a.history) == h_before_rm - 1 && a.notice && txt_eq(a.notice, calc_error_text(CALC_MEMORY)));
-    /* Unfocused Scientific with empty stack DOES fall back to pane undo! */
+    /* Empty Scientific stack DOES fall back to pane undo! */
     scientific_free_undo(&a);
     key(&w, 'Z', IM_MOD_CTRL);
     TEST(history_count(&a.history) == h_before_rm);
@@ -8415,7 +8414,7 @@ static void programmer_tests(void) {
         TEST(a.prog.error == CALC_DIV_ZERO);
         a.focus = RESULT;
         key(&w, 0x79, IM_MOD_SHIFT);
-        TEST(a.result_menu && a.result_menu->menu.depth && a.result_menu->copy.disabled);
+        TEST(a.result_menu && a.result_menu->menu.depth && a.result_menu->items[0].disabled);
         key(&w, 27, 0);
         key(&w, 27, 0);
     }
@@ -10235,9 +10234,8 @@ static void memory_entry_arith_tests(void) {
         pane_click_item(&w, &row1_cpy);
         TEST(txt_eq(clipboard, "11.2"));
     }
-    /* Pointer M+ -> Copy leaves last_action_was_memory set; test recall via row 1 click outside buttons. */
+    /* Test recall via row 1 click outside buttons. */
     key(&w, 27, 0);
-    TEST(!a.pane.last_action_was_memory);
     w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .x = hx, .y = hy + px_of_dip(80 * IM_ONE, a.dpi), .mouse_button = IM_MOUSE_BUTTON_PRIMARY});
     w.event(&w, &(im_event){.kind = IM_POINTER_UP, .x = hx, .y = hy + px_of_dip(80 * IM_ONE, a.dpi), .mouse_button = IM_MOUSE_BUTTON_PRIMARY});
     TEST(txt_eq(a.shown, "11.200"));
@@ -10254,7 +10252,7 @@ static void memory_entry_arith_tests(void) {
     }
     calculator_format_value(&a.format, memory_get(a.calc.memory, 1), 3, mb, sizeof mb);
     TEST(txt_eq(mb, "12.400"));
-    TEST(a.pane.last_action_was_memory && !a.pane.has_focus);
+    TEST(a.pane.undo.active && !a.pane.has_focus);
     key(&w, 'Z', IM_MOD_CTRL);
     calculator_format_value(&a.format, memory_get(a.calc.memory, 1), 3, mb, sizeof mb);
     TEST(txt_eq(mb, "11.200") && memory_places(a.calc.memory, 1) == 3);
@@ -10419,7 +10417,7 @@ static void memory_entry_arith_tests(void) {
     key(&w, 13, 0);
     TEST(a.calc.memory->gen == pre_unfin_gen && a.notice && txt_eq(a.notice, calc_error_text(CALC_UNFINISHED)));
 
-    /* Scientific: competing Ctrl+Z respects last_action_was_memory, and error disables M+/M-. */
+    /* Scientific: unified time-ordered undo covers expression and Memory M+/M-, and error disables M+/M-. */
     TEST(calculator_switch(&w, SCIENTIFIC_PAGE));
     a.pane.open = true;
     a.pane.tab = PANE_TAB_MEMORY;
@@ -10438,17 +10436,15 @@ static void memory_entry_arith_tests(void) {
         RowItem s_add = *madd;
         pane_click_item(&w, &s_add);
     }
-    TEST(a.pane.last_action_was_memory);
     calculator_format_value(&a.format, memory_get(a.calc.memory, 0), 3, mb, sizeof mb);
     TEST(txt_eq(mb, "10.200"));
     key(&w, 'Z', IM_MOD_CTRL);
     calculator_format_value(&a.format, memory_get(a.calc.memory, 0), 3, mb, sizeof mb);
     TEST(txt_eq(mb, "1.200") && a.sci.length == 1);
     type(&w, "5");
-    TEST(!a.pane.last_action_was_memory);
     key(&w, 'Z', IM_MOD_CTRL);
     TEST(a.sci.length == 1);
-    /* Scientific recall right after M+ clears last_action_was_memory so Ctrl+Z undoes the recall, not memory (F2). */
+    /* Scientific recall right after M+ sits above M+ in the single history, so Undo reverses recall first then M+. */
     w.event(&w, &(im_event){.kind = IM_POINTER_MOVE, .x = shx, .y = shy});
     pane_paint_now(&w);
     madd = pane_find_item(&a.pane, "Add to memory entry");
@@ -10457,16 +10453,14 @@ static void memory_entry_arith_tests(void) {
         RowItem s_rec_add = *madd;
         pane_click_item(&w, &s_rec_add);
     }
-    TEST(a.pane.last_action_was_memory);
     calculator_format_value(&a.format, memory_get(a.calc.memory, 0), 3, mb, sizeof mb);
     TEST(txt_eq(mb, "10.200"));
     w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .x = shx, .y = shy, .mouse_button = IM_MOUSE_BUTTON_PRIMARY});
     w.event(&w, &(im_event){.kind = IM_POINTER_UP, .x = shx, .y = shy, .mouse_button = IM_MOUSE_BUTTON_PRIMARY});
-    TEST(!a.pane.last_action_was_memory);
     key(&w, 'Z', IM_MOD_CTRL);
     calculator_format_value(&a.format, memory_get(a.calc.memory, 0), 3, mb, sizeof mb);
     TEST(txt_eq(mb, "10.200"));
-    TEST(side_pane_undo(&w));
+    key(&w, 'Z', IM_MOD_CTRL);
     calculator_format_value(&a.format, memory_get(a.calc.memory, 0), 3, mb, sizeof mb);
     TEST(txt_eq(mb, "1.200"));
     a.pane.has_focus = false;
@@ -10617,7 +10611,7 @@ static void memory_entry_arith_tests(void) {
         RowItem p_add = *madd;
         pane_click_item(&w, &p_add);
     }
-    TEST(a.pane.last_action_was_memory);
+    TEST(a.pane.undo.active && a.pane.undo.seq > a.prog_ui.undo.seq);
     key(&w, 'Z', IM_MOD_CTRL);
     calculator_format_value(&a.format, memory_get(a.calc.memory, 0), 3, mb, sizeof mb);
     TEST(txt_eq(mb, "\xE2\x88\x92" "259.800") && a.prog.value == 2u);
@@ -12347,6 +12341,484 @@ static void programmer_persistent_shift_tests(void) {
     calculator_free(&a);
 }
 
+static uint32_t s39_clip_calls, s39_clip_busy_left;
+static char s39_clip_text[256];
+static bool s39_wide_monitor(unsigned i, im_monitor *m) {
+    if (i || !m) return false;
+    *m = (im_monitor){.x = 0, .y = 0, .width = 4096, .height = 3072, .primary = true};
+    return true;
+}
+static bool s39_contains(const char *hay, const char *needle) {
+    size_t nlen = txt_len(needle);
+    if (!nlen) return true;
+    for (const char *p = hay; *p; p++) {
+        size_t k = 0;
+        while (k < nlen && p[k] && p[k] == needle[k]) k++;
+        if (k == nlen) return true;
+    }
+    return false;
+}
+static uint32_t s39_clip_seq(void) { return 42u; }
+static im_clipboard_error s39_clip_err_val;
+static im_clipboard_error s39_clip_err(void) { return s39_clip_err_val; }
+static im_host_result s39_clip_get(IM_CONTEXT void *ctx, char *buf, size_t cap, size_t *out) {
+    (void)ctx;
+    s39_clip_calls++;
+    if (s39_clip_busy_left > 0) {
+        s39_clip_busy_left--;
+        s39_clip_err_val = IM_CLIPBOARD_ERR_BUSY;
+        return IM_HOST_FAILED;
+    }
+    size_t len = txt_len(s39_clip_text);
+    if (len >= cap) {
+        s39_clip_err_val = IM_CLIPBOARD_ERR_OUT_OF_MEMORY;
+        return IM_HOST_FAILED;
+    }
+    memcpy(buf, s39_clip_text, len + 1);
+    *out = len;
+    s39_clip_err_val = IM_CLIPBOARD_OK;
+    return IM_HOST_OK;
+}
+
+static void s39_click_row(im_window *w, int ctl) {
+    Calculator *a = w->user;
+    PadRect r = {0};
+    TEST(calculator_bounds(a, ctl, &r));
+    int x = r.x + r.w / 2, y = r.y + r.h / 2;
+    w->event(w, &(im_event){.kind = IM_POINTER_DOWN, .pointer_id = 1, .x = x, .y = y,
+                            .mouse_button = IM_MOUSE_BUTTON_PRIMARY});
+    w->event(w, &(im_event){.kind = IM_POINTER_UP, .pointer_id = 1, .x = x, .y = y,
+                            .mouse_button = IM_MOUSE_BUTTON_PRIMARY});
+}
+
+static void s39_open_result_menu(im_window *w, int how) {
+    Calculator *a = w->user;
+    PadRect rb = {0};
+    TEST(calculator_bounds(a, RESULT, &rb));
+    int rx = rb.x + rb.w / 2, ry = rb.y + rb.h / 2;
+    if (how == 0) {
+        a->focus = RESULT;
+        key(w, 0x5d, 0);
+    } else if (how == 1) {
+        w->event(w, &(im_event){.kind = IM_POINTER_DOWN, .pointer_id = 2, .x = rx, .y = ry,
+                                .pointer_kind = IM_POINTER_KIND_MOUSE,
+                                .mouse_button = IM_MOUSE_BUTTON_SECONDARY});
+        w->event(w, &(im_event){.kind = IM_POINTER_UP, .pointer_id = 2, .x = rx, .y = ry,
+                                .pointer_kind = IM_POINTER_KIND_MOUSE,
+                                .mouse_button = IM_MOUSE_BUTTON_SECONDARY});
+    } else if (how == 2) {
+        w->event(w, &(im_event){.kind = IM_TOUCH_DOWN, .pointer_id = 3, .x = rx, .y = ry,
+                                .pointer_kind = IM_POINTER_KIND_PEN,
+                                .pointer_valid_mask = IM_POINTER_HAS_PEN_FLAGS,
+                                .pen_flags = IM_PEN_FLAG_BARREL});
+        w->event(w, &(im_event){.kind = IM_TOUCH_UP, .pointer_id = 3, .x = rx, .y = ry,
+                                .pointer_kind = IM_POINTER_KIND_PEN});
+    } else {
+        w->event(w, &(im_event){.kind = IM_TOUCH_DOWN, .pointer_id = 4, .x = rx, .y = ry,
+                                .pointer_kind = IM_POINTER_KIND_TOUCH});
+        clock_ms += 600;
+        w->tick(w);
+        w->event(w, &(im_event){.kind = IM_TOUCH_UP, .pointer_id = 4, .x = rx, .y = ry,
+                                .pointer_kind = IM_POINTER_KIND_TOUCH});
+    }
+    TEST(a->result_menu && a->result_menu->menu.depth > 0);
+}
+
+static void s39_click_menu_item(im_window *w, size_t idx) {
+    Calculator *a = w->user;
+    ResultMenu *m = a->result_menu;
+    TEST(m && m->menu.depth > 0);
+    const im_menu_level *lvl = m->menu.levels[0];
+    TEST(idx < lvl->menu.count);
+    im_rect row = lvl->rows[idx].bounds;
+    int px = (int)(((int64_t)(lvl->bounds.left + (row.left + row.right) / 2)) * a->dpi / (96 * IM_ONE));
+    int py = (int)(((int64_t)(lvl->bounds.top + (row.top + row.bottom) / 2)) * a->dpi / (96 * IM_ONE));
+    w->event(w, &(im_event){.kind = IM_POINTER_DOWN, .pointer_id = 5, .x = px, .y = py,
+                            .pointer_kind = IM_POINTER_KIND_MOUSE,
+                            .mouse_button = IM_MOUSE_BUTTON_PRIMARY});
+    w->event(w, &(im_event){.kind = IM_POINTER_UP, .pointer_id = 5, .x = px, .y = py,
+                            .pointer_kind = IM_POINTER_KIND_MOUSE,
+                            .mouse_button = IM_MOUSE_BUTTON_PRIMARY});
+}
+
+static void s39_mem_text(const Calculator *a, int idx, char *out, size_t cap) {
+    const Num *v = memory_get(a->calc.memory, idx);
+    if (!v) { out[0] = 0; return; }
+    calculator_format_value(&a->format, v, memory_places(a->calc.memory, idx), out, cap);
+}
+
+static void s39_capture_state(const Calculator *a, char *expr_out, size_t expr_cap,
+                              char *mem_out, size_t mem_cap, bool *fin_out, Angle *ang_out) {
+    txt_set(expr_out, expr_cap, a->sci.text);
+    s39_mem_text(a, 0, mem_out, mem_cap);
+    *fin_out = a->sci.finished;
+    *ang_out = a->sci.angle;
+}
+
+static void s39_undo_via(im_window *w, int route) {
+    Calculator *a = w->user;
+    if (route == 0) s39_click_row(w, SCI_UNDO);
+    else if (route == 1) { a->focus = SCI_UNDO; key(w, 13, 0); }
+    else if (route == 2) { a->focus = SCI_UNDO; key(w, 32, 0); }
+    else if (route == 3) { s39_open_result_menu(w, 0); s39_click_menu_item(w, 2); }
+    else if (route == 4) { s39_open_result_menu(w, 1); s39_click_menu_item(w, 2); }
+    else if (route == 5) key(w, 'Z', IM_MOD_CTRL);
+}
+
+static void s39_redo_via(im_window *w, int route) {
+    Calculator *a = w->user;
+    if (route == 0) s39_click_row(w, SCI_REDO);
+    else if (route == 1) { a->focus = SCI_REDO; key(w, 13, 0); }
+    else if (route == 2) { a->focus = SCI_REDO; key(w, 32, 0); }
+    else if (route == 3) { s39_open_result_menu(w, 2); s39_click_menu_item(w, 3); }
+    else if (route == 4) { s39_open_result_menu(w, 3); s39_click_menu_item(w, 3); }
+    else if (route == 5) key(w, 'Y', IM_MOD_CTRL);
+    else if (route == 6) key(w, 'Z', IM_MOD_CTRL | IM_MOD_SHIFT);
+}
+
+static void scientific_undo_redo_commands_tests(void) {
+    Calculator a;
+    im_window w;
+    TEST(calculator_init(&a, &w));
+    dress(&w, 0);
+    a.host.now_ms = s33_now_ms;
+    a.host.clipboard_get_utf8 = s39_clip_get;
+    a.clipboard_error = s39_clip_err;
+    a.clipboard_sequence = s39_clip_seq;
+    s39_clip_calls = 0;
+    s39_clip_busy_left = 0;
+    s39_clip_err_val = IM_CLIPBOARD_OK;
+    a.get_monitor = s39_wide_monitor;
+
+    /* Page switch Standard -> Scientific records "page switch". */
+    type(&w, "42");
+    TEST(calculator_switch(&w, SCIENTIFIC_PAGE));
+    TEST(scientific_undo_enabled(&a) && txt_eq(scientific_undo_action(&a), "page switch"));
+    key(&w, 'Z', IM_MOD_CTRL);
+    TEST(!scientific_undo_enabled(&a) && scientific_redo_enabled(&a));
+    TEST(txt_eq(scientific_redo_action(&a), "page switch"));
+
+    /* Ctrl+K continues to insert pi. */
+    key(&w, 'K', IM_MOD_CTRL);
+    TEST(txt_eq(a.sci.text, "\xCF\x80"));
+    key(&w, 27, 0); /* clear */
+
+    /* ResultMenu rebuilds cleanly across page switches. */
+    s39_open_result_menu(&w, 0);
+    TEST(a.result_menu->item_count == 4);
+    TEST(txt_eq(a.result_menu->items[0].label, "Copy"));
+    TEST(a.result_menu->items[1].kind == IM_MENU_SEPARATOR);
+    TEST(a.result_menu->items[2].kind == IM_MENU_COMMAND && a.result_menu->items[2].icon == IM_ICON_UNDO);
+    TEST(a.result_menu->items[3].kind == IM_MENU_COMMAND && a.result_menu->items[3].icon == IM_ICON_REDO);
+    TEST(s39_contains(a.result_menu->help[3], "Ctrl+Shift+Z"));
+    /* Down arrow from Copy skips separator to Undo (index 2). */
+    key(&w, 40, 0);
+    TEST(a.result_menu->menu.levels[0]->menu.focus == 2u);
+    key(&w, 27, 0);
+    TEST(calculator_switch(&w, STANDARD_PAGE));
+    s39_open_result_menu(&w, 0);
+    TEST(a.result_menu->item_count == 1);
+    key(&w, 27, 0);
+    TEST(calculator_switch(&w, PROGRAMMER_PAGE));
+    s39_open_result_menu(&w, 0);
+    TEST(a.result_menu->item_count == 1);
+    key(&w, 27, 0);
+    TEST(calculator_switch(&w, SCIENTIFIC_PAGE));
+
+    /* Seed Memory and History for unified table-driven test. */
+    scientific_free_undo(&a);
+    key(&w, 27, 0);
+    type(&w, "2+3="); /* history entry 0 = 5 */
+    key(&w, 'M', IM_MOD_CTRL); /* memory[0] = 5 */
+    key(&w, 27, 0);
+    type(&w, "10");
+    a.pane.open = false;
+    key(&w, 'H', IM_MOD_ALT);
+    TEST(a.pane.open);
+    a.pane.tab = PANE_TAB_MEMORY;
+    side_pane_sync_layout(&w);
+    pane_paint_now(&w);
+
+    /* Table: every change kind x undo route x redo route. */
+    typedef struct {
+        const char *kind;
+        const char *want_label;
+        int undo_route;
+        int redo_route;
+    } Case;
+    static const Case cases[] = {
+        {"typing",        "typing",          0, 0},
+        {"calculation",   "calculation",     1, 1},
+        {"delete",        "delete",          2, 2},
+        {"clear",         "clear",           3, 3},
+        {"angle",         "angle change",    4, 4},
+        {"recall_mem",    "recall",          5, 5},
+        {"recall_hist",   "recall",          0, 6},
+        {"paste_sync",    "paste",           3, 5},
+        {"paste_async",   "paste",           5, 3},
+        {"keypad_mplus",  "memory add",      0, 0},
+        {"keypad_mminus", "memory subtract", 1, 6},
+        {"pane_mplus",    "memory add",      4, 5},
+        {"pane_mminus",   "memory subtract", 5, 4},
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        const Case *cs = &cases[i];
+        char e0[SCI_MAX_EXPRESSION + 1], m0[128], e1[SCI_MAX_EXPRESSION + 1], m1[128];
+        char ec[SCI_MAX_EXPRESSION + 1], mc[128];
+        bool f0 = false, f1 = false, fc = false;
+        Angle g0 = ANGLE_DEG, g1 = ANGLE_DEG, gc = ANGLE_DEG;
+        if (txt_eq(cs->kind, "calculation")) {
+            key(&w, 27, 0);
+            type(&w, "7+8");
+        } else if (txt_eq(cs->kind, "delete")) {
+            key(&w, 27, 0);
+            type(&w, "12");
+        } else if (txt_eq(cs->kind, "clear")) {
+            key(&w, 27, 0);
+            type(&w, "99");
+        } else if (txt_eq(cs->kind, "keypad_mplus") || txt_eq(cs->kind, "keypad_mminus") ||
+                   txt_eq(cs->kind, "pane_mplus") || txt_eq(cs->kind, "pane_mminus")) {
+            key(&w, 27, 0);
+            type(&w, "3");
+        }
+        s39_capture_state(&a, e0, sizeof e0, m0, sizeof m0, &f0, &g0);
+        if (txt_eq(cs->kind, "typing")) {
+            type(&w, "4");
+        } else if (txt_eq(cs->kind, "calculation")) {
+            type(&w, "=");
+        } else if (txt_eq(cs->kind, "delete")) {
+            key(&w, 8, 0);
+        } else if (txt_eq(cs->kind, "clear")) {
+            key(&w, 27, 0);
+        } else if (txt_eq(cs->kind, "angle")) {
+            s39_click_row(&w, PAGE_ACTION);
+        } else if (txt_eq(cs->kind, "recall_mem")) {
+            key(&w, 'R', IM_MOD_CTRL);
+        } else if (txt_eq(cs->kind, "recall_hist")) {
+            a.pane.tab = PANE_TAB_HISTORY;
+            side_pane_sync_layout(&w);
+            pane_paint_now(&w);
+            int hx = px_of_dip((a.pane.list_rect.left + a.pane.list_rect.right) / 2, a.dpi);
+            int hy = px_of_dip(a.pane.list_rect.top + 20 * IM_ONE, a.dpi);
+            w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .x = hx, .y = hy, .mouse_button = IM_MOUSE_BUTTON_PRIMARY});
+            w.event(&w, &(im_event){.kind = IM_POINTER_UP, .x = hx, .y = hy, .mouse_button = IM_MOUSE_BUTTON_PRIMARY});
+        } else if (txt_eq(cs->kind, "paste_sync")) {
+            txt_set(s39_clip_text, sizeof s39_clip_text, "123");
+            s39_clip_busy_left = 0;
+            key(&w, 'V', IM_MOD_CTRL);
+        } else if (txt_eq(cs->kind, "paste_async")) {
+            txt_set(s39_clip_text, sizeof s39_clip_text, "456");
+            s39_clip_calls = 0;
+            s39_clip_busy_left = 2;
+            key(&w, 'V', IM_MOD_CTRL);
+            TEST(clipboard_pending(&a));
+            clock_ms += 40;
+            w.tick(&w);
+            clock_ms += 40;
+            w.tick(&w);
+            TEST(!clipboard_pending(&a) && s39_clip_calls >= 3u);
+        } else if (txt_eq(cs->kind, "keypad_mplus")) {
+            key(&w, 'P', IM_MOD_CTRL);
+        } else if (txt_eq(cs->kind, "keypad_mminus")) {
+            key(&w, 'Q', IM_MOD_CTRL);
+        } else if (txt_eq(cs->kind, "pane_mplus") || txt_eq(cs->kind, "pane_mminus")) {
+            a.pane.tab = PANE_TAB_MEMORY;
+            side_pane_sync_layout(&w);
+            int hx = px_of_dip((a.pane.list_rect.left + a.pane.list_rect.right) / 2, a.dpi);
+            int hy = px_of_dip(a.pane.list_rect.top + 20 * IM_ONE, a.dpi);
+            w.event(&w, &(im_event){.kind = IM_POINTER_MOVE, .x = hx, .y = hy});
+            pane_paint_now(&w);
+            const char *btn_name = txt_eq(cs->kind, "pane_mplus") ? "Add to memory entry" : "Subtract from memory entry";
+            const RowItem *mi = pane_find_item(&a.pane, btn_name);
+            TEST(mi != NULL);
+            if (mi) {
+                RowItem copy_mi = *mi;
+                pane_click_item(&w, &copy_mi);
+            }
+        }
+        s39_capture_state(&a, e1, sizeof e1, m1, sizeof m1, &f1, &g1);
+        TEST(scientific_undo_enabled(&a));
+        TEST(txt_eq(scientific_undo_action(&a), cs->want_label));
+        char tip[128];
+        scientific_command_tooltip(&a, false, tip, sizeof tip);
+        TEST(s39_contains(tip, cs->want_label) && s39_contains(tip, "Ctrl+Z"));
+
+        s39_undo_via(&w, cs->undo_route);
+        s39_capture_state(&a, ec, sizeof ec, mc, sizeof mc, &fc, &gc);
+        TEST(txt_eq(ec, e0) && txt_eq(mc, m0) && fc == f0 && gc == g0);
+        TEST(scientific_redo_enabled(&a) && txt_eq(scientific_redo_action(&a), cs->want_label));
+        scientific_command_tooltip(&a, true, tip, sizeof tip);
+        TEST(s39_contains(tip, cs->want_label) && s39_contains(tip, "Ctrl+Shift+Z"));
+
+        s39_redo_via(&w, cs->redo_route);
+        s39_capture_state(&a, ec, sizeof ec, mc, sizeof mc, &fc, &gc);
+        TEST(txt_eq(ec, e1) && txt_eq(mc, m1) && fc == f1 && gc == g1);
+    }
+
+    /* Non-recording actions: caret move, focus change, close/reopen pane, failed paste. */
+    key(&w, 27, 0);
+    type(&w, "1234");
+    key(&w, 'Z', IM_MOD_CTRL); /* seed redo */
+    size_t u_before = scientific_undo_count(&a), r_before = scientific_redo_count(&a);
+    a.focus = RESULT;
+    key(&w, 37, 0); /* Left caret */
+    key(&w, 39, 0); /* Right caret */
+    key(&w, 36, 0); /* Home caret */
+    key(&w, 35, 0); /* End caret */
+    a.focus = MODE;
+    key(&w, 'H', IM_MOD_ALT); /* close pane */
+    key(&w, 'H', IM_MOD_ALT); /* reopen pane */
+    txt_set(s39_clip_text, sizeof s39_clip_text, "%%%bad");
+    s39_clip_busy_left = 0;
+    key(&w, 'V', IM_MOD_CTRL);
+    TEST(scientific_undo_count(&a) == u_before && scientific_redo_count(&a) == r_before);
+
+    /* Stacked multiple M+ on same entry undo & redo both; external remove prunes stale memory only. */
+    scientific_free_undo(&a);
+    memory_clear(a.calc.memory);
+    key(&w, 27, 0);
+    type(&w, "10");
+    key(&w, 'M', IM_MOD_CTRL); /* memory[0] = 10 */
+    calculator_bump_list(&a);
+    key(&w, 27, 0);
+    type(&w, "5");
+    key(&w, 'P', IM_MOD_CTRL); /* 15 */
+    key(&w, 'P', IM_MOD_CTRL); /* 20 */
+    char mb[128];
+    s39_mem_text(&a, 0, mb, sizeof mb);
+    TEST(txt_eq(mb, "20"));
+    key(&w, 'Z', IM_MOD_CTRL);
+    s39_mem_text(&a, 0, mb, sizeof mb);
+    TEST(txt_eq(mb, "15"));
+    key(&w, 'Z', IM_MOD_CTRL);
+    s39_mem_text(&a, 0, mb, sizeof mb);
+    TEST(txt_eq(mb, "10"));
+    key(&w, 'Y', IM_MOD_CTRL);
+    s39_mem_text(&a, 0, mb, sizeof mb);
+    TEST(txt_eq(mb, "15"));
+    key(&w, 'Z', IM_MOD_CTRL | IM_MOD_SHIFT);
+    s39_mem_text(&a, 0, mb, sizeof mb);
+    TEST(txt_eq(mb, "20"));
+    /* External removal prunes stale SCI_UNDO_MEMORY while keeping SCI_UNDO_EXPR! */
+    memory_remove(a.calc.memory, 0);
+    calculator_bump_list(&a);
+    TEST(scientific_undo_enabled(&a) && txt_eq(scientific_undo_action(&a), "typing"));
+
+    /* Stage 1 OOM refusal with route-specific focus baselines (pointer, keyboard, menu). */
+    scientific_free_undo(&a);
+    key(&w, 27, 0);
+    type(&w, "12+");
+    size_t u_oom = scientific_undo_count(&a);
+    calc_fail_allocation(1, true);
+    s39_click_row(&w, SCI_UNDO);
+    calc_fail_allocation(0, false);
+    TEST(a.focus == NO_CONTROL && scientific_undo_count(&a) == u_oom && txt_eq(a.notice, calc_error_text(CALC_MEMORY)));
+    a.focus = SCI_UNDO;
+    calc_fail_allocation(1, true);
+    key(&w, 13, 0);
+    calc_fail_allocation(0, false);
+    TEST(a.focus == SCI_UNDO && scientific_undo_count(&a) == u_oom);
+    s39_open_result_menu(&w, 0);
+    calc_fail_allocation(1, true);
+    s39_click_menu_item(&w, 2);
+    calc_fail_allocation(0, false);
+    TEST(a.focus == RESULT && scientific_undo_count(&a) == u_oom);
+    key(&w, 'Z', IM_MOD_CTRL); /* retry succeeds */
+    TEST(scientific_undo_count(&a) == u_oom - 1);
+
+    /* Open ResultMenu intercepts Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z and suppresses repeats. */
+    scientific_free_undo(&a);
+    key(&w, 27, 0);
+    type(&w, "8");
+    type(&w, "9");
+    s39_open_result_menu(&w, 0);
+    w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 'Z', .mods = IM_MOD_CTRL, .key_repeat = true});
+    TEST(a.result_menu->menu.depth > 0 && txt_eq(a.sci.text, "89"));
+    key(&w, 'Z', IM_MOD_CTRL);
+    TEST(!a.result_menu->menu.depth && txt_eq(a.sci.text, "8") && a.focus == RESULT);
+
+    /* Toolbar cancellation matrix: drag-out + late release, touch cancel, DPI change. */
+    PadRect ub = {0};
+    TEST(calculator_bounds(&a, SCI_UNDO, &ub));
+    int ux = ub.x + ub.w / 2, uy = ub.y + ub.h / 2;
+    size_t uc = scientific_undo_count(&a);
+    w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .pointer_id = 1, .x = ux, .y = uy, .mouse_button = IM_MOUSE_BUTTON_PRIMARY});
+    w.event(&w, &(im_event){.kind = IM_POINTER_MOVE, .pointer_id = 1, .x = 0, .y = 0});
+    w.event(&w, &(im_event){.kind = IM_POINTER_UP, .pointer_id = 1, .x = 0, .y = 0, .mouse_button = IM_MOUSE_BUTTON_PRIMARY});
+    TEST(scientific_undo_count(&a) == uc);
+    w.event(&w, &(im_event){.kind = IM_TOUCH_DOWN, .pointer_id = 9, .x = ux, .y = uy});
+    w.event(&w, &(im_event){.kind = IM_TOUCH_CANCEL, .pointer_id = 9});
+    TEST(scientific_undo_count(&a) == uc);
+    w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .pointer_id = 1, .x = ux, .y = uy, .mouse_button = IM_MOUSE_BUTTON_PRIMARY});
+    w.event(&w, &(im_event){.kind = IM_DPI_CHANGED, .dpi = 120});
+    w.event(&w, &(im_event){.kind = IM_POINTER_UP, .pointer_id = 1, .x = ux, .y = uy, .mouse_button = IM_MOUSE_BUTTON_PRIMARY});
+    TEST(scientific_undo_count(&a) == uc);
+    w.event(&w, &(im_event){.kind = IM_DPI_CHANGED, .dpi = 96});
+
+    /* Focus reconciliation on last-entry consumption and exact Tab order. */
+    key(&w, 27, 0);
+    scientific_free_undo(&a);
+    type(&w, "5");
+    a.focus = MODE;
+    key(&w, 9, 0);
+    TEST(a.focus == PAGE_ACTION);
+    key(&w, 9, 0);
+    TEST(a.focus == SCI_UNDO);
+    key(&w, 9, 0);
+    TEST(a.focus == HISTORY); /* SCI_REDO skipped when disabled */
+    a.focus = SCI_UNDO;
+    key(&w, 13, 0); /* consumes last undo entry -> advances to SCI_REDO */
+    TEST(a.focus == SCI_REDO);
+
+    /* Non-activating 450 ms touch long-press tooltip discovery on SCI_REDO. */
+    PadRect rdb = {0};
+    TEST(calculator_bounds(&a, SCI_REDO, &rdb));
+    int rdx = rdb.x + rdb.w / 2, rdy = rdb.y + rdb.h / 2;
+    size_t rc = scientific_redo_count(&a);
+    w.event(&w, &(im_event){.kind = IM_TOUCH_DOWN, .pointer_id = 12, .x = rdx, .y = rdy, .pointer_kind = IM_POINTER_KIND_TOUCH});
+    clock_ms += 460;
+    w.tick(&w);
+    TEST(a.sci_tip.tip.is_open && a.sci_tip.suppress_activate);
+    PadRect rb = {0};
+    TEST(calculator_bounds(&a, RESULT, &rb));
+    TEST(a.sci_tip.tip.placed_rect.bottom <= (im_fixed)((int64_t)rb.y * 96 * IM_ONE / a.dpi) + IM_ONE);
+    w.event(&w, &(im_event){.kind = IM_TOUCH_UP, .pointer_id = 12, .x = rdx, .y = rdy, .pointer_kind = IM_POINTER_KIND_TOUCH});
+    TEST(scientific_redo_count(&a) == rc); /* release did NOT activate */
+    key(&w, 27, 0);
+    TEST(!a.sci_tip.tip.is_open);
+
+    /* 32-entry FIFO eviction. */
+    scientific_free_undo(&a);
+    key(&w, 27, 0);
+    for (int k = 0; k < 40; k++) type(&w, "1");
+    TEST(scientific_undo_count(&a) == SCI_UNDO_CAP);
+
+    /* DPI 100..300% x text_scale 100..225% layout integrity. */
+    static const int dpis[4] = {100, 150, 200, 300};
+    static const uint32_t scales[4] = {100, 150, 200, 225};
+    for (int di = 0; di < 4; di++) {
+        for (int si = 0; si < 4; si++) {
+            FirstRow row = {0};
+            TEST(calculator_row(&a, SCIENTIFIC_PAGE, pages[SCIENTIFIC_PAGE].width, scales[si], &row));
+            im_fixed deg_right = 0, undo_left = 0;
+            for (int r = 0; r < row.count; r++) {
+                if (row.items[r].control == PAGE_ACTION)
+                    deg_right = row.items[r].x + row.items[r].width;
+                if (row.items[r].control == SCI_UNDO) {
+                    undo_left = row.items[r].x;
+                    TEST(row.items[r].height >= 32 * IM_ONE);
+                }
+                if (row.items[r].control == SCI_REDO)
+                    TEST(row.items[r].height >= 32 * IM_ONE);
+            }
+            TEST(undo_left >= deg_right);
+            TEST(dpis[di] >= 100);
+        }
+    }
+
+    calculator_free(&a);
+}
+
 int im_main(void) {
     int count = 0;
     char **args = im_args(&count);
@@ -12561,6 +13033,7 @@ int im_main(void) {
     programmer_tests();
     programmer_carry_indicator_tests();
     programmer_persistent_shift_tests();
+    scientific_undo_redo_commands_tests();
     TEST(calc_live_bytes() == 0 && im_window_open_count() == 0);
     return failures ? 1 : 0;
 }

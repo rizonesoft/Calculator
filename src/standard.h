@@ -7,6 +7,7 @@
 #include "ui/menu_flyout.h"
 
 #include "controls/title_bar.h"
+#include "controls/tooltip.h"
 #include "host.h"
 #include <impossible/window.h>
 #include <impossible/clipboard.h>
@@ -18,11 +19,26 @@
 #include "window.h"
 
 typedef struct {
-    im_menu_item copy;
+    im_menu_item items[4];
+    size_t item_count;
+    int restore_focus;
+    char undo_label[64], redo_label[64];
+    char help[4][96];
     im_menu_context context;
     im_menu_flyout menu;
     im_popup_manager manager;
 } ResultMenu;
+
+typedef struct {
+    im_tooltip_service service;
+    im_tooltip tip;
+    int target;
+    uint32_t touch_hold_until;
+    uint32_t touch_pointer;
+    int touch_start_x, touch_start_y;
+    bool touch_holding, suppress_activate;
+    char text[128];
+} SciTooltip;
 
 typedef enum { INFO, COPIED, COPY_FAILED } NoticeKind;
 
@@ -55,8 +71,18 @@ typedef struct {
 
 #define SCI_UNDO_CAP 32
 
+typedef enum {
+    SCI_UNDO_EXPR = 0,
+    SCI_UNDO_MEMORY = 1
+} SciUndoKind;
+
 typedef struct {
     bool valid;
+    SciUndoKind kind;
+    char action[24];
+    uint64_t mem_target_id, mem_expected_entry_gen;
+    Num mem_val;
+    uint8_t mem_places;
     char text[SCI_MAX_EXPRESSION + 1];
     size_t length, caret, error_pos;
     Angle angle;
@@ -85,6 +111,7 @@ typedef enum {
 
 typedef struct {
     bool valid;
+    uint64_t seq;
     Prog prog;
     ProgExprKind expr_kind;
     ProgOp expr_op;
@@ -143,6 +170,8 @@ enum {
     RESULT = 47,
     MODE,
     PAGE_ACTION,
+    SCI_UNDO,
+    SCI_REDO,
     HISTORY,
     PROG_BASE_HEX,
     PROG_BASE_DEC,
@@ -199,6 +228,8 @@ typedef struct {
     im_window_state_kind (*get_state)(const im_window *);
     bool (*get_monitor)(unsigned, im_monitor *);
     SidePane pane;
+    SciTooltip sci_tip;
+    uint64_t undo_seq;
     uint64_t list_gen;
     bool (*set_maximum)(im_window *, int, int);
     bool (*set_topmost)(im_window *, bool);
@@ -315,7 +346,11 @@ bool scientific_click_result(im_window *window, int x_px);
 bool scientific_click_expr_row(im_window *window, int x_px);
 void scientific_format_expr(const im_number_format *fmt, const char *eng, size_t eng_len, char *disp, size_t disp_cap,
                             size_t *eng_to_disp);
-bool scientific_capture_undo(Calculator *a, SciUndo *out);
+bool scientific_capture_undo(Calculator *a, SciUndo *out, const char *action);
+bool scientific_capture_memory_undo(Calculator *a, uint64_t target_id, const Num *prev_val, uint8_t prev_places,
+                                    const char *action, SciUndo *out);
+void scientific_commit_memory_undo(Calculator *a, SciUndo *snap, uint64_t new_entry_gen);
+void scientific_prune_stale_memory(Calculator *a);
 void scientific_commit_undo(Calculator *a, SciUndo *snap);
 bool scientific_commit_if_changed(Calculator *a, SciUndo *snap);
 void scientific_free_snapshot(Calculator *a, SciUndo *snap);
@@ -324,6 +359,21 @@ bool scientific_restore_undo(im_window *window);
 bool scientific_restore_redo(im_window *window);
 bool scientific_can_undo(const Calculator *a);
 bool scientific_can_redo(const Calculator *a);
+bool scientific_undo_enabled(const Calculator *a);
+bool scientific_redo_enabled(const Calculator *a);
+const char *scientific_undo_action(const Calculator *a);
+const char *scientific_redo_action(const Calculator *a);
+void scientific_command_tooltip(const Calculator *a, bool is_redo, char *out, size_t cap);
+void scientific_command_menu_label(const Calculator *a, bool is_redo, char *out, size_t cap);
+void scientific_tooltip_init(Calculator *a);
+void scientific_tooltip_free(Calculator *a);
+void scientific_tooltip_dismiss(Calculator *a);
+void scientific_tooltip_refresh(Calculator *a);
+bool scientific_tooltip_next_deadline_ms(const Calculator *a, uint32_t now_ms, uint32_t *out_delay_ms);
+bool scientific_tooltip_tick(im_window *w, uint32_t now_ms);
+void scientific_tooltip_on_event(im_window *w, const im_event *e, int hit_target);
+void calculator_reconcile_sci_focus(Calculator *a);
+void result_menu_refresh(im_window *w);
 const SciUndo *scientific_undo_top(const Calculator *a);
 const SciUndo *scientific_redo_top(const Calculator *a);
 size_t scientific_undo_count(const Calculator *a);

@@ -97,6 +97,7 @@ static bool scientific_state_equal(const Scientific *s, const SciUndo *snap) {
 static void free_undo_entry(SciUndo *u) {
     num_free(&u->ans);
     num_free(&u->prev_ans);
+    num_free(&u->mem_val);
     memset(u, 0, sizeof *u);
 }
 
@@ -176,12 +177,95 @@ size_t scientific_redo_count(const Calculator *a) {
     return (a && a->sci_undo) ? a->sci_undo->redo_count : 0;
 }
 
+const char *scientific_undo_action(const Calculator *a) {
+    const SciUndo *u = scientific_undo_top(a);
+    return (u && u->action[0]) ? u->action : NULL;
+}
+
+const char *scientific_redo_action(const Calculator *a) {
+    const SciUndo *u = scientific_redo_top(a);
+    return (u && u->action[0]) ? u->action : NULL;
+}
+
+bool scientific_undo_enabled(const Calculator *a) {
+    return a && a->page == SCIENTIFIC_PAGE && scientific_can_undo(a);
+}
+
+bool scientific_redo_enabled(const Calculator *a) {
+    return a && a->page == SCIENTIFIC_PAGE && scientific_can_redo(a);
+}
+
+void scientific_command_menu_label(const Calculator *a, bool is_redo, char *out, size_t cap) {
+    if (!cap) return;
+    const char *act = is_redo ? (scientific_redo_enabled(a) ? scientific_redo_action(a) : NULL)
+                              : (scientific_undo_enabled(a) ? scientific_undo_action(a) : NULL);
+    txt_set(out, cap, is_redo ? "Redo" : "Undo");
+    if (act && act[0]) {
+        txt_cat(out, cap, " ");
+        txt_cat(out, cap, act);
+    }
+}
+
+void scientific_command_tooltip(const Calculator *a, bool is_redo, char *out, size_t cap) {
+    if (!cap) return;
+    bool enabled = is_redo ? scientific_redo_enabled(a) : scientific_undo_enabled(a);
+    const char *act = is_redo ? scientific_redo_action(a) : scientific_undo_action(a);
+    if (enabled) {
+        txt_set(out, cap, is_redo ? "Redo " : "Undo ");
+        txt_cat(out, cap, (act && act[0]) ? act : "edit");
+        txt_cat(out, cap, is_redo ? " (Ctrl+Y, Ctrl+Shift+Z)" : " (Ctrl+Z)");
+    } else {
+        txt_set(out, cap,
+                is_redo ? "Redo (Ctrl+Y, Ctrl+Shift+Z): Nothing to redo"
+                        : "Undo (Ctrl+Z): Nothing to undo");
+    }
+}
+
+static void retarget_memory_gen(SciUndo *ring, uint8_t head, uint8_t count, uint64_t target_id, uint64_t new_gen) {
+    for (uint8_t i = 0; i < count; i++) {
+        SciUndo *e = &ring[(uint8_t)((head + i) % SCI_UNDO_CAP)];
+        if (e->kind == SCI_UNDO_MEMORY && e->mem_target_id == target_id)
+            e->mem_expected_entry_gen = new_gen;
+    }
+}
+
+static void compact_ring_stale_memory(const Memory *mem, SciUndo *ring, uint8_t *head, uint8_t *count) {
+    SciUndo kept[SCI_UNDO_CAP];
+    uint8_t nkept = 0;
+    uint8_t orig = *count;
+    for (uint8_t i = 0; i < orig; i++) {
+        SciUndo *e = &ring[(uint8_t)((*head + i) % SCI_UNDO_CAP)];
+        bool keep = true;
+        if (e->kind == SCI_UNDO_MEMORY) {
+            int idx = mem ? memory_find_id(mem, e->mem_target_id) : -1;
+            keep = idx >= 0 && memory_entry_gen(mem, idx) == e->mem_expected_entry_gen;
+        }
+        if (keep) {
+            kept[nkept++] = *e;
+            memset(e, 0, sizeof *e);
+        } else {
+            free_undo_entry(e);
+        }
+    }
+    memset(ring, 0, SCI_UNDO_CAP * sizeof *ring);
+    for (uint8_t i = 0; i < nkept; i++) ring[i] = kept[i];
+    *head = 0;
+    *count = nkept;
+}
+
+void scientific_prune_stale_memory(Calculator *a) {
+    if (!a || !a->sci_undo) return;
+    compact_ring_stale_memory(a->calc.memory, a->sci_undo->undo, &a->sci_undo->undo_head, &a->sci_undo->undo_count);
+    compact_ring_stale_memory(a->calc.memory, a->sci_undo->redo, &a->sci_undo->redo_head, &a->sci_undo->redo_count);
+    maybe_free_empty_stack(a);
+}
+
 void scientific_free_snapshot(Calculator *a, SciUndo *snap) {
     if (snap) free_undo_entry(snap);
     maybe_free_empty_stack(a);
 }
 
-bool scientific_capture_undo(Calculator *a, SciUndo *out) {
+bool scientific_capture_undo(Calculator *a, SciUndo *out, const char *action) {
     if (!a || !out) return false;
     memset(out, 0, sizeof *out);
     if (!a->sci_undo) {
@@ -205,6 +289,8 @@ bool scientific_capture_undo(Calculator *a, SciUndo *out) {
         }
     }
     out->valid = true;
+    out->kind = SCI_UNDO_EXPR;
+    txt_set(out->action, sizeof out->action, action && action[0] ? action : "edit");
     memcpy(out->text, a->sci.text, a->sci.length + 1);
     out->length = a->sci.length;
     out->caret = a->sci.caret;
@@ -222,6 +308,41 @@ bool scientific_capture_undo(Calculator *a, SciUndo *out) {
     return true;
 }
 
+bool scientific_capture_memory_undo(Calculator *a, uint64_t target_id, const Num *prev_val, uint8_t prev_places,
+                                    const char *action, SciUndo *out) {
+    if (!a || !out || !prev_val) return false;
+    memset(out, 0, sizeof *out);
+    if (!a->sci_undo) {
+        a->sci_undo = calc_alloc(sizeof *a->sci_undo);
+        if (!a->sci_undo) return false;
+    }
+    Num cpy = num_copy(prev_val);
+    if (num_err(&cpy)) {
+        num_free(&cpy);
+        maybe_free_empty_stack(a);
+        return false;
+    }
+    out->valid = true;
+    out->kind = SCI_UNDO_MEMORY;
+    out->mem_target_id = target_id;
+    out->mem_val = cpy;
+    out->mem_places = prev_places;
+    txt_set(out->action, sizeof out->action, action && action[0] ? action : "memory");
+    return true;
+}
+
+void scientific_commit_memory_undo(Calculator *a, SciUndo *snap, uint64_t new_entry_gen) {
+    if (!a || !snap || !snap->valid || !a->sci_undo) {
+        scientific_free_snapshot(a, snap);
+        return;
+    }
+    retarget_memory_gen(a->sci_undo->undo, a->sci_undo->undo_head, a->sci_undo->undo_count,
+                        snap->mem_target_id, new_entry_gen);
+    snap->mem_expected_entry_gen = new_entry_gen;
+    ring_clear(a->sci_undo->redo, &a->sci_undo->redo_head, &a->sci_undo->redo_count);
+    ring_push(a->sci_undo->undo, &a->sci_undo->undo_head, &a->sci_undo->undo_count, snap);
+}
+
 void scientific_commit_undo(Calculator *a, SciUndo *snap) {
     if (!a || !snap || !snap->valid || !a->sci_undo) {
         scientific_free_snapshot(a, snap);
@@ -236,7 +357,7 @@ bool scientific_commit_if_changed(Calculator *a, SciUndo *snap) {
         scientific_free_snapshot(a, snap);
         return false;
     }
-    if (scientific_state_equal(&a->sci, snap)) {
+    if (snap->kind == SCI_UNDO_EXPR && scientific_state_equal(&a->sci, snap)) {
         scientific_free_snapshot(a, snap);
         return false;
     }
@@ -284,12 +405,63 @@ static bool scientific_apply_stack_step(im_window *window, bool is_redo) {
     uint8_t *dst_count = is_redo ? &a->sci_undo->undo_count : &a->sci_undo->redo_count;
     if (!*src_count) return false;
 
+    SciUndo *peek = ring_peek(src_ring, *src_head, *src_count);
+    if (peek->kind == SCI_UNDO_MEMORY) {
+        int idx = a->calc.memory ? memory_find_id(a->calc.memory, peek->mem_target_id) : -1;
+        if (idx < 0 || memory_entry_gen(a->calc.memory, idx) != peek->mem_expected_entry_gen) {
+            scientific_prune_stale_memory(a);
+            calculator_reconcile_sci_focus(a);
+            result_menu_refresh(window);
+            scientific_tooltip_refresh(a);
+            return false;
+        }
+        const Num *cur_src = memory_get(a->calc.memory, idx);
+        if (!cur_src) return false;
+        Num cur_val = num_copy(cur_src);
+        if (num_err(&cur_val)) {
+            num_free(&cur_val);
+            calculator_notify(window, calc_error_text(CALC_MEMORY));
+            return true;
+        }
+        uint8_t cur_places = memory_places(a->calc.memory, idx);
+        int err = memory_replace_at(a->calc.memory, idx, &peek->mem_val, peek->mem_places);
+        if (err) {
+            num_free(&cur_val);
+            calculator_notify(window, calc_error_text(err));
+            return true;
+        }
+        SciUndo target = {0};
+        ring_pop(src_ring, *src_head, src_count, &target);
+        uint64_t new_gen = memory_entry_gen(a->calc.memory, idx);
+        retarget_memory_gen(a->sci_undo->undo, a->sci_undo->undo_head, a->sci_undo->undo_count,
+                            target.mem_target_id, new_gen);
+        retarget_memory_gen(a->sci_undo->redo, a->sci_undo->redo_head, a->sci_undo->redo_count,
+                            target.mem_target_id, new_gen);
+        SciUndo cur = {.valid = true, .kind = SCI_UNDO_MEMORY,
+                       .mem_target_id = target.mem_target_id, .mem_expected_entry_gen = new_gen,
+                       .mem_val = cur_val, .mem_places = cur_places};
+        txt_set(cur.action, sizeof cur.action, target.action);
+        ring_push(dst_ring, dst_head, dst_count, &cur);
+        free_undo_entry(&target);
+        a->notice = NULL;
+        calculator_bump_list(a);
+        side_pane_on_list_mutation(window);
+        char formatted[22 * (NUM_TEXT_MAX + STD_ENTRY_DIGITS + 1)];
+        im_number_format fmt = calculator_effective_format(a);
+        calculator_format_value(&fmt, memory_get(a->calc.memory, idx),
+                                memory_places(a->calc.memory, idx), formatted, sizeof formatted);
+        im_host_announce(&a->host, formatted[0] ? formatted : "Memory updated");
+        calculator_reconcile_sci_focus(a);
+        result_menu_refresh(window);
+        scientific_tooltip_refresh(a);
+        return true;
+    }
+
     SciUndo cur = {0};
-    if (!scientific_capture_undo(a, &cur)) {
+    if (!scientific_capture_undo(a, &cur, peek->action)) {
         calculator_notify(window, calc_error_text(CALC_MEMORY));
         return true;
     }
-    SciUndo *peek = ring_peek(src_ring, *src_head, *src_count);
     FirstRow row = a->row;
     bool angle_changed = peek->angle != a->sci.angle;
     if (angle_changed) {
@@ -304,11 +476,15 @@ static bool scientific_apply_stack_step(im_window *window, bool is_redo) {
     }
     SciUndo target = {0};
     ring_pop(src_ring, *src_head, src_count, &target);
+    txt_set(cur.action, sizeof cur.action, target.action);
     ring_push(dst_ring, dst_head, dst_count, &cur);
     move_snapshot_to_sci(&a->sci, &target);
     if (angle_changed) a->row = row;
     a->notice = NULL;
     scientific_present(a);
+    calculator_reconcile_sci_focus(a);
+    result_menu_refresh(window);
+    scientific_tooltip_refresh(a);
     return true;
 }
 
@@ -642,17 +818,35 @@ void scientific_press(im_window *window, int control) {
     const HistoryEntry *prev_hist = history_get(&a->history, 0);
     int prev_mem = a->sci.memory ? a->sci.memory->count : 0;
     uint64_t prev_mem_gen = a->sci.memory ? a->sci.memory->gen : 0;
+    bool track_mem = k->action == SCI_MEMORY && (control == MEM_ADD || control == MEM_SUBTRACT) &&
+                     a->sci.memory && a->sci.memory->count > 0 && !a->sci.error;
     bool track_undo = (k->action != SCI_MEMORY) ||
                       (control == MEM_RECALL && memory_enabled(a->sci.memory, MEM_RECALL) && !a->sci.error);
+    const char *act = k->action == SCI_EQUAL ? "calculation"
+                    : k->action == SCI_CLEAR ? "clear"
+                    : k->action == SCI_ERASE ? "delete"
+                    : (k->action == SCI_MEMORY && control == MEM_RECALL) ? "recall"
+                    : "typing";
     SciUndo snap = {0};
-    if (track_undo && !scientific_capture_undo(a, &snap)) {
+    uint64_t mem_target_id = 0;
+    if (track_mem) {
+        mem_target_id = memory_id(a->sci.memory, 0);
+        const Num *prev_val = memory_get(a->sci.memory, 0);
+        if (!prev_val || !scientific_capture_memory_undo(a, mem_target_id, prev_val,
+                                                         memory_places(a->sci.memory, 0),
+                                                         control == MEM_ADD ? "memory add" : "memory subtract",
+                                                         &snap)) {
+            calculator_notify(window, calc_error_text(CALC_MEMORY));
+            return;
+        }
+    } else if (track_undo && !scientific_capture_undo(a, &snap, act)) {
         calculator_notify(window, calc_error_text(CALC_MEMORY));
         return;
     }
     if (k->action == SCI_MEMORY) {
         int err = sci_memory(&a->sci, (MemoryKey)control, 0);
         if (err != CALC_OK) {
-            if (track_undo) scientific_free_snapshot(a, &snap);
+            if (track_undo || track_mem) scientific_free_snapshot(a, &snap);
             if (err != CALC_INVALID) calculator_notify(window, calc_error_text(err));
             return;
         }
@@ -667,7 +861,13 @@ void scientific_press(im_window *window, int control) {
             return;
         }
     }
-    if (track_undo) scientific_commit_if_changed(a, &snap);
+    if (track_mem) {
+        int idx = memory_find_id(a->sci.memory, mem_target_id);
+        if (idx >= 0) scientific_commit_memory_undo(a, &snap, memory_entry_gen(a->sci.memory, idx));
+        else scientific_free_snapshot(a, &snap);
+    } else if (track_undo) {
+        scientific_commit_if_changed(a, &snap);
+    }
     if (history_get(&a->history, 0) != prev_hist ||
         (a->sci.memory && (a->sci.memory->count != prev_mem || a->sci.memory->gen != prev_mem_gen))) {
         calculator_bump_list(a);
@@ -675,6 +875,9 @@ void scientific_press(im_window *window, int control) {
     }
     a->notice = NULL;
     scientific_present(a);
+    calculator_reconcile_sci_focus(a);
+    result_menu_refresh(window);
+    scientific_tooltip_refresh(a);
 }
 
 static bool match_fmt_token(const char *token, uint32_t cp) {
@@ -716,7 +919,7 @@ bool scientific_text(im_window *window, uint32_t cp, uint32_t mods) {
                 char buf[2] = {(char)mapped, 0};
                 const char *tok = is_alpha ? buf : k->token;
                 SciUndo snap = {0};
-                if (!scientific_capture_undo(a, &snap)) {
+                if (!scientific_capture_undo(a, &snap, "typing")) {
                     calculator_notify(window, calc_error_text(CALC_MEMORY));
                     return true;
                 }
@@ -734,13 +937,22 @@ bool scientific_text(im_window *window, uint32_t cp, uint32_t mods) {
                 a->focus = NO_CONTROL;
                 a->notice = NULL;
                 scientific_present(a);
+                calculator_reconcile_sci_focus(a);
+                result_menu_refresh(window);
+                scientific_tooltip_refresh(a);
                 return true;
             }
         }
     }
-    if (pad_input(PAD_SCI, true, mapped, pad_mods) < 0) return false;
+    int pad_idx = pad_input(PAD_SCI, true, mapped, pad_mods);
+    if (pad_idx < 0) return false;
+    const PadKey *pk = pad_key(PAD_SCI, pad_idx);
+    const char *act = (pk && pk->action == SCI_EQUAL) ? "calculation"
+                    : (pk && pk->action == SCI_CLEAR) ? "clear"
+                    : (pk && pk->action == SCI_ERASE) ? "delete"
+                    : "typing";
     SciUndo snap = {0};
-    if (!scientific_capture_undo(a, &snap)) {
+    if (!scientific_capture_undo(a, &snap, act)) {
         calculator_notify(window, calc_error_text(CALC_MEMORY));
         return true;
     }
@@ -757,6 +969,9 @@ bool scientific_text(im_window *window, uint32_t cp, uint32_t mods) {
     a->focus = NO_CONTROL;
     a->notice = NULL;
     scientific_present(a);
+    calculator_reconcile_sci_focus(a);
+    result_menu_refresh(window);
+    scientific_tooltip_refresh(a);
     return true;
 }
 
@@ -768,7 +983,7 @@ bool scientific_nav_key(im_window *window, const im_event *e) {
     if (a->sci.finished) {
         if (!a->sci.length) return false;
         SciUndo snap = {0};
-        if (!scientific_capture_undo(a, &snap)) {
+        if (!scientific_capture_undo(a, &snap, "edit")) {
             calculator_notify(window, calc_error_text(CALC_MEMORY));
             return true;
         }
@@ -787,7 +1002,7 @@ bool scientific_nav_key(im_window *window, const im_event *e) {
     }
     if (a->sci.error) {
         SciUndo snap = {0};
-        if (!scientific_capture_undo(a, &snap)) {
+        if (!scientific_capture_undo(a, &snap, "edit")) {
             calculator_notify(window, calc_error_text(CALC_MEMORY));
             return true;
         }
@@ -812,14 +1027,14 @@ bool scientific_nav_key(im_window *window, const im_event *e) {
 bool scientific_key(im_window *window, const im_event *e) {
     Calculator *a = window->user;
     if (e->kind != IM_KEY_DOWN) return false;
-    if (e->mods == IM_MOD_CTRL && e->key == 'Z' && (!a->pane.open || !a->pane.has_focus)) {
+    if (e->mods == IM_MOD_CTRL && e->key == 'Z') {
         a->skip_text = true;
         return scientific_restore_undo(window);
     }
     if ((e->mods == IM_MOD_CTRL && e->key == 'Y') ||
         (e->mods == (IM_MOD_CTRL | IM_MOD_SHIFT) && e->key == 'Z')) {
         a->skip_text = true;
-        if (!a->pane.open || !a->pane.has_focus) (void)scientific_restore_redo(window);
+        (void)scientific_restore_redo(window);
         return true;
     }
     uint32_t pad_mods = (e->mods & IM_MOD_SHIFT ? PAD_SHIFT_MOD : 0) |
@@ -872,7 +1087,7 @@ bool scientific_click_result(im_window *window, int x_px) {
     }
     if (a->sci.error) {
         SciUndo snap = {0};
-        if (!scientific_capture_undo(a, &snap)) {
+        if (!scientific_capture_undo(a, &snap, "edit")) {
             calculator_notify(window, calc_error_text(CALC_MEMORY));
             return true;
         }
@@ -1060,7 +1275,7 @@ bool scientific_click_expr_row(im_window *window, int x_px) {
     }
     bool track_undo = a->sci.finished || a->sci.error;
     SciUndo snap = {0};
-    if (track_undo && !scientific_capture_undo(a, &snap)) {
+    if (track_undo && !scientific_capture_undo(a, &snap, "edit")) {
         calculator_notify(window, calc_error_text(CALC_MEMORY));
         return true;
     }
@@ -1162,7 +1377,8 @@ void scientific_paint_error_expr(Calculator *a, im_surface *surface, const Color
         a->failed = true;
     }
     uint32_t caret_col = contrast ? c->ink : c->accent;
-    im_fill_argb(&viewport, (im_rect){cx, box_top, cx + el.bar, box_bot}, (im_radii){0}, caret_col);
+    if (a->focus != SCI_UNDO && a->focus != SCI_REDO && !(a->result_menu && a->result_menu->menu.depth))
+        im_fill_argb(&viewport, (im_rect){cx, box_top, cx + el.bar, box_bot}, (im_radii){0}, caret_col);
 
     if (clipped && viewport.layers) im_layer_pop_clip(viewport.layers);
     im_text_layout_destroy(&full);
@@ -1276,8 +1492,251 @@ void scientific_paint_expression(Calculator *a, im_surface *surface, const Color
     if (cy < (r.y + sci_px(a, 4)) * IM_ONE) cy = (r.y + sci_px(a, 4)) * IM_ONE;
     if (cb > (r.y + r.h - sci_px(a, 6)) * IM_ONE) cb = (r.y + r.h - sci_px(a, 6)) * IM_ONE;
     uint32_t caret_col = contrast ? c->ink : c->accent;
-    im_fill_argb(&viewport, (im_rect){cx, cy, cx + bar, cb}, (im_radii){0}, caret_col);
+    if (a->focus != SCI_UNDO && a->focus != SCI_REDO && !(a->result_menu && a->result_menu->menu.depth))
+        im_fill_argb(&viewport, (im_rect){cx, cy, cx + bar, cb}, (im_radii){0}, caret_col);
 
     if (clipped && viewport.layers) im_layer_pop_clip(viewport.layers);
     im_text_layout_destroy(&full);
+}
+
+static im_fixed sci_dip_of_px(const Calculator *a, int px) {
+    int dpi = a->dpi > 0 ? a->dpi : 96;
+    return (im_fixed)((int64_t)px * 96 * IM_ONE / dpi);
+}
+
+static void sci_tip_sync_geometry(Calculator *a, int target) {
+    SciTooltip *st = &a->sci_tip;
+    PadRect box = {0};
+    if (!calculator_bounds(a, target, &box)) return;
+    st->tip.owner_rect = (im_rect){
+        sci_dip_of_px(a, box.x), sci_dip_of_px(a, box.y),
+        sci_dip_of_px(a, box.x + box.w), sci_dip_of_px(a, box.y + box.h)
+    };
+    if (st->tip.owner_rect.left > 5 * IM_ONE) st->tip.owner_rect.left -= 5 * IM_ONE;
+    else st->tip.owner_rect.left = 0;
+    im_fixed wb = sci_dip_of_px(a, a->height);
+    PadRect rb = {0};
+    if (calculator_bounds(a, RESULT, &rb) && rb.y > box.y + box.h)
+        wb = sci_dip_of_px(a, rb.y);
+    st->tip.work_area = (im_rect){0, 0, sci_dip_of_px(a, a->width), wb};
+    st->tip.placement = IM_TOOLTIP_PLACE_LEFT;
+    im_tooltip_set_text_scale(&st->tip, (im_fixed)((int64_t)(a->row.text_scale ? a->row.text_scale : 100) * IM_ONE / 100));
+    im_tooltip_set_reduced_motion(&st->tip, true);
+    im_tooltip_set_allocator(&st->tip, a->key_alloc);
+    scientific_command_tooltip(a, target == SCI_REDO, st->text, sizeof st->text);
+    im_tooltip_set_text(&st->tip, &a->regular, st->text, txt_len(st->text));
+    if (st->tip.is_open) {
+        im_fixed tw = 0, th = 0;
+        im_tooltip_measure(&st->tip, &tw, &th);
+        (void)im_tooltip_place(st->tip.owner_rect, st->tip.pointer_x, st->tip.pointer_y,
+                               tw, th, IM_TOOLTIP_PLACE_LEFT, false, st->tip.work_area,
+                               &st->tip.placed_rect);
+    }
+}
+
+void scientific_tooltip_init(Calculator *a) {
+    SciTooltip *st = &a->sci_tip;
+    memset(st, 0, sizeof *st);
+    st->target = NO_CONTROL;
+    im_tooltip_service_init(&st->service);
+    im_palette pal = a->caption.options.palette;
+    im_tooltip_init(&st->tip, &pal, &st->service);
+    im_tooltip_set_reduced_motion(&st->tip, true);
+    st->tip.placement = IM_TOOLTIP_PLACE_LEFT;
+}
+
+void scientific_tooltip_free(Calculator *a) {
+    im_tooltip_destroy(&a->sci_tip.tip);
+    a->sci_tip.target = NO_CONTROL;
+    a->sci_tip.touch_holding = false;
+    a->sci_tip.suppress_activate = false;
+}
+
+void scientific_tooltip_dismiss(Calculator *a) {
+    SciTooltip *st = &a->sci_tip;
+    st->touch_holding = false;
+    st->touch_hold_until = 0;
+    st->touch_pointer = 0;
+    if (st->tip.is_open || st->tip.is_pending) {
+        uint32_t now = im_host_now_ms(&a->host);
+        (void)im_tooltip_on_pointer_press(&st->tip, now);
+    }
+    st->target = NO_CONTROL;
+}
+
+void scientific_tooltip_refresh(Calculator *a) {
+    SciTooltip *st = &a->sci_tip;
+    if (a->page != SCIENTIFIC_PAGE) {
+        scientific_tooltip_dismiss(a);
+        return;
+    }
+    int target = st->target;
+    if (target != SCI_UNDO && target != SCI_REDO) {
+        if (a->focus == SCI_UNDO || a->focus == SCI_REDO) target = a->focus;
+        else return;
+        st->target = target;
+    }
+    sci_tip_sync_geometry(a, target);
+}
+
+bool scientific_tooltip_next_deadline_ms(const Calculator *a, uint32_t now_ms, uint32_t *out_delay_ms) {
+    const SciTooltip *st = &a->sci_tip;
+    if (a->page != SCIENTIFIC_PAGE) return false;
+    int32_t best = INT32_MAX;
+    bool any = false;
+    if (st->touch_holding) {
+        int32_t rem = (int32_t)(st->touch_hold_until - now_ms);
+        if (rem < best) best = rem;
+        any = true;
+    }
+    if (st->tip.is_pending) {
+        uint32_t delay = st->service.has_recent_show &&
+                                 (uint32_t)(now_ms - st->service.last_close_ms) < st->service.reshow_window_ms
+                             ? 0u
+                             : st->service.initial_delay_ms;
+        int32_t rem = (int32_t)((st->tip.pending_since_ms + delay) - now_ms);
+        if (rem < best) best = rem;
+        any = true;
+    } else if (st->tip.is_open && st->service.auto_close_ms) {
+        int32_t rem = (int32_t)((st->tip.opened_ms + st->service.auto_close_ms) - now_ms);
+        if (rem < best) best = rem;
+        any = true;
+    }
+    if (!any) return false;
+    if (out_delay_ms) *out_delay_ms = best > 0 ? (uint32_t)best : 1u;
+    return true;
+}
+
+bool scientific_tooltip_tick(im_window *w, uint32_t now_ms) {
+    Calculator *a = w->user;
+    SciTooltip *st = &a->sci_tip;
+    if (a->page != SCIENTIFIC_PAGE) return false;
+    bool changed = false;
+    if (st->touch_holding && (int32_t)(now_ms - st->touch_hold_until) >= 0) {
+        st->touch_holding = false;
+        if (st->target == SCI_UNDO || st->target == SCI_REDO) {
+            sci_tip_sync_geometry(a, st->target);
+            im_fixed tx = sci_dip_of_px(a, st->touch_start_x);
+            im_fixed ty = sci_dip_of_px(a, st->touch_start_y);
+            if (im_tooltip_on_touch_hold(&st->tip, tx, ty, now_ms)) {
+                st->suppress_activate = true;
+                changed = true;
+            }
+        }
+    }
+    if (im_tooltip_step_timers(&st->tip, now_ms)) {
+        if (st->tip.is_open && (st->target == SCI_UNDO || st->target == SCI_REDO))
+            sci_tip_sync_geometry(a, st->target);
+        changed = true;
+    }
+    return changed;
+}
+
+void scientific_tooltip_on_event(im_window *w, const im_event *e, int hit_target) {
+    Calculator *a = w->user;
+    SciTooltip *st = &a->sci_tip;
+    if (a->page != SCIENTIFIC_PAGE || (a->result_menu && a->result_menu->menu.depth)) {
+        scientific_tooltip_dismiss(a);
+        return;
+    }
+    uint32_t now = im_host_now_ms(&a->host);
+    bool is_cmd = hit_target == SCI_UNDO || hit_target == SCI_REDO;
+    switch (e->kind) {
+    case IM_POINTER_MOVE:
+        if (is_cmd) {
+            if (st->target != hit_target) {
+                scientific_tooltip_dismiss(a);
+                st->target = hit_target;
+            }
+            sci_tip_sync_geometry(a, hit_target);
+            im_fixed px = sci_dip_of_px(a, e->x), py = sci_dip_of_px(a, e->y);
+            if (e->pointer_kind == IM_POINTER_KIND_PEN)
+                (void)im_tooltip_on_pen_hover(&st->tip, px, py, now);
+            else
+                (void)im_tooltip_on_pointer_move(&st->tip, px, py, now);
+        } else if (st->target == SCI_UNDO || st->target == SCI_REDO) {
+            if (!st->tip.opened_by_keyboard) {
+                (void)im_tooltip_on_pointer_leave(&st->tip, now);
+                if (!st->tip.is_open && !st->tip.is_pending) st->target = NO_CONTROL;
+            }
+        }
+        break;
+    case IM_POINTER_LEAVE:
+        st->touch_holding = false;
+        if (!st->tip.opened_by_keyboard) (void)im_tooltip_on_pointer_leave(&st->tip, now);
+        break;
+    case IM_POINTER_DOWN:
+        st->suppress_activate = false;
+        scientific_tooltip_dismiss(a);
+        break;
+    case IM_TOUCH_DOWN:
+        st->suppress_activate = false;
+        if (is_cmd) {
+            scientific_tooltip_dismiss(a);
+            st->target = hit_target;
+            st->touch_holding = true;
+            st->touch_pointer = e->pointer_id;
+            st->touch_start_x = e->x;
+            st->touch_start_y = e->y;
+            st->touch_hold_until = now + 450u;
+            sci_tip_sync_geometry(a, hit_target);
+        } else {
+            scientific_tooltip_dismiss(a);
+        }
+        break;
+    case IM_TOUCH_MOVE:
+        if (st->touch_holding && e->pointer_id == st->touch_pointer) {
+            int dx = e->x - st->touch_start_x;
+            int dy = e->y - st->touch_start_y;
+            int limit = sci_px(a, 6);
+            if (dx < 0) dx = -dx;
+            if (dy < 0) dy = -dy;
+            if (dx > limit || dy > limit || !is_cmd || hit_target != st->target) {
+                st->touch_holding = false;
+                st->target = NO_CONTROL;
+            }
+        }
+        break;
+    case IM_TOUCH_UP:
+    case IM_TOUCH_CANCEL:
+        if (st->touch_holding && e->pointer_id == st->touch_pointer)
+            st->touch_holding = false;
+        if (e->kind == IM_TOUCH_CANCEL) {
+            st->suppress_activate = false;
+            scientific_tooltip_dismiss(a);
+        }
+        break;
+    case IM_POINTER_CANCEL:
+    case IM_DPI_CHANGED:
+    case IM_THEME_CHANGED:
+    case IM_NUMBER_FORMAT_CHANGED:
+    case IM_WINDOW_FOCUS_LOST:
+        st->suppress_activate = false;
+        scientific_tooltip_dismiss(a);
+        break;
+    case IM_WINDOW_ACTIVE_CHANGED:
+        if (!e->active) {
+            st->suppress_activate = false;
+            scientific_tooltip_dismiss(a);
+        }
+        break;
+    case IM_KEY_DOWN:
+        if (e->key == 27 || e->key == 17 || e->key == 0xA2 || e->key == 0xA3 || (e->mods & IM_MOD_CTRL)) {
+            (void)im_tooltip_on_key_down(&st->tip, e->key == 27 ? 0x1B : 0x11, now);
+            st->target = NO_CONTROL;
+        } else if (a->focus == SCI_UNDO || a->focus == SCI_REDO) {
+            if (st->target != a->focus) {
+                scientific_tooltip_dismiss(a);
+                st->target = a->focus;
+            }
+            sci_tip_sync_geometry(a, a->focus);
+            (void)im_tooltip_on_owner_focus(&st->tip, true, now);
+        } else if (st->tip.opened_by_keyboard) {
+            (void)im_tooltip_on_owner_focus(&st->tip, false, now);
+            st->target = NO_CONTROL;
+        }
+        break;
+    default:
+        break;
+    }
 }

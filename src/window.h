@@ -28,7 +28,7 @@ typedef struct {
 } RowItem;
 
 typedef struct {
-    RowItem items[7];
+    RowItem items[12];
     int count, category, extra, width, min_width;
     uint32_t text_scale;
 } FirstRow;

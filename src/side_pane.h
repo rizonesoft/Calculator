@@ -35,6 +35,7 @@ typedef struct {
     PanePart focus_part;
     int focus_index;
     int64_t scroll_y;
+    uint64_t seq;
 } PaneUndo;
 
 typedef struct {
@@ -72,7 +73,6 @@ typedef struct {
     PanePart hover_part, down_part, focus_part;
     int hover_index, down_index, focus_index;
     uint64_t focus_entry_id;
-    bool last_action_was_memory;
     int actions_index;
     bool actions_pinned_touch;
     bool touch_long_fired;

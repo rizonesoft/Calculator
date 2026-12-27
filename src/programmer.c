@@ -578,6 +578,7 @@ static void save_narrow_undo(Calculator *a) {
     ProgUi *ui = &a->prog_ui;
     ui->undo = (ProgUndo){
         .valid = true,
+        .seq = ++a->undo_seq,
         .prog = a->prog,
         .expr_kind = ui->expr_kind,
         .expr_op = ui->expr_op,

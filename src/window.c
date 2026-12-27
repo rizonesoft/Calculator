@@ -104,9 +104,14 @@ bool calculator_row(Calculator *a, Page page, int width, uint32_t scale, FirstRo
         im_fixed edge = row->items[i].x + row->items[i].width;
         if (edge > right) right = edge;
     }
-    int needed = (right + IM_ONE - 1) / IM_ONE + (page <= PROGRAMMER_PAGE ? 48 : 4);
+    int needed = (right + IM_ONE - 1) / IM_ONE +
+                 (page == SCIENTIFIC_PAGE ? 132 : page <= PROGRAMMER_PAGE ? 48 : 4);
     if (needed > row->min_width) row->min_width = needed;
     if (width < row->min_width) row->width = width = row->min_width;
+    if (page == SCIENTIFIC_PAGE) {
+        button(row, SCI_UNDO, "Undo", (width - 128) * IM_ONE, IM_ICON_UNDO, 18);
+        button(row, SCI_REDO, "Redo", (width - 86) * IM_ONE, IM_ICON_REDO, 18);
+    }
     if (page <= PROGRAMMER_PAGE)
         button(row, HISTORY, "History and memory", (width - 44) * IM_ONE, IM_ICON_HISTORY, 18);
     for (int i = 0; i < row->count; i++) {
@@ -171,7 +176,7 @@ bool calculator_switch(im_window *w, Page page) {
     bool valid = !s->error && !sci->error;
     if (valid && a->page == STANDARD_PAGE && page == SCIENTIFIC_PAGE && (!sci->length || sci->finished)) {
         SciUndo snap = {0};
-        if (!scientific_capture_undo(a, &snap)) {
+        if (!scientific_capture_undo(a, &snap, "page switch")) {
             side_pane_rollback_page_switch(w, prev_page, prev_open, prev_requested, prev_docked, prev_auto_grown,
                                            prev_width_dip);
             return false;

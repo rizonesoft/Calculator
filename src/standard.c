@@ -108,6 +108,8 @@ bool calculator_enabled(const Calculator *app, int control) {
     if (control == EXPR_ROW)
         return app->page == SCIENTIFIC_PAGE &&
                (((app->sci.finished || app->sci.error) && app->sci.length > 0) || preview_hit_active(app));
+    if (control == SCI_UNDO) return scientific_undo_enabled(app);
+    if (control == SCI_REDO) return scientific_redo_enabled(app);
     if (control >= MODE && control <= HISTORY) return calculator_bounds(app, control, &box);
     if (app->page == PROGRAMMER_PAGE) return programmer_enabled(app, control);
     if (app->page == SCIENTIFIC_PAGE) return scientific_enabled(app, control);
@@ -291,7 +293,7 @@ static void activate(im_window *window, int control) {
     if (control >= MODE && control <= HISTORY) {
         if (control == PAGE_ACTION && app->page == SCIENTIFIC_PAGE) {
             SciUndo snap = {0};
-            if (!scientific_capture_undo(app, &snap)) {
+            if (!scientific_capture_undo(app, &snap, "angle change")) {
                 calculator_notify(window, calc_error_text(CALC_MEMORY));
                 return;
             }
@@ -305,6 +307,13 @@ static void activate(im_window *window, int control) {
             app->row = row;
             scientific_commit_if_changed(app, &snap);
             scientific_present(app);
+            calculator_reconcile_sci_focus(app);
+            result_menu_refresh(window);
+            scientific_tooltip_refresh(app);
+        } else if (control == SCI_UNDO && app->page == SCIENTIFIC_PAGE) {
+            (void)scientific_restore_undo(window);
+        } else if (control == SCI_REDO && app->page == SCIENTIFIC_PAGE) {
+            (void)scientific_restore_redo(window);
         } else if (control == HISTORY) {
             side_pane_toggle(window);
         } else if (control == PAGE_ACTION && standard_page(app)) {
@@ -397,6 +406,7 @@ static void cancel(Calculator *app) {
 void calculator_cancel(Calculator *a) {
     result_menu_cancel(a);
     programmer_menu_cancel(a);
+    scientific_tooltip_dismiss(a);
     if (!a->switching_small) clipboard_cancel(a);
     cancel(a);
     a->hover = NO_CONTROL;
@@ -426,11 +436,11 @@ static bool move_key(Calculator *a, int arrow) {
 
 static bool traverse(Calculator *a, bool back, bool row_only) {
     if (a->page == PROGRAMMER_PAGE && !row_only) return programmer_traverse(a, back);
-    int order[HISTORY + 1] = {MODE, PAGE_ACTION, HISTORY, RESULT};
+    int order[HISTORY + 2] = {MODE, PAGE_ACTION, SCI_UNDO, SCI_REDO, HISTORY, RESULT};
     int keys = expr_page(a) ? pad_count(active_pad(a)) : 0;
     for (int i = 0; i < keys; i++)
-        order[i + 4] = i;
-    int count = row_only ? 3 : 4 + keys;
+        order[i + 6] = i;
+    int count = row_only ? 5 : 6 + keys;
     int at = back ? 0 : count - 1;
     for (int i = 0; i < count; i++)
         if (order[i] == a->focus) at = i;
@@ -442,6 +452,15 @@ static bool traverse(Calculator *a, bool back, bool row_only) {
         }
     }
     return false;
+}
+
+void calculator_reconcile_sci_focus(Calculator *a) {
+    if (a->page != SCIENTIFIC_PAGE) return;
+    if ((a->focus == SCI_UNDO || a->focus == SCI_REDO) && !calculator_enabled(a, a->focus)) {
+        int other = a->focus == SCI_UNDO ? SCI_REDO : SCI_UNDO;
+        if (calculator_enabled(a, other)) a->focus = other;
+        else if (!traverse(a, false, true)) a->focus = HISTORY;
+    }
 }
 
 static bool blocked_text(const Calculator *a, uint32_t cp) {
@@ -464,12 +483,13 @@ static bool repeats(const Calculator *a, int control) {
 /* The SDK owns one frame timer. A hold, a notice, and a pending clipboard retry can all be pending. */
 void calculator_schedule_next(im_window *w) {
     Calculator *a = w->user;
-    uint32_t now = im_host_now_ms(&a->host), delay_ms, pmenu_delay, pane_delay, clip_delay;
+    uint32_t now = im_host_now_ms(&a->host), delay_ms, pmenu_delay, pane_delay, clip_delay, tip_delay;
     bool menu = a->result_menu && im_gesture_next_deadline_ms(&a->result_menu->context.gestures, now, &delay_ms);
     bool pmenu = programmer_menu_next_deadline_ms(a, now, &pmenu_delay);
     bool pane = side_pane_next_deadline_ms(w, now, &pane_delay);
     bool clip = clipboard_next_deadline_ms(a, now, &clip_delay);
-    if (!menu && !pmenu && !pane && !clip && !a->notice && !repeats(a, a->down)) {
+    bool tip = scientific_tooltip_next_deadline_ms(a, now, &tip_delay);
+    if (!menu && !pmenu && !pane && !clip && !tip && !a->notice && !repeats(a, a->down)) {
         if (w->state && w->frame_timer_active) im_window_cancel_frame(w);
         return;
     }
@@ -478,6 +498,7 @@ void calculator_schedule_next(im_window *w) {
     if (pmenu && (int32_t)pmenu_delay < wait) wait = (int32_t)pmenu_delay;
     if (pane && (int32_t)pane_delay < wait) wait = (int32_t)pane_delay;
     if (clip && (int32_t)clip_delay < wait) wait = (int32_t)clip_delay;
+    if (tip && (int32_t)tip_delay < wait) wait = (int32_t)tip_delay;
     int32_t hold = (int32_t)(a->repeat_at - now);
     if (repeats(a, a->down) && hold < wait) wait = hold;
     uint32_t delay = wait > 0 ? (uint32_t)wait : 1;
@@ -518,6 +539,12 @@ typedef struct {
     uint64_t list_gen;
     uint8_t entry; /* the one command of the open menu */
     im_rect box;   /* and the place of that menu */
+    uint8_t menu_count, menu_disabled;
+    char menu_undo[64], menu_redo[64];
+    bool tip_open;
+    int tip_target;
+    im_rect tip_rect;
+    char tip_text[128];
 } Look;
 
 static Look look(const Calculator *a) {
@@ -555,6 +582,17 @@ static Look look(const Calculator *a) {
         bool pressed = (m->captured || m->pressed_key) && !m->pressed;
         seen.entry = (uint8_t)(!m->hover | pressed << 1 | (m->keyboard && !m->focus) << 2);
         seen.box = level->bounds;
+        seen.menu_count = (uint8_t)a->result_menu->item_count;
+        for (size_t i = 0; i < a->result_menu->item_count && i < 4; i++)
+            if (a->result_menu->items[i].disabled) seen.menu_disabled |= (uint8_t)(1u << i);
+        txt_set(seen.menu_undo, sizeof seen.menu_undo, a->result_menu->undo_label);
+        txt_set(seen.menu_redo, sizeof seen.menu_redo, a->result_menu->redo_label);
+    }
+    if (a->page == SCIENTIFIC_PAGE && a->sci_tip.tip.is_open) {
+        seen.tip_open = true;
+        seen.tip_target = a->sci_tip.target;
+        seen.tip_rect = a->sci_tip.tip.placed_rect;
+        txt_set(seen.tip_text, sizeof seen.tip_text, a->sci_tip.text);
     }
     if (seen.pmenu) programmer_menu_box(a, &seen.pmenu_box);
     return seen;
@@ -583,6 +621,11 @@ static Change ask(im_window *w, const Look *old) {
                    now.preview_overflow != old->preview_overflow;
     if (now.page != old->page || now.angle != old->angle || now.menu != old->menu ||
         now.pmenu != old->pmenu || now.pmenu_state != old->pmenu_state ||
+        now.tip_open != old->tip_open || now.tip_target != old->tip_target ||
+        memcmp(&now.tip_rect, &old->tip_rect, sizeof now.tip_rect) ||
+        !txt_eq(now.tip_text, old->tip_text) ||
+        now.menu_count != old->menu_count || now.menu_disabled != old->menu_disabled ||
+        !txt_eq(now.menu_undo, old->menu_undo) || !txt_eq(now.menu_redo, old->menu_redo) ||
         now.pane_open != old->pane_open || now.pane_docked != old->pane_docked ||
         now.prog_bits_view != old->prog_bits_view || now.prog_signed != old->prog_signed ||
         now.prog_shift_arith != old->prog_shift_arith || now.prog_rotate_carry != old->prog_rotate_carry ||
@@ -665,6 +708,7 @@ static void sync_list_gen(im_window *window) {
 
 void calculator_bump_list(Calculator *app) {
     app->list_gen = app->history.gen + (app->calc.memory ? app->calc.memory->gen : 0);
+    scientific_prune_stale_memory(app);
 }
 
 void calculator_tick(im_window *window) {
@@ -675,6 +719,7 @@ void calculator_tick(im_window *window) {
     bool changed = app->notice && (int32_t)(now - app->notice_until) >= 0;
     if (changed) app->notice = NULL;
     if (clipboard_tick(window, now)) changed = true;
+    if (scientific_tooltip_tick(window, now)) changed = true;
     if (app->result_menu && im_menu_context_frame(&app->result_menu->context, now) &&
         app->result_menu->menu.depth) {
         cancel(app);
@@ -800,7 +845,9 @@ static bool dispatch(im_window *window, const im_event *e) {
             return true;
         }
         if (target != NO_CONTROL && a->down == target && !a->repeated) {
-            if (target == RESULT && a->page == SCIENTIFIC_PAGE)
+            if ((target == SCI_UNDO || target == SCI_REDO) && a->sci_tip.suppress_activate)
+                a->sci_tip.suppress_activate = false;
+            else if (target == RESULT && a->page == SCIENTIFIC_PAGE)
                 scientific_click_result(window, e->x);
             else if (target == EXPR_ROW)
                 scientific_click_expr_row(window, e->x);
@@ -953,6 +1000,9 @@ bool calculator_event(im_window *window, const im_event *e) {
     bool holding = repeats(a, a->down);
     bool pane_hold_before = a->pane.touch_holding;
     bool pane_anim_before = a->pane.scroll_animating;
+    bool tip_open_before = a->sci_tip.tip.is_open;
+    bool tip_pending_before = a->sci_tip.tip.is_pending;
+    bool tip_hold_before = a->sci_tip.touch_holding;
     const char *notice = a->notice;
     uint32_t notice_gen = a->notice_gen;
     uint32_t deadline = a->notice_until;
@@ -976,18 +1026,19 @@ bool calculator_event(im_window *window, const im_event *e) {
                      e->kind == IM_WINDOW_ACTIVE_CHANGED;
     if (env_event) side_pane_on_env_change(window, e);
     bool handled = false;
-    bool prev_entering = a->calc.entering;
-    int prev_calc_err = a->calc.error;
-    size_t prev_sci_len = a->sci.length, prev_sci_caret = a->sci.caret;
-    int prev_sci_err = a->sci.error;
-    bool prev_sci_fin = a->sci.finished;
-    uint64_t prev_prog_val = a->prog.value;
-    int prev_prog_err = a->prog.error;
-    bool prev_last_mem = a->pane.last_action_was_memory;
-    if (a->pane.open && e->kind == IM_KEY_DOWN && e->mods == IM_MOD_CTRL && e->key == 'Z' &&
-        (a->pane.has_focus || a->pane.last_action_was_memory ||
-         (a->page == SCIENTIFIC_PAGE && !scientific_can_undo(a)) ||
-         (a->page != SCIENTIFIC_PAGE && !(a->page == PROGRAMMER_PAGE && a->prog_ui.undo.valid)))) {
+    bool pointer_ev = e->kind == IM_POINTER_DOWN || e->kind == IM_POINTER_UP || e->kind == IM_POINTER_MOVE ||
+                      e->kind == IM_TOUCH_DOWN || e->kind == IM_TOUCH_UP || e->kind == IM_TOUCH_MOVE;
+    int hit_target = (pointer_ev && side_pane_contains(&a->pane, a->dpi, e->x, e->y)) ? NO_CONTROL : hit(a, e->x, e->y);
+    bool esc_priority = e->kind == IM_KEY_DOWN && e->key == 27 && !e->mods &&
+                        (a->down != NO_CONTROL || clipboard_pending(a));
+    if (result_menu_input(window, e, hit_target == RESULT)) {
+        handled = true;
+    } else if (a->pane.open && e->kind == IM_KEY_DOWN && e->mods == IM_MOD_CTRL && e->key == 'Z' &&
+               (a->page == SCIENTIFIC_PAGE ? !scientific_can_undo(a)
+                : a->page == PROGRAMMER_PAGE
+                      ? (a->pane.undo.active &&
+                         (a->pane.has_focus || !a->prog_ui.undo.valid || a->pane.undo.seq > a->prog_ui.undo.seq))
+                      : (a->pane.has_focus || a->pane.undo.active))) {
         if (e->key_repeat || a->held['Z']) {
             a->skip_text = true;
             handled = true;
@@ -996,39 +1047,21 @@ bool calculator_event(im_window *window, const im_event *e) {
             a->skip_text = true;
             handled = side_pane_undo(window);
         }
-    } else if (a->pane.open && a->pane.has_focus && a->page == SCIENTIFIC_PAGE && e->kind == IM_KEY_DOWN &&
-               ((e->mods == IM_MOD_CTRL && e->key == 'Y') ||
-                (e->mods == (IM_MOD_CTRL | IM_MOD_SHIFT) && e->key == 'Z'))) {
-        if (!e->key_repeat && !a->held[e->key]) a->held[e->key] = true;
-        a->skip_text = true;
-        handled = true;
     } else {
-        bool pointer_ev = e->kind == IM_POINTER_DOWN || e->kind == IM_POINTER_UP || e->kind == IM_POINTER_MOVE ||
-                          e->kind == IM_TOUCH_DOWN || e->kind == IM_TOUCH_UP || e->kind == IM_TOUCH_MOVE;
-        int hit_target = (pointer_ev && side_pane_contains(&a->pane, a->dpi, e->x, e->y)) ? NO_CONTROL : hit(a, e->x, e->y);
-        bool esc_priority = e->kind == IM_KEY_DOWN && e->key == 27 && !e->mods &&
-                            (a->down != NO_CONTROL || clipboard_pending(a));
-        bool pane_ran = false;
-        handled = result_menu_input(window, e, hit_target == RESULT) ||
-                  programmer_menu_input(window, e, hit_target) ||
-                  (pane_ran = (!is_global_shortcut && !esc_priority && side_pane_event(window, e))) ||
+        handled = programmer_menu_input(window, e, hit_target) ||
+                  (!is_global_shortcut && !esc_priority && side_pane_event(window, e)) ||
                   dispatch(window, e);
-        if (!pane_ran && prev_last_mem && a->pane.last_action_was_memory &&
-            (a->page != old.page || a->revision != old.revision || a->calc.entering != prev_entering ||
-             a->calc.error != prev_calc_err || a->sci.length != prev_sci_len ||
-             a->sci.caret != prev_sci_caret || a->sci.error != prev_sci_err ||
-             a->sci.finished != prev_sci_fin || a->sci.angle != old.angle ||
-             a->prog.value != prev_prog_val || a->prog.error != prev_prog_err ||
-             a->prog.base != old.prog_base || a->prog.bits != old.prog_bits ||
-             a->prog.is_signed != old.prog_signed || a->list_gen != old.list_gen)) {
-            a->pane.last_action_was_memory = false;
-        }
     }
+    scientific_tooltip_on_event(window, e, hit_target);
+    if (a->page == SCIENTIFIC_PAGE) calculator_reconcile_sci_focus(a);
     sync_list_gen(window);
     if (had_clip && clipboard_pending(a) && a->clip.gen == clip_gen) clipboard_check_paste_context(a);
     bool contact = e->kind == IM_TOUCH_DOWN || e->kind == IM_TOUCH_UP || e->kind == IM_TOUCH_CANCEL;
     if ((contact && (a->result_menu || a->prog_ui.menu || a->pane.open)) || pane_hold_before != a->pane.touch_holding ||
-        pane_anim_before != a->pane.scroll_animating || (e->kind == IM_POINTER_WHEEL && a->pane.open) ||
+        pane_anim_before != a->pane.scroll_animating ||
+        tip_open_before != a->sci_tip.tip.is_open || tip_pending_before != a->sci_tip.tip.is_pending ||
+        tip_hold_before != a->sci_tip.touch_holding ||
+        (e->kind == IM_POINTER_WHEEL && a->pane.open) ||
         holding != repeats(a, a->down) || notice != a->notice || notice_gen != a->notice_gen || deadline != a->notice_until ||
         had_clip != clipboard_pending(a) || clip_gen != a->clip.gen)
         calculator_schedule_next(window);
@@ -1128,6 +1161,7 @@ bool calculator_init(Calculator *a, im_window *window) {
         calculator_free(a);
         return false;
     }
+    scientific_tooltip_init(a);
     calculator_present_value(a);
     return true;
 }
@@ -1149,6 +1183,7 @@ void calculator_free(Calculator *a) {
     im_title_bar_destroy(&a->caption);
     im_font_fallback_destroy(&a->fallback);
     im_win_font_fallback_store_destroy(&a->regional_fonts);
+    scientific_tooltip_free(a);
     scientific_free_undo(a);
     programmer_free(a);
     sci_free(&a->sci);

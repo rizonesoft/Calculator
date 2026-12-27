@@ -339,7 +339,12 @@ static void first_row(Paint *p) {
     Calculator *a = p->app;
     for (int i = 0; i < a->row.count; ++i) {
         RowItem *item = &a->row.items[i];
-        item->ink = item->text && item->control == PAGE_ACTION ? p->colors.accent
+        int owner = item->control != NO_CONTROL ? item->control
+                    : (i > 0 && a->row.items[i - 1].control != NO_CONTROL) ? a->row.items[i - 1].control
+                    : NO_CONTROL;
+        bool disabled = owner != NO_CONTROL && !calculator_enabled(a, owner);
+        item->ink = disabled ? p->colors.disabled
+                    : item->text && item->control == PAGE_ACTION ? p->colors.accent
                     : (a->pane.open && (item->control == HISTORY || (i > 0 && a->row.items[i - 1].control == HISTORY)))
                           ? p->colors.accent
                           : p->colors.ink;
@@ -347,11 +352,12 @@ static void first_row(Paint *p) {
         int ring = px(p, 3) + 1;
         if (!asked(p, (Area){r.x - ring, r.y - ring, r.x + r.w + ring, r.y + r.h + ring})) continue;
         if (item->control != NO_CONTROL) {
-            im_button_state state = a->down == item->control    ? IM_PRESSED
+            im_button_state state = disabled                    ? IM_DISABLED
+                                    : a->down == item->control  ? IM_PRESSED
                                     : a->hover == item->control ? IM_HOVER
                                                                 : IM_REST;
             im_draw_button(&p->surface, bounds(r), IM_BUTTON_SUBTLE, state);
-            if (a->focus == item->control && !(a->result_menu && a->result_menu->menu.depth)) {
+            if (!disabled && a->focus == item->control && !(a->result_menu && a->result_menu->menu.depth)) {
                 int offset = px(p, 3);
                 PadRect ring = {r.x - offset, r.y - offset, r.w + 2 * offset, r.h + 2 * offset};
                 im_stroke_argb(&p->surface, bounds(ring), corners(px(p, item->radius + 3)), px(p, 2) * IM_ONE,
@@ -607,6 +613,38 @@ static void part(im_window *window, Paint *p, const im_appearance *appearance, A
     if (a->prog_ui.menu && a->prog_ui.menu->menu.depth)
         im_popup_manager_paint(&a->prog_ui.menu->manager, &p->surface, a->prog_ui.menu->menu.work,
                                im_host_now_ms(&a->host));
+    if (a->page == SCIENTIFIC_PAGE && a->sci_tip.tip.is_open &&
+        !(a->result_menu && a->result_menu->menu.depth) &&
+        !(a->prog_ui.menu && a->prog_ui.menu->menu.depth)) {
+        if (p->surface.palette.theme == IM_CONTRAST) {
+            im_tooltip_paint(&a->sci_tip.tip, &p->surface, im_host_now_ms(&a->host));
+        } else {
+            /* WORKAROUND: SDK im_tooltip_paint exposes no background brush override for Calculator's #2b323c/#f9fbfd flyout fill. */
+            im_rect tr = a->sci_tip.tip.placed_rect;
+            int64_t dpi_f = p->surface.scale > 0 ? p->surface.scale : IM_ONE;
+            im_rect pr = {
+                (im_fixed)(((int64_t)tr.left * dpi_f) >> 16),
+                (im_fixed)(((int64_t)tr.top * dpi_f) >> 16),
+                (im_fixed)(((int64_t)tr.right * dpi_f) >> 16),
+                (im_fixed)(((int64_t)tr.bottom * dpi_f) >> 16)
+            };
+            im_radii rr = corners(px(p, 4));
+            im_fill_argb(&p->surface, pr, rr, p->colors.flyout_opaque);
+            im_stroke_argb(&p->surface, pr, rr, px(p, 1) * IM_ONE,
+                           p->colors.frame ? p->colors.frame : p->colors.rule);
+            im_text_style st = calculator_style(a, 400, false);
+            st.color = p->colors.ink;
+            uint32_t ts = a->row.text_scale ? a->row.text_scale : 100u;
+            st.font_size = (im_fixed)(((int64_t)im_scale_text_size(12 * IM_ONE, ts) * dpi_f) >> 16);
+            im_text_layout tl = {0};
+            if (im_text_layout_build(&tl, p->alloc, a->sci_tip.text, txt_len(a->sci_tip.text), &st)) {
+                im_fixed tx = pr.left + (im_fixed)(((int64_t)9 * dpi_f));
+                im_fixed ty = pr.top + (pr.bottom - pr.top - tl.height) / 2;
+                (void)im_text_layout_draw(&p->surface, p->alloc, &tl, &st, tx, ty);
+                im_text_layout_destroy(&tl);
+            }
+        }
+    }
     calculator_present(&p->surface, area, window->backdrop_active);
 }
 

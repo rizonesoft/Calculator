@@ -608,7 +608,7 @@ class Compare(unittest.TestCase):
             browser = play.chromium.launch(args=["--disable-lcd-text", "--font-render-hinting=none"])
             page = browser.new_page(viewport={"width": 1000, "height": 1000})
             page.goto(page_path)
-            page.evaluate("demo(); go('Scientific'); S.sci=''; S.done=false; S.deg=true; S.preview=true; S.sciUndo=[]; S.sciRedo=[]; S.memUndo=null; S.lastActionWasMemory=false; S.paneFocused=false; render();")
+            page.evaluate("demo(); go('Scientific'); S.sci=''; S.done=false; S.deg=true; S.preview=true; S.sciUndo=[]; S.sciRedo=[]; render();")
             undo_btn = page.get_by_role("button", name="Undo", exact=True)
             redo_btn = page.get_by_role("button", name="Redo", exact=True)
             # Empty stacks: disabled with explicit reason and Ctrl+Shift+Z advertised on Redo.
@@ -655,43 +655,97 @@ class Compare(unittest.TestCase):
                 "Redo (Ctrl+Y, Ctrl+Shift+Z): Nothing to redo",
             )
             page.keyboard.press("Escape")
-            # Memory M+ undo, close/reopen pane ownership, pane focus, and empty-stack fallback.
+            # Unified time-ordered history table: every change against every undo/redo route.
             page.get_by_role("button", name="History and memory").click()
             page.get_by_role("button", name="Memory", exact=True).click()
             page.get_by_role("button", name="MS", exact=True).click()
-            mem_before = page.evaluate("S.mem[0]")
-            page.get_by_role("button", name="1", exact=True).click()
-            expr_before_mem = page.evaluate("S.sci")
-            page.locator(".list .ent").first.hover()
-            page.locator(".list .ent button[title='Add to memory entry']").first.click()
-            self.assertTrue(undo_btn.is_disabled())
-            self.assertEqual(undo_btn.get_attribute("title"), "Undo (Ctrl+Z): Recent memory update owns Ctrl+Z")
-            # Ctrl+Z reverses Memory value while preserving Scientific expression.
-            page.keyboard.press("Control+z")
-            self.assertEqual(page.evaluate("S.mem[0]"), mem_before)
-            self.assertEqual(page.evaluate("S.sci"), expr_before_mem)
-            self.assertFalse(undo_btn.is_disabled())
-            # M+ -> close pane -> Undo reverses Scientific expression, Memory preserved; reopen keeps flag false.
-            page.locator(".list .ent").first.hover()
-            page.locator(".list .ent button[title='Add to memory entry']").first.click()
-            mem_after_add = page.evaluate("S.mem[0]")
+            mem_seed = page.evaluate("S.mem[0]")
+            def run_change(kind):
+                if kind == "typing":
+                    page.locator(".grid button[data-k='1']").click()
+                    return "typing"
+                if kind == "calculation":
+                    page.locator(".grid button[data-k='+']").click()
+                    page.locator(".grid button[data-k='2']").click()
+                    page.locator(".grid button[data-k='=']").click()
+                    return "calculation"
+                if kind == "delete":
+                    page.locator(".grid button[data-k='⌫']").click()
+                    return "delete"
+                if kind == "clear":
+                    page.locator(".grid button[data-k='C']").click()
+                    return "clear"
+                if kind == "angle":
+                    page.get_by_role("button", name="Switch degrees and radians").click()
+                    return "angle change"
+                if kind == "memory_add":
+                    page.locator(".list .ent").first.hover()
+                    page.locator(".list .ent button[title='Add to memory entry']").first.click()
+                    return "memory add"
+                if kind == "memory_sub":
+                    page.locator(".list .ent").first.hover()
+                    page.locator(".list .ent button[title='Subtract from memory entry']").first.click()
+                    return "memory subtract"
+                raise AssertionError(kind)
+            def do_undo(route):
+                if route == "toolbar":
+                    undo_btn.click()
+                elif route == "menu":
+                    res.click(button="right")
+                    page.locator(".fly [role=menuitem]", has_text="Undo").click()
+                elif route == "ctrl_z":
+                    page.keyboard.press("Control+z")
+                else:
+                    raise AssertionError(route)
+            def do_redo(route):
+                if route == "toolbar":
+                    redo_btn.click()
+                elif route == "menu":
+                    res.click(button="right")
+                    page.locator(".fly [role=menuitem]", has_text="Redo").click()
+                elif route == "ctrl_y":
+                    page.keyboard.press("Control+y")
+                elif route == "ctrl_shift_z":
+                    page.keyboard.press("Control+Shift+Z")
+                else:
+                    raise AssertionError(route)
+            cases = [
+                ("typing", "toolbar", "toolbar"),
+                ("typing", "menu", "menu"),
+                ("calculation", "menu", "menu"),
+                ("delete", "ctrl_z", "ctrl_y"),
+                ("clear", "toolbar", "ctrl_shift_z"),
+                ("angle", "ctrl_z", "toolbar"),
+                ("memory_add", "toolbar", "ctrl_y"),
+                ("memory_sub", "menu", "ctrl_shift_z"),
+                ("memory_add", "ctrl_z", "menu"),
+            ]
+            page.evaluate("S.sci=''; S.done=false; S.sciUndo=[]; S.sciRedo=[]; render();")
+            for kind, u_route, r_route in cases:
+                if kind == "calculation":
+                    page.get_by_role("button", name="+", exact=True).click()
+                    page.get_by_role("button", name="2", exact=True).click()
+                    before = page.evaluate("[S.sci, S.sciRes, S.done, S.deg, S.mem[0]]")
+                    page.get_by_role("button", name="=", exact=True).click()
+                    label = "calculation"
+                else:
+                    before = page.evaluate("[S.sci, S.sciRes, S.done, S.deg, S.mem[0]]")
+                    label = run_change(kind)
+                after = page.evaluate("[S.sci, S.sciRes, S.done, S.deg, S.mem[0]]")
+                self.assertEqual(undo_btn.get_attribute("title"), f"Undo {label} (Ctrl+Z)")
+                self.assertFalse(undo_btn.is_disabled())
+                do_undo(u_route)
+                self.assertEqual(page.evaluate("[S.sci, S.sciRes, S.done, S.deg, S.mem[0]]"), before)
+                self.assertEqual(redo_btn.get_attribute("title"), f"Redo {label} (Ctrl+Y, Ctrl+Shift+Z)")
+                do_redo(r_route)
+                self.assertEqual(page.evaluate("[S.sci, S.sciRes, S.done, S.deg, S.mem[0]]"), after)
+            # Closing/reopening pane and focus changes add nothing and keep the single history intact.
+            depth_before = page.evaluate("S.sciUndo.length")
+            page.get_by_role("button", name="Memory", exact=True).focus()
             page.get_by_role("button", name="History and memory").click()
-            self.assertFalse(undo_btn.is_disabled())
-            undo_btn.click()
-            self.assertEqual(page.evaluate("S.mem[0]"), mem_after_add)
-            self.assertNotEqual(page.evaluate("S.sci"), expr_before_mem)
             page.get_by_role("button", name="History and memory").click()
-            self.assertFalse(page.evaluate("S.lastActionWasMemory"))
-            # Pane focus disables both Undo and Redo with explicit reason.
-            page.evaluate("S.paneFocused = true; render();")
-            self.assertTrue(undo_btn.is_disabled())
-            self.assertTrue(redo_btn.is_disabled())
-            self.assertEqual(undo_btn.get_attribute("title"), "Undo (Ctrl+Z): History and memory has focus")
-            self.assertEqual(redo_btn.get_attribute("title"), "Redo (Ctrl+Y, Ctrl+Shift+Z): History and memory has focus")
-            # Empty Scientific stack falls back Ctrl+Z to pending Memory undo.
-            page.evaluate("S.paneFocused = false; S.sciUndo = []; S.memUndo = {index: 0, prev: '42'}; render();")
-            page.keyboard.press("Control+z")
-            self.assertEqual(page.evaluate("S.mem[0]"), "42")
+            self.assertEqual(page.evaluate("S.sciUndo.length"), depth_before)
+            self.assertFalse(undo_btn.is_disabled())
             browser.close()
 
 

@@ -36,7 +36,11 @@ static void ink(im_text *out, uint32_t color) {
 }
 
 static const char *state_name(const Calculator *a) {
-    if (a->result_menu && a->result_menu->menu.depth) return "result-menu";
+    if (a->result_menu && a->result_menu->menu.depth) {
+        if (a->page == SCIENTIFIC_PAGE) return "scientific-result-menu";
+        return "result-menu";
+    }
+    if (a->page == SCIENTIFIC_PAGE && a->sci_tip.tip.is_open) return "scientific-undo-tooltip";
     if (a->prog_ui.menu && a->prog_ui.menu->menu.depth) {
         if (a->prog_ui.menu->kind == PROG_MENU_WORD) return "programmer-word-menu";
         if (a->prog_ui.menu->kind == PROG_MENU_ROL) return "programmer-rol-menu";
@@ -50,6 +54,9 @@ static const char *state_name(const Calculator *a) {
     if (a->notice && a->notice_kind == COPIED) return "copied";
     if (a->notice && a->notice_kind == COPY_FAILED) return "copy-failed";
     if (a->page == SCIENTIFIC_PAGE && !a->sci.finished && a->sci.error) return "scientific-error";
+    if (a->page == SCIENTIFIC_PAGE && !a->sci.finished && scientific_can_redo(a) && a->sci.angle == ANGLE_DEG &&
+        a->live_preview && a->expression[0])
+        return "scientific-undo";
     if (a->page == SCIENTIFIC_PAGE && !a->sci.finished && a->sci.angle == ANGLE_DEG && a->live_preview &&
         a->expression[0])
         return "scientific-preview";
@@ -143,14 +150,46 @@ static void layout(im_text *out, const Calculator *a) {
         im_add(out, level->menu.items[0].label);
         im_add(out, "\",\"hint\":\"");
         im_add(out, level->menu.items[0].hint);
-        im_add(out, "\",\"left\":");
+        im_add(out, "\",\"count\":");
+        number(out, (unsigned)level->menu.count);
+        im_add(out, ",\"items\":[");
+        for (size_t i = 0; i < level->menu.count; i++) {
+            if (i) im_add(out, ",");
+            const im_menu_item *mi = &level->menu.items[i];
+            if (mi->kind == IM_MENU_SEPARATOR) {
+                im_add(out, "{\"kind\":\"separator\"}");
+            } else {
+                im_add(out, "{\"kind\":\"command\",\"label\":\"");
+                im_add(out, mi->label ? mi->label : "");
+                im_add(out, "\",\"hint\":\"");
+                im_add(out, mi->hint ? mi->hint : "");
+                im_add(out, "\",\"disabled\":");
+                im_add(out, mi->disabled ? "true}" : "false}");
+            }
+        }
+        im_add(out, "],\"left\":");
         coordinate(out, level->bounds.left);
         im_add(out, ",\"top\":");
         coordinate(out, level->bounds.top);
         im_add(out, ",\"right\":");
         coordinate(out, level->bounds.right);
+        im_add(out, ",\"bottom\":");
+        coordinate(out, level->bounds.bottom);
         im_add(out, ",\"focused\":");
         im_add(out, level->menu.keyboard && !level->menu.focus && level->painted ? "true}" : "false}");
+    }
+    if (a->page == SCIENTIFIC_PAGE && a->sci_tip.tip.is_open) {
+        im_add(out, ",\"tooltip\":{\"text\":\"");
+        im_add(out, a->sci_tip.text);
+        im_add(out, "\",\"left\":");
+        coordinate(out, a->sci_tip.tip.placed_rect.left);
+        im_add(out, ",\"top\":");
+        coordinate(out, a->sci_tip.tip.placed_rect.top);
+        im_add(out, ",\"right\":");
+        coordinate(out, a->sci_tip.tip.placed_rect.right);
+        im_add(out, ",\"bottom\":");
+        coordinate(out, a->sci_tip.tip.placed_rect.bottom);
+        im_add(out, "}");
     }
     im_add(out, "}}");
 }
@@ -352,6 +391,12 @@ static bool scientific_error_example(im_window *w) {
            txt_eq(a->shown, "Enter a number after +") && a->sci.error_pos == 7 && a->sci.caret == 7;
 }
 
+static bool scientific_undo_example(im_window *w) {
+    Calculator *a = w->user;
+    return scientific_example(w) && scientific_restore_undo(w) && !a->sci.finished &&
+           scientific_can_undo(a) && scientific_can_redo(a) && im_equal(a->expression, "= 32.5");
+}
+
 static bool programmer_example(im_window *w) {
     Calculator *a = w->user;
     if (!capture_type(w, "FF00|2A=")) return false;
@@ -425,6 +470,9 @@ static bool capture(int count, char **args) {
     bool sci_edit = im_equal(args[2], "scientific-edit");
     bool sci_error = im_equal(args[2], "scientific-error");
     bool sci_preview = im_equal(args[2], "scientific-preview");
+    bool sci_undo = im_equal(args[2], "scientific-undo");
+    bool sci_undo_tip = im_equal(args[2], "scientific-undo-tooltip");
+    bool sci_res_menu = im_equal(args[2], "scientific-result-menu");
     bool prog_bits = im_equal(args[2], "programmer-bits");
     bool prog_carry = im_equal(args[2], "programmer-carry");
     bool prog_shift = im_equal(args[2], "programmer-shift");
@@ -432,7 +480,7 @@ static bool capture(int count, char **args) {
     bool prog_shift_menu = im_equal(args[2], "programmer-shift-menu");
     bool prog_rol_menu = im_equal(args[2], "programmer-rol-menu");
     bool prog_ror_menu = im_equal(args[2], "programmer-ror-menu");
-    if (sci_edit || sci_error || sci_preview)
+    if (sci_edit || sci_error || sci_preview || sci_undo || sci_undo_tip || sci_res_menu)
         page = SCIENTIFIC_PAGE;
     else if (prog_bits || prog_carry || prog_shift || prog_word_menu || prog_shift_menu || prog_rol_menu || prog_ror_menu)
         page = PROGRAMMER_PAGE;
@@ -461,6 +509,7 @@ static bool capture(int count, char **args) {
         (sci_edit                  ? scientific_edit_example(&w)
          : sci_error               ? scientific_error_example(&w)
          : sci_preview             ? scientific_preview_example(&w)
+         : (sci_undo || sci_undo_tip || sci_res_menu) ? scientific_undo_example(&w)
          : page == SCIENTIFIC_PAGE ? scientific_example(&w)
          : prog_bits               ? programmer_bits_example(&w)
          : prog_carry              ? programmer_carry_example(&w)
@@ -492,9 +541,13 @@ static bool capture(int count, char **args) {
                     w.event(&w, &(im_event){.kind = IM_POINTER_MOVE, .x = hx, .y = hy});
                 }
             }
-        } else if (menu) {
+        } else if (menu || sci_res_menu) {
             a.focus = RESULT;
             w.event(&w, &(im_event){.kind=IM_KEY_DOWN, .key=0x5d});
+        } else if (sci_undo_tip) {
+            a.focus = SCI_UNDO;
+            scientific_tooltip_refresh(&a);
+            (void)im_tooltip_on_owner_focus(&a.sci_tip.tip, true, im_host_now_ms(&a.host));
         } else if (copied || failed) {
             a.host.clipboard_set_utf8 = failed ? NULL : capture_copy;
             a.clipboard_sequence = capture_sequence;

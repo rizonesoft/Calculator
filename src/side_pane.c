@@ -1217,12 +1217,11 @@ static void recall_entry(im_window *window, int index) {
             prog_paste(&a->prog, word);
             programmer_on_recall(a);
         }
-        pane->last_action_was_memory = false;
         return;
     }
     if (a->page == SCIENTIFIC_PAGE) {
         SciUndo snap = {0};
-        if (!scientific_capture_undo(a, &snap)) {
+        if (!scientific_capture_undo(a, &snap, "recall")) {
             calculator_notify(window, calc_error_text(CALC_MEMORY));
             return;
         }
@@ -1266,9 +1265,11 @@ static void recall_entry(im_window *window, int index) {
             return;
         }
         scientific_commit_if_changed(a, &snap);
-        pane->last_action_was_memory = false;
         a->notice = NULL;
         scientific_present(a);
+        calculator_reconcile_sci_focus(a);
+        result_menu_refresh(window);
+        scientific_tooltip_refresh(a);
         return;
     }
     if (pane->tab == PANE_TAB_HISTORY) {
@@ -1304,7 +1305,6 @@ static void recall_entry(im_window *window, int index) {
         }
         a->places = memory_places(a->calc.memory, index);
     }
-    pane->last_action_was_memory = false;
     a->notice = NULL;
     calculator_present_value(a);
 }
@@ -1356,23 +1356,34 @@ static bool memory_entry_arith(im_window *window, int index, MemoryKey key) {
         return false;
     }
     uint64_t target_id = memory_id(a->calc.memory, index);
-    PaneUndo next_undo = {.active = true, .is_replace = true, .tab = PANE_TAB_MEMORY,
-                          .index = (uint32_t)index, .count = 1, .target_id = target_id,
-                          .focus_part = pane->focus_part, .focus_index = pane->focus_index,
-                          .scroll_y = pane_scroll_y(pane)};
-    next_undo.mem_vals = calc_alloc(sizeof *next_undo.mem_vals);
-    next_undo.mem_places = calc_alloc(sizeof *next_undo.mem_places);
-    if (!next_undo.mem_vals || !next_undo.mem_places) {
-        clear_pane_undo(&next_undo);
-        calculator_notify(window, "Out of memory");
-        return false;
-    }
-    next_undo.mem_vals[0] = num_copy(src);
-    next_undo.mem_places[0] = memory_places(a->calc.memory, index);
-    if (num_err(&next_undo.mem_vals[0])) {
-        clear_pane_undo(&next_undo);
-        calculator_notify(window, "Out of memory");
-        return false;
+    bool is_sci = a->page == SCIENTIFIC_PAGE;
+    SciUndo sci_snap = {0};
+    PaneUndo next_undo = {0};
+    if (is_sci) {
+        const char *label = key == MEM_ADD ? "memory add" : "memory subtract";
+        if (!scientific_capture_memory_undo(a, target_id, src, memory_places(a->calc.memory, index), label, &sci_snap)) {
+            calculator_notify(window, "Out of memory");
+            return false;
+        }
+    } else {
+        next_undo = (PaneUndo){.active = true, .is_replace = true, .tab = PANE_TAB_MEMORY,
+                               .index = (uint32_t)index, .count = 1, .target_id = target_id,
+                               .focus_part = pane->focus_part, .focus_index = pane->focus_index,
+                               .scroll_y = pane_scroll_y(pane)};
+        next_undo.mem_vals = calc_alloc(sizeof *next_undo.mem_vals);
+        next_undo.mem_places = calc_alloc(sizeof *next_undo.mem_places);
+        if (!next_undo.mem_vals || !next_undo.mem_places) {
+            clear_pane_undo(&next_undo);
+            calculator_notify(window, "Out of memory");
+            return false;
+        }
+        next_undo.mem_vals[0] = num_copy(src);
+        next_undo.mem_places[0] = memory_places(a->calc.memory, index);
+        if (num_err(&next_undo.mem_vals[0])) {
+            clear_pane_undo(&next_undo);
+            calculator_notify(window, "Out of memory");
+            return false;
+        }
     }
     int err = CALC_OK;
     int std_places = a->places;
@@ -1384,7 +1395,7 @@ static bool memory_entry_arith(im_window *window, int index, MemoryKey key) {
         }
         uint8_t op_places = (uint8_t)(std_places < 0 ? 0 : std_places > NUM_SHOWN_DIGITS ? NUM_SHOWN_DIGITS : std_places);
         err = std_memory_at(&a->calc, key, index, op_places);
-    } else if (a->page == SCIENTIFIC_PAGE) {
+    } else if (is_sci) {
         err = sci_memory_at(&a->sci, key, index);
     } else if (a->page == PROGRAMMER_PAGE) {
         Num val = {0};
@@ -1396,15 +1407,20 @@ static bool memory_entry_arith(im_window *window, int index, MemoryKey key) {
         err = CALC_INVALID;
     }
     if (err) {
-        clear_pane_undo(&next_undo);
+        if (is_sci) scientific_free_snapshot(a, &sci_snap);
+        else clear_pane_undo(&next_undo);
         calculator_notify(window, calc_error_text(err));
         return false;
     }
-    clear_pane_undo(&pane->undo);
-    next_undo.post_count = (uint32_t)a->calc.memory->count;
-    next_undo.expected_entry_gen = memory_entry_gen(a->calc.memory, index);
-    pane->undo = next_undo;
-    pane->last_action_was_memory = true;
+    if (is_sci) {
+        scientific_commit_memory_undo(a, &sci_snap, memory_entry_gen(a->calc.memory, index));
+    } else {
+        clear_pane_undo(&pane->undo);
+        next_undo.post_count = (uint32_t)a->calc.memory->count;
+        next_undo.expected_entry_gen = memory_entry_gen(a->calc.memory, index);
+        next_undo.seq = ++a->undo_seq;
+        pane->undo = next_undo;
+    }
     a->notice = NULL;
     if (standard_page(a)) {
         a->places = std_places;
@@ -1442,6 +1458,11 @@ static bool memory_entry_arith(im_window *window, int index, MemoryKey key) {
     im_number_format fmt = calculator_effective_format(a);
     calculator_format_value(&fmt, updated, memory_places(a->calc.memory, index), formatted, sizeof formatted);
     im_host_announce(&a->host, formatted[0] ? formatted : "Memory updated");
+    if (is_sci) {
+        calculator_reconcile_sci_focus(a);
+        result_menu_refresh(window);
+        scientific_tooltip_refresh(a);
+    }
     return true;
 }
 
@@ -1488,7 +1509,7 @@ static void remove_entry(im_window *window, int index) {
     clear_pane_undo(&pane->undo);
     pane->undo = next_undo;
     pane->undo.post_count = active_list_count(a);
-    pane->last_action_was_memory = false;
+    pane->undo.seq = ++a->undo_seq;
     calculator_bump_list(a);
     uint32_t left = active_list_count(a);
     if (pane->has_focus) {
@@ -1554,7 +1575,7 @@ static void clear_active_list(im_window *window) {
     clear_pane_undo(&pane->undo);
     pane->undo = next_undo;
     pane->undo.post_count = 0;
-    pane->last_action_was_memory = false;
+    pane->undo.seq = ++a->undo_seq;
     if (pane->tab == PANE_TAB_HISTORY) history_clear(&a->history);
     else memory_clear(a->calc.memory);
     calculator_bump_list(a);
@@ -1602,7 +1623,6 @@ bool side_pane_undo(im_window *window) {
         if (!u.mem_vals || !u.mem_places || idx < 0 ||
             memory_entry_gen(a->calc.memory, idx) != u.expected_entry_gen) {
             clear_pane_undo(&u);
-            pane->last_action_was_memory = false;
             calculator_notify(window, "Could not undo");
             return false;
         }
@@ -1645,7 +1665,6 @@ bool side_pane_undo(im_window *window) {
         }
     }
     pane->tab = u.tab;
-    pane->last_action_was_memory = false;
     pane->focus_part = u.focus_part;
     if (u.focus_part >= PANE_PART_ENTRY) {
         int fi = u.is_replace ? memory_find_id(a->calc.memory, u.target_id) : (u.focus_index + (int)shift);

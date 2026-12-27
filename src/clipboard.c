@@ -509,7 +509,7 @@ static bool apply_pasted_text(im_window *window, const char *text, size_t len) {
     }
     if (sci) {
         SciUndo snap = {0};
-        if (!scientific_capture_undo(a, &snap)) {
+        if (!scientific_capture_undo(a, &snap, "paste")) {
             num_free(&value);
             calculator_notify(window, calc_error_text(CALC_MEMORY));
             return true;
@@ -532,6 +532,9 @@ static bool apply_pasted_text(im_window *window, const char *text, size_t len) {
         scientific_commit_if_changed(a, &snap);
         a->notice = NULL;
         scientific_present(a);
+        calculator_reconcile_sci_focus(a);
+        result_menu_refresh(window);
+        scientific_tooltip_refresh(a);
         im_host_announce(&a->host, "Pasted");
         return true;
     }
@@ -897,10 +900,56 @@ void calculator_clipboard(im_window *window, bool paste) {
     start_clipboard_op(window, false, text, txt_len(text));
 }
 
+static void populate_result_menu(Calculator *a, ResultMenu *m) {
+    bool copy_disabled = a->page == SCIENTIFIC_PAGE
+                             ? (a->sci.finished ? a->sci.error != CALC_OK : !a->sci.length)
+                             : a->page == PROGRAMMER_PAGE ? a->prog.error != CALC_OK
+                             : !calculator_enabled(a, RESULT);
+    m->items[0] = (im_menu_item){.kind = IM_MENU_COMMAND, .label = "Copy", .hint = "Ctrl+C",
+                                 .icon = a->page == SCIENTIFIC_PAGE ? IM_ICON_COPY : IM_ICON_NONE,
+                                 .disabled = copy_disabled};
+    txt_set(m->help[0], sizeof m->help[0], copy_disabled ? "Copy unavailable" : "Copy (Ctrl+C)");
+    if (a->page == SCIENTIFIC_PAGE) {
+        scientific_command_menu_label(a, false, m->undo_label, sizeof m->undo_label);
+        scientific_command_menu_label(a, true, m->redo_label, sizeof m->redo_label);
+        scientific_command_tooltip(a, false, m->help[2], sizeof m->help[2]);
+        scientific_command_tooltip(a, true, m->help[3], sizeof m->help[3]);
+        m->help[1][0] = 0;
+        m->items[1] = (im_menu_item){.kind = IM_MENU_SEPARATOR};
+        m->items[2] = (im_menu_item){.kind = IM_MENU_COMMAND, .label = m->undo_label, .hint = "Ctrl+Z",
+                                     .icon = IM_ICON_UNDO, .disabled = !scientific_undo_enabled(a)};
+        m->items[3] = (im_menu_item){.kind = IM_MENU_COMMAND, .label = m->redo_label, .hint = "Ctrl+Y",
+                                     .icon = IM_ICON_REDO, .disabled = !scientific_redo_enabled(a)};
+        m->item_count = 4;
+    } else {
+        m->item_count = 1;
+        m->help[1][0] = m->help[2][0] = m->help[3][0] = 0;
+    }
+    m->menu.source = m->items;
+    m->menu.count = m->item_count;
+}
+
+static void restore_result_menu_focus(Calculator *a, ResultMenu *m) {
+    a->focus = m->restore_focus;
+    calculator_reconcile_sci_focus(a);
+}
+
 static bool execute(im_menu *menu, im_menu_action action, size_t index, IM_CONTEXT void *ctx) {
     (void)menu;
-    if (index || action != IM_MENU_EXECUTE) return false;
-    calculator_clipboard(ctx, false);
+    if (action != IM_MENU_EXECUTE) return false;
+    im_window *w = ctx;
+    Calculator *a = w->user;
+    ResultMenu *m = a->result_menu;
+    if (!m || index >= m->item_count || m->items[index].kind != IM_MENU_COMMAND || m->items[index].disabled)
+        return false;
+    int rf = m->restore_focus;
+    im_menu_flyout_close(&m->menu);
+    if (index == 0) calculator_clipboard(w, false);
+    else if (index == 2 && a->page == SCIENTIFIC_PAGE) (void)scientific_restore_undo(w);
+    else if (index == 3 && a->page == SCIENTIFIC_PAGE) (void)scientific_restore_redo(w);
+    else return false;
+    a->focus = rf;
+    calculator_reconcile_sci_focus(a);
     return true;
 }
 
@@ -916,24 +965,25 @@ static im_fixed logical(int px, int dpi) {
     return v > INT32_MAX ? INT32_MAX : (im_fixed)v;
 }
 
-static bool prepare(im_window *w) {
+static bool prepare(im_window *w, bool by_keyboard) {
     Calculator *a = w->user;
     PadRect box;
     if (!calculator_bounds(a, RESULT, &box)) return false;
     if (!a->result_menu) {
         ResultMenu *m = calc_alloc(sizeof *m);
         if (!m) return false;
+        memset(m, 0, sizeof *m);
         a->result_menu = m;
         im_popup_manager_init(&m->manager, a->key_alloc, 1024 * 1024, NULL, IM_PEER_NONE);
         im_popup_mgr_set_host(&m->manager, &a->host);
-        m->copy = (im_menu_item){.kind=IM_MENU_COMMAND, .label="Copy", .hint="Ctrl+C", .icon=IM_ICON_NONE};
         m->menu.manager = &m->manager;
-        m->menu.source = &m->copy;
-        m->menu.count = 1;
         m->menu.fallback = execute;
         im_menu_context_init(&m->context, &m->menu, (im_rect){0});
     }
     ResultMenu *m = a->result_menu;
+    m->restore_focus = by_keyboard ? RESULT : a->focus;
+    scientific_tooltip_dismiss(a);
+    populate_result_menu(a, m);
     im_appearance appearance;
     if (im_host_appearance(&a->host, &appearance) != IM_HOST_OK) im_appearance_defaults(&appearance);
     im_palette light_p = appearance.palette, dark_p = appearance.palette;
@@ -942,22 +992,36 @@ static bool prepare(im_window *w) {
     calculator_colours(&appearance.palette, a->theme);
     int dpi = a->dpi;
     m->menu.ctx = w;
-    m->copy.disabled = a->page == SCIENTIFIC_PAGE
-                           ? (a->sci.finished ? a->sci.error != CALC_OK : !a->sci.length)
-                           : a->page == PROGRAMMER_PAGE ? a->prog.error != CALC_OK
-                           : !calculator_enabled(a, RESULT);
     m->menu.work = (im_rect){0, 0, logical(a->width, dpi), logical(a->height, dpi)};
     m->menu.options = (im_menu_options){.font=&a->regular, .alloc=a->key_alloc, .palette=appearance.palette,
         .max_width=m->menu.work.right, .max_height=m->menu.work.bottom, .text_scale=a->row.text_scale,
-        .fallback_light=fallback_light, .fallback_dark=fallback_dark, .reduced_motion=true};
+        .fallback_light=fallback_light, .fallback_dark=fallback_dark, .reduced_motion=true,
+        .wrap_labels=(a->page == SCIENTIFIC_PAGE)};
     im_fixed left = logical(box.x, dpi), right = logical(box.x + box.w, dpi);
     im_menu_layout layout;
-    im_menu_row row;
-    if (im_menu_measure(&m->menu.options, &m->copy, 1, &layout, &row) && right - layout.width > left)
+    im_menu_row rows[4];
+    if (im_menu_measure(&m->menu.options, m->items, m->item_count, &layout, rows) && right - layout.width > left)
         left = right - layout.width;
     m->context.keyboard_anchor = (im_rect){left, logical(box.y, dpi),
         right, logical(box.y + box.h, dpi) + 4 * IM_ONE};
     return true;
+}
+
+void result_menu_refresh(im_window *w) {
+    Calculator *a = w->user;
+    ResultMenu *m = a->result_menu;
+    if (!m || !m->menu.depth) return;
+    const im_menu_level *lvl = m->menu.levels[0];
+    bool kb = lvl && lvl->menu.keyboard;
+    int saved_rf = m->restore_focus;
+    im_menu_flyout_close(&m->menu);
+    if (prepare(w, kb)) {
+        m->restore_focus = saved_rf;
+        m->menu.options.keyboard_open = kb;
+        if (im_menu_flyout_open(&m->menu, m->context.keyboard_anchor, im_host_now_ms(&a->host)) &&
+            m->menu.depth && kb)
+            m->menu.levels[0]->menu.keyboard = true;
+    }
 }
 
 bool result_menu_input(im_window *w, const im_event *e, bool over_result) {
@@ -974,13 +1038,33 @@ bool result_menu_input(im_window *w, const im_event *e, bool over_result) {
     ResultMenu *m = a->result_menu;
     im_fixed scale = (im_fixed)((int64_t)a->dpi * IM_ONE / 96);
     if (m && m->menu.depth) {
+        bool is_sci_undo = a->page == SCIENTIFIC_PAGE && e->kind == IM_KEY_DOWN &&
+                           e->mods == IM_MOD_CTRL && e->key == 'Z';
+        bool is_sci_redo = a->page == SCIENTIFIC_PAGE && e->kind == IM_KEY_DOWN &&
+                           ((e->mods == IM_MOD_CTRL && e->key == 'Y') ||
+                            (e->mods == (IM_MOD_CTRL | IM_MOD_SHIFT) && e->key == 'Z'));
         if (e->kind == IM_KEY_DOWN && e->key == 'C' && e->mods == IM_MOD_CTRL && !e->key_repeat) {
             im_menu_flyout_close(&m->menu);
             calculator_clipboard(w, false);
+            restore_result_menu_focus(a, m);
+        } else if (is_sci_undo || is_sci_redo) {
+            if (e->key_repeat || a->held[e->key]) {
+                a->skip_text = true;
+                return true;
+            }
+            a->held[e->key] = true;
+            a->skip_text = true;
+            im_menu_flyout_close(&m->menu);
+            if (is_sci_undo && scientific_undo_enabled(a)) (void)scientific_restore_undo(w);
+            else if (is_sci_redo && scientific_redo_enabled(a)) (void)scientific_restore_redo(w);
+            restore_result_menu_focus(a, m);
         } else if (input.device != IM_DEVICE_MOUSE &&
-            im_gesture_contact_consumed(&m->context.gestures, input.pointer_id))
+            im_gesture_contact_consumed(&m->context.gestures, input.pointer_id)) {
             im_menu_context_input(&m->context, &input, scale);
-        else im_menu_flyout_input(&m->menu, &input, scale);
+        } else {
+            im_menu_flyout_input(&m->menu, &input, scale);
+            if (!m->menu.depth) restore_result_menu_focus(a, m);
+        }
         return true;
     }
     if (m && (e->kind == IM_KEY_DOWN || e->kind == IM_TEXT_INPUT || e->kind == IM_TOUCH_CANCEL ||
@@ -997,7 +1081,7 @@ bool result_menu_input(im_window *w, const im_event *e, bool over_result) {
     }
     bool secondary = input.kind == IM_INPUT_SECONDARY_DOWN || input.kind == IM_INPUT_SECONDARY_UP;
     if (key || (over_result && (secondary || e->kind == IM_TOUCH_DOWN))) {
-        if (!prepare(w)) return key || secondary;
+        if (!prepare(w, key)) return key || secondary;
         m = a->result_menu;
     }
     if (!m) return false;
