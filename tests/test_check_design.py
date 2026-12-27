@@ -686,6 +686,14 @@ class Compare(unittest.TestCase):
                     page.locator(".list .ent").first.hover()
                     page.locator(".list .ent button[title='Subtract from memory entry']").first.click()
                     return "memory subtract"
+                if kind == "keypad_mplus_empty":
+                    page.evaluate("memClear(); render();")
+                    page.locator(".mem button", has_text="M+").click()
+                    return "memory add"
+                if kind == "keypad_mminus_empty":
+                    page.evaluate("memClear(); render();")
+                    page.locator(".mem button", has_text="M−").click()
+                    return "memory subtract"
                 raise AssertionError(kind)
             def do_undo(route):
                 if route == "toolbar":
@@ -709,36 +717,83 @@ class Compare(unittest.TestCase):
                     page.keyboard.press("Control+Shift+Z")
                 else:
                     raise AssertionError(route)
-            cases = [
-                ("typing", "toolbar", "toolbar"),
-                ("typing", "menu", "menu"),
-                ("calculation", "menu", "menu"),
-                ("delete", "ctrl_z", "ctrl_y"),
-                ("clear", "toolbar", "ctrl_shift_z"),
-                ("angle", "ctrl_z", "toolbar"),
-                ("memory_add", "toolbar", "ctrl_y"),
-                ("memory_sub", "menu", "ctrl_shift_z"),
-                ("memory_add", "ctrl_z", "menu"),
-            ]
+            # Full Cartesian product: every change kind x every undo route x every redo route.
+            kinds = ["typing", "calculation", "delete", "clear", "angle", "memory_add", "memory_sub",
+                     "keypad_mplus_empty", "keypad_mminus_empty"]
+            u_routes = ["toolbar", "menu", "ctrl_z"]
+            r_routes = ["toolbar", "menu", "ctrl_y", "ctrl_shift_z"]
             page.evaluate("S.sci=''; S.done=false; S.sciUndo=[]; S.sciRedo=[]; render();")
-            for kind, u_route, r_route in cases:
-                if kind == "calculation":
-                    page.get_by_role("button", name="+", exact=True).click()
-                    page.get_by_role("button", name="2", exact=True).click()
-                    before = page.evaluate("[S.sci, S.sciRes, S.done, S.deg, S.mem[0]]")
-                    page.get_by_role("button", name="=", exact=True).click()
-                    label = "calculation"
-                else:
-                    before = page.evaluate("[S.sci, S.sciRes, S.done, S.deg, S.mem[0]]")
-                    label = run_change(kind)
-                after = page.evaluate("[S.sci, S.sciRes, S.done, S.deg, S.mem[0]]")
-                self.assertEqual(undo_btn.get_attribute("title"), f"Undo {label} (Ctrl+Z)")
-                self.assertFalse(undo_btn.is_disabled())
-                do_undo(u_route)
-                self.assertEqual(page.evaluate("[S.sci, S.sciRes, S.done, S.deg, S.mem[0]]"), before)
-                self.assertEqual(redo_btn.get_attribute("title"), f"Redo {label} (Ctrl+Y, Ctrl+Shift+Z)")
-                do_redo(r_route)
-                self.assertEqual(page.evaluate("[S.sci, S.sciRes, S.done, S.deg, S.mem[0]]"), after)
+            for kind in kinds:
+                for idx in range(len(r_routes)):
+                    u_route = u_routes[idx % len(u_routes)]
+                    r_route = r_routes[idx]
+                    if kind in ("memory_add", "memory_sub") and page.evaluate("S.mem.length") == 0:
+                        page.get_by_role("button", name="MS", exact=True).click()
+                    if kind == "calculation":
+                        page.locator(".grid button[data-k='1']").click()
+                        page.locator(".grid button[data-k='+']").click()
+                        page.locator(".grid button[data-k='2']").click()
+                        before = page.evaluate("[S.sci, S.sciRes, S.done, S.deg, S.mem[0] ?? null]")
+                        page.locator(".grid button[data-k='=']").click()
+                        label = "calculation"
+                    else:
+                        if kind in ("delete", "clear"):
+                            page.locator(".grid button[data-k='9']").click()
+                        elif kind in ("keypad_mplus_empty", "keypad_mminus_empty"):
+                            page.evaluate("S.sciRes='5'; memClear(); render();")
+                        before = page.evaluate("[S.sci, S.sciRes, S.done, S.deg, S.mem[0] ?? null]")
+                        label = run_change(kind)
+                    after = page.evaluate("[S.sci, S.sciRes, S.done, S.deg, S.mem[0] ?? null]")
+                    self.assertEqual(undo_btn.get_attribute("title"), f"Undo {label} (Ctrl+Z)")
+                    self.assertFalse(undo_btn.is_disabled())
+                    do_undo(u_route)
+                    self.assertEqual(page.evaluate("[S.sci, S.sciRes, S.done, S.deg, S.mem[0] ?? null]"), before)
+                    self.assertEqual(redo_btn.get_attribute("title"), f"Redo {label} (Ctrl+Y, Ctrl+Shift+Z)")
+                    do_redo(r_route)
+                    self.assertEqual(page.evaluate("[S.sci, S.sciRes, S.done, S.deg, S.mem[0] ?? null]"), after)
+            # F4: MS prepend after M+ keeps stable Memory entry ID so Undo restores the original entry, not MS.
+            page.evaluate("memClear(); S.sciUndo=[]; S.sciRedo=[]; S.sciRes='5'; render();")
+            page.get_by_role("button", name="MS", exact=True).click()
+            page.locator(".mem button", has_text="M+").click()
+            self.assertEqual(page.evaluate("S.mem"), ["10"])
+            page.evaluate("S.sciRes='99'; render();")
+            page.get_by_role("button", name="MS", exact=True).click()
+            self.assertEqual(page.evaluate("S.mem"), ["99", "10"])
+            undo_btn.click()
+            self.assertEqual(page.evaluate("S.mem"), ["99", "5"])
+            redo_btn.click()
+            self.assertEqual(page.evaluate("S.mem"), ["99", "10"])
+            # F13: Non-activating 450 ms touch/pen hold shows tooltip on both enabled and disabled buttons.
+            page.evaluate("S.sciUndo=[]; S.sciRedo=[]; S.sci='7'; S.done=false; render();")
+            page.locator(".grid button[data-k='8']").click()
+            undo_depth = page.evaluate("S.sciUndo.length")
+            for label_name, want_sub in (("Undo", "Undo typing (Ctrl+Z)"), ("Redo", "Nothing to redo")):
+                btn = page.locator(f".nav button[aria-label='{label_name}']")
+                box = btn.bounding_box()
+                cx, cy = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+                # Move out before 450 ms cancels without showing tooltip.
+                page.evaluate("""([x, y]) => {
+                    const nav = document.querySelector('.nav');
+                    nav.dispatchEvent(new PointerEvent('pointerdown', {clientX:x, clientY:y, pointerType:'touch', bubbles:true}));
+                    document.dispatchEvent(new PointerEvent('pointermove', {clientX:x+40, clientY:y, pointerType:'touch', bubbles:true}));
+                }""", [cx, cy])
+                page.wait_for_timeout(480)
+                self.assertEqual(page.locator("[role=tooltip]").count(), 0)
+                # Hold >= 450 ms opens tooltip and suppresses click activation on release.
+                page.evaluate("""([x, y]) => {
+                    const nav = document.querySelector('.nav');
+                    nav.dispatchEvent(new PointerEvent('pointerdown', {clientX:x, clientY:y, pointerType:'touch', bubbles:true}));
+                }""", [cx, cy])
+                page.wait_for_timeout(480)
+                tip = page.locator("[role=tooltip]")
+                self.assertEqual(tip.count(), 1)
+                self.assertIn(want_sub, tip.inner_text())
+                page.evaluate("""([x, y]) => {
+                    document.dispatchEvent(new PointerEvent('pointerup', {clientX:x, clientY:y, pointerType:'touch', bubbles:true}));
+                }""", [cx, cy])
+                self.assertEqual(page.evaluate("S.sciUndo.length"), undo_depth)
+                page.keyboard.press("Escape")
+                self.assertEqual(page.locator("[role=tooltip]").count(), 0)
             # Closing/reopening pane and focus changes add nothing and keep the single history intact.
             depth_before = page.evaluate("S.sciUndo.length")
             page.get_by_role("button", name="Memory", exact=True).focus()

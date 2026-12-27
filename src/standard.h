@@ -27,6 +27,9 @@ typedef struct {
     im_menu_context context;
     im_menu_flyout menu;
     im_popup_manager manager;
+    im_peer_tree peer_tree;
+    im_peer_id peer_root;
+    bool peer_tree_ready;
 } ResultMenu;
 
 typedef struct {
@@ -80,7 +83,8 @@ typedef struct {
     bool valid;
     SciUndoKind kind;
     char action[24];
-    uint64_t mem_target_id, mem_expected_entry_gen;
+    bool mem_created;
+    uint64_t mem_target_id, mem_expected_entry_gen, mem_expected_list_gen;
     Num mem_val;
     uint8_t mem_places;
     char text[SCI_MAX_EXPRESSION + 1];
@@ -231,6 +235,7 @@ typedef struct {
     SciTooltip sci_tip;
     uint64_t undo_seq;
     uint64_t list_gen;
+    uint64_t mem_gen_seen;
     bool (*set_maximum)(im_window *, int, int);
     bool (*set_topmost)(im_window *, bool);
     bool (*set_place)(im_window *, const im_window_placement *);
@@ -374,6 +379,7 @@ bool scientific_tooltip_tick(im_window *w, uint32_t now_ms);
 void scientific_tooltip_on_event(im_window *w, const im_event *e, int hit_target);
 void calculator_reconcile_sci_focus(Calculator *a);
 void result_menu_refresh(im_window *w);
+void result_menu_sync_peers(ResultMenu *m);
 const SciUndo *scientific_undo_top(const Calculator *a);
 const SciUndo *scientific_redo_top(const Calculator *a);
 size_t scientific_undo_count(const Calculator *a);

@@ -965,6 +965,17 @@ static im_fixed logical(int px, int dpi) {
     return v > INT32_MAX ? INT32_MAX : (im_fixed)v;
 }
 
+void result_menu_sync_peers(ResultMenu *m) {
+    if (!m || !m->peer_tree_ready || !m->menu.depth || !m->menu.levels[0]) return;
+    im_menu_level *lvl = m->menu.levels[0];
+    for (size_t i = 0; i < m->item_count && i < lvl->menu.count; i++) {
+        if (m->items[i].kind == IM_MENU_SEPARATOR) continue;
+        im_peer_id pid = lvl->rows[i].peer;
+        if (pid != IM_PEER_NONE)
+            (void)im_peer_set_help_text(&m->peer_tree, pid, m->help[i], txt_len(m->help[i]));
+    }
+}
+
 static bool prepare(im_window *w, bool by_keyboard) {
     Calculator *a = w->user;
     PadRect box;
@@ -974,7 +985,18 @@ static bool prepare(im_window *w, bool by_keyboard) {
         if (!m) return false;
         memset(m, 0, sizeof *m);
         a->result_menu = m;
-        im_popup_manager_init(&m->manager, a->key_alloc, 1024 * 1024, NULL, IM_PEER_NONE);
+        if (im_peer_tree_init(&m->peer_tree, a->key_alloc) == IM_PEER_OK) {
+            if (im_peer_create(&m->peer_tree, IM_PEER_NONE,
+                               &(im_peer_desc){.role = IM_ROLE_WINDOW, .explicit_name = "Calculator",
+                                               .state_flags = IM_PEER_STATE_ENABLED},
+                               &m->peer_root) == IM_PEER_OK)
+                m->peer_tree_ready = true;
+            else
+                im_peer_tree_destroy(&m->peer_tree);
+        }
+        im_popup_manager_init(&m->manager, a->key_alloc, 1024 * 1024,
+                              m->peer_tree_ready ? &m->peer_tree : NULL,
+                              m->peer_tree_ready ? m->peer_root : IM_PEER_NONE);
         im_popup_mgr_set_host(&m->manager, &a->host);
         m->menu.manager = &m->manager;
         m->menu.fallback = execute;
@@ -1019,8 +1041,10 @@ void result_menu_refresh(im_window *w) {
         m->restore_focus = saved_rf;
         m->menu.options.keyboard_open = kb;
         if (im_menu_flyout_open(&m->menu, m->context.keyboard_anchor, im_host_now_ms(&a->host)) &&
-            m->menu.depth && kb)
-            m->menu.levels[0]->menu.keyboard = true;
+            m->menu.depth) {
+            if (kb) m->menu.levels[0]->menu.keyboard = true;
+            result_menu_sync_peers(m);
+        }
     }
 }
 
@@ -1094,6 +1118,7 @@ bool result_menu_input(im_window *w, const im_event *e, bool over_result) {
     im_menu_context_input(&m->context, &input, scale);
     if (m->menu.depth) {
         if (key) m->menu.levels[0]->menu.keyboard = true;
+        result_menu_sync_peers(m);
         a->down = NO_CONTROL;
         a->hover = NO_CONTROL;
         memset(a->held, 0, sizeof a->held);

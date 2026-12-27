@@ -221,26 +221,61 @@ void scientific_command_tooltip(const Calculator *a, bool is_redo, char *out, si
     }
 }
 
-static void retarget_memory_gen(SciUndo *ring, uint8_t head, uint8_t count, uint64_t target_id, uint64_t new_gen) {
+static void retarget_memory_id_gen(SciUndo *ring, uint8_t head, uint8_t count,
+                                   uint64_t old_id, uint64_t new_id, uint64_t new_gen) {
     for (uint8_t i = 0; i < count; i++) {
         SciUndo *e = &ring[(uint8_t)((head + i) % SCI_UNDO_CAP)];
-        if (e->kind == SCI_UNDO_MEMORY && e->mem_target_id == target_id)
+        if (e->kind == SCI_UNDO_MEMORY && e->mem_target_id == old_id) {
+            e->mem_target_id = new_id;
             e->mem_expected_entry_gen = new_gen;
+        }
     }
 }
 
-static void compact_ring_stale_memory(const Memory *mem, SciUndo *ring, uint8_t *head, uint8_t *count) {
+static void retarget_memory_gen(SciUndo *ring, uint8_t head, uint8_t count, uint64_t target_id, uint64_t new_gen) {
+    retarget_memory_id_gen(ring, head, count, target_id, target_id, new_gen);
+}
+
+static bool has_live_created_redo(const Memory *mem, const SciUndo *ring, uint8_t head, uint8_t count,
+                                  uint64_t target_id) {
+    if (!mem || !target_id) return false;
+    for (uint8_t i = 0; i < count; i++) {
+        const SciUndo *e = &ring[(uint8_t)((head + i) % SCI_UNDO_CAP)];
+        if (e->kind == SCI_UNDO_MEMORY && e->mem_created && e->mem_target_id == target_id &&
+            mem->gen == e->mem_expected_list_gen)
+            return true;
+    }
+    return false;
+}
+
+static bool memory_entry_is_live(const Memory *mem, const SciUndo *ring, uint8_t head, uint8_t count,
+                                 const SciUndo *e, bool is_redo) {
+    if (e->kind != SCI_UNDO_MEMORY) return true;
+    if (is_redo && e->mem_created)
+        return mem && mem->gen == e->mem_expected_list_gen;
+    int idx = mem ? memory_find_id(mem, e->mem_target_id) : -1;
+    if (idx >= 0 && memory_entry_gen(mem, idx) == e->mem_expected_entry_gen) return true;
+    if (is_redo && !e->mem_created && has_live_created_redo(mem, ring, head, count, e->mem_target_id))
+        return true;
+    return false;
+}
+
+static void compact_ring_stale_memory(const Memory *mem, SciUndo *ring, uint8_t *head, uint8_t *count, bool is_redo) {
+    uint8_t orig = *count;
+    bool any_stale = false;
+    for (uint8_t i = 0; i < orig; i++) {
+        const SciUndo *e = &ring[(uint8_t)((*head + i) % SCI_UNDO_CAP)];
+        if (!memory_entry_is_live(mem, ring, *head, orig, e, is_redo)) {
+            any_stale = true;
+            break;
+        }
+    }
+    if (!any_stale) return;
     SciUndo kept[SCI_UNDO_CAP];
     uint8_t nkept = 0;
-    uint8_t orig = *count;
     for (uint8_t i = 0; i < orig; i++) {
         SciUndo *e = &ring[(uint8_t)((*head + i) % SCI_UNDO_CAP)];
-        bool keep = true;
-        if (e->kind == SCI_UNDO_MEMORY) {
-            int idx = mem ? memory_find_id(mem, e->mem_target_id) : -1;
-            keep = idx >= 0 && memory_entry_gen(mem, idx) == e->mem_expected_entry_gen;
-        }
-        if (keep) {
+        if (memory_entry_is_live(mem, ring, *head, orig, e, is_redo)) {
             kept[nkept++] = *e;
             memset(e, 0, sizeof *e);
         } else {
@@ -255,8 +290,8 @@ static void compact_ring_stale_memory(const Memory *mem, SciUndo *ring, uint8_t 
 
 void scientific_prune_stale_memory(Calculator *a) {
     if (!a || !a->sci_undo) return;
-    compact_ring_stale_memory(a->calc.memory, a->sci_undo->undo, &a->sci_undo->undo_head, &a->sci_undo->undo_count);
-    compact_ring_stale_memory(a->calc.memory, a->sci_undo->redo, &a->sci_undo->redo_head, &a->sci_undo->redo_count);
+    compact_ring_stale_memory(a->calc.memory, a->sci_undo->undo, &a->sci_undo->undo_head, &a->sci_undo->undo_count, false);
+    compact_ring_stale_memory(a->calc.memory, a->sci_undo->redo, &a->sci_undo->redo_head, &a->sci_undo->redo_count, true);
     maybe_free_empty_stack(a);
 }
 
@@ -407,6 +442,91 @@ static bool scientific_apply_stack_step(im_window *window, bool is_redo) {
 
     SciUndo *peek = ring_peek(src_ring, *src_head, *src_count);
     if (peek->kind == SCI_UNDO_MEMORY) {
+        if (peek->mem_created && !is_redo) {
+            int idx = a->calc.memory ? memory_find_id(a->calc.memory, peek->mem_target_id) : -1;
+            if (idx < 0 || memory_entry_gen(a->calc.memory, idx) != peek->mem_expected_entry_gen) {
+                scientific_prune_stale_memory(a);
+                calculator_reconcile_sci_focus(a);
+                result_menu_refresh(window);
+                scientific_tooltip_refresh(a);
+                return false;
+            }
+            const Num *cur_src = memory_get(a->calc.memory, idx);
+            if (!cur_src) return false;
+            Num cur_val = num_copy(cur_src);
+            if (num_err(&cur_val)) {
+                num_free(&cur_val);
+                calculator_notify(window, calc_error_text(CALC_MEMORY));
+                return true;
+            }
+            uint8_t cur_places = memory_places(a->calc.memory, idx);
+            if (!memory_remove(a->calc.memory, idx)) {
+                num_free(&cur_val);
+                return false;
+            }
+            SciUndo target = {0};
+            ring_pop(src_ring, *src_head, src_count, &target);
+            SciUndo cur = {.valid = true, .kind = SCI_UNDO_MEMORY, .mem_created = true,
+                           .mem_target_id = target.mem_target_id,
+                           .mem_expected_list_gen = a->calc.memory->gen,
+                           .mem_val = cur_val, .mem_places = cur_places};
+            txt_set(cur.action, sizeof cur.action, target.action);
+            ring_push(dst_ring, dst_head, dst_count, &cur);
+            free_undo_entry(&target);
+            a->notice = NULL;
+            calculator_bump_list(a);
+            side_pane_on_list_mutation(window);
+            im_host_announce(&a->host, "Memory cleared");
+            calculator_reconcile_sci_focus(a);
+            result_menu_refresh(window);
+            scientific_tooltip_refresh(a);
+            return true;
+        }
+        if (peek->mem_created && is_redo) {
+            if (!a->calc.memory || a->calc.memory->gen != peek->mem_expected_list_gen) {
+                scientific_prune_stale_memory(a);
+                calculator_reconcile_sci_focus(a);
+                result_menu_refresh(window);
+                scientific_tooltip_refresh(a);
+                return false;
+            }
+            int err = memory_insert_at(a->calc.memory, 0, &peek->mem_val, peek->mem_places);
+            if (err) {
+                calculator_notify(window, calc_error_text(err));
+                return true;
+            }
+            uint64_t new_id = memory_id(a->calc.memory, 0);
+            uint64_t new_gen = memory_entry_gen(a->calc.memory, 0);
+            Num val_copy = num_copy(memory_get(a->calc.memory, 0));
+            if (num_err(&val_copy)) {
+                num_free(&val_copy);
+                (void)memory_remove(a->calc.memory, 0);
+                calculator_notify(window, calc_error_text(CALC_MEMORY));
+                return true;
+            }
+            SciUndo target = {0};
+            ring_pop(src_ring, *src_head, src_count, &target);
+            retarget_memory_id_gen(a->sci_undo->redo, a->sci_undo->redo_head, a->sci_undo->redo_count,
+                                   target.mem_target_id, new_id, new_gen);
+            SciUndo cur = {.valid = true, .kind = SCI_UNDO_MEMORY, .mem_created = true,
+                           .mem_target_id = new_id, .mem_expected_entry_gen = new_gen,
+                           .mem_val = val_copy, .mem_places = target.mem_places};
+            txt_set(cur.action, sizeof cur.action, target.action);
+            ring_push(dst_ring, dst_head, dst_count, &cur);
+            free_undo_entry(&target);
+            a->notice = NULL;
+            calculator_bump_list(a);
+            side_pane_on_list_mutation(window);
+            char formatted[22 * (NUM_TEXT_MAX + STD_ENTRY_DIGITS + 1)];
+            im_number_format fmt = calculator_effective_format(a);
+            calculator_format_value(&fmt, memory_get(a->calc.memory, 0),
+                                    memory_places(a->calc.memory, 0), formatted, sizeof formatted);
+            im_host_announce(&a->host, formatted[0] ? formatted : "Memory updated");
+            calculator_reconcile_sci_focus(a);
+            result_menu_refresh(window);
+            scientific_tooltip_refresh(a);
+            return true;
+        }
         int idx = a->calc.memory ? memory_find_id(a->calc.memory, peek->mem_target_id) : -1;
         if (idx < 0 || memory_entry_gen(a->calc.memory, idx) != peek->mem_expected_entry_gen) {
             scientific_prune_stale_memory(a);
@@ -820,6 +940,8 @@ void scientific_press(im_window *window, int control) {
     uint64_t prev_mem_gen = a->sci.memory ? a->sci.memory->gen : 0;
     bool track_mem = k->action == SCI_MEMORY && (control == MEM_ADD || control == MEM_SUBTRACT) &&
                      a->sci.memory && a->sci.memory->count > 0 && !a->sci.error;
+    bool track_mem_create = k->action == SCI_MEMORY && (control == MEM_ADD || control == MEM_SUBTRACT) &&
+                            a->sci.memory && a->sci.memory->count == 0 && !a->sci.error;
     bool track_undo = (k->action != SCI_MEMORY) ||
                       (control == MEM_RECALL && memory_enabled(a->sci.memory, MEM_RECALL) && !a->sci.error);
     const char *act = k->action == SCI_EQUAL ? "calculation"
@@ -839,6 +961,14 @@ void scientific_press(im_window *window, int control) {
             calculator_notify(window, calc_error_text(CALC_MEMORY));
             return;
         }
+    } else if (track_mem_create) {
+        if (!a->sci_undo) {
+            a->sci_undo = calc_alloc(sizeof *a->sci_undo);
+            if (!a->sci_undo) {
+                calculator_notify(window, calc_error_text(CALC_MEMORY));
+                return;
+            }
+        }
     } else if (track_undo && !scientific_capture_undo(a, &snap, act)) {
         calculator_notify(window, calc_error_text(CALC_MEMORY));
         return;
@@ -847,6 +977,7 @@ void scientific_press(im_window *window, int control) {
         int err = sci_memory(&a->sci, (MemoryKey)control, 0);
         if (err != CALC_OK) {
             if (track_undo || track_mem) scientific_free_snapshot(a, &snap);
+            else if (track_mem_create) maybe_free_empty_stack(a);
             if (err != CALC_INVALID) calculator_notify(window, calc_error_text(err));
             return;
         }
@@ -865,6 +996,21 @@ void scientific_press(im_window *window, int control) {
         int idx = memory_find_id(a->sci.memory, mem_target_id);
         if (idx >= 0) scientific_commit_memory_undo(a, &snap, memory_entry_gen(a->sci.memory, idx));
         else scientific_free_snapshot(a, &snap);
+    } else if (track_mem_create) {
+        const Num *created = memory_get(a->sci.memory, 0);
+        if (created && scientific_capture_memory_undo(a, memory_id(a->sci.memory, 0), created,
+                                                      memory_places(a->sci.memory, 0),
+                                                      control == MEM_ADD ? "memory add" : "memory subtract",
+                                                      &snap)) {
+            snap.mem_created = true;
+            snap.mem_expected_entry_gen = memory_entry_gen(a->sci.memory, 0);
+            scientific_commit_undo(a, &snap);
+        } else {
+            (void)memory_remove(a->sci.memory, 0);
+            maybe_free_empty_stack(a);
+            calculator_notify(window, calc_error_text(CALC_MEMORY));
+            return;
+        }
     } else if (track_undo) {
         scientific_commit_if_changed(a, &snap);
     }

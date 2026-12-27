@@ -632,16 +632,74 @@ static void part(im_window *window, Paint *p, const im_appearance *appearance, A
             im_fill_argb(&p->surface, pr, rr, p->colors.flyout_opaque);
             im_stroke_argb(&p->surface, pr, rr, px(p, 1) * IM_ONE,
                            p->colors.frame ? p->colors.frame : p->colors.rule);
-            im_text_style st = calculator_style(a, 400, false);
-            st.color = p->colors.ink;
-            uint32_t ts = a->row.text_scale ? a->row.text_scale : 100u;
-            st.font_size = (im_fixed)(((int64_t)im_scale_text_size(12 * IM_ONE, ts) * dpi_f) >> 16);
-            im_text_layout tl = {0};
-            if (im_text_layout_build(&tl, p->alloc, a->sci_tip.text, txt_len(a->sci_tip.text), &st)) {
-                im_fixed tx = pr.left + (im_fixed)(((int64_t)9 * dpi_f));
-                im_fixed ty = pr.top + (pr.bottom - pr.top - tl.height) / 2;
-                (void)im_text_layout_draw(&p->surface, p->alloc, &tl, &st, tx, ty);
-                im_text_layout_destroy(&tl);
+            size_t tlen = txt_len(a->sci_tip.text);
+            if (tlen > 0) {
+                im_fixed pl = 9 * IM_ONE, pt = 6 * IM_ONE, pr_pad = 9 * IM_ONE;
+                im_fixed scale_f = (im_fixed)((int64_t)(a->row.text_scale ? a->row.text_scale : 100u) * IM_ONE / 100);
+                im_fixed font_dip = (im_fixed)(((int64_t)(12 * IM_ONE) * scale_f) >> 16);
+                if (font_dip < IM_ONE) font_dip = IM_ONE;
+                im_fixed font_px = (im_fixed)(((int64_t)font_dip * dpi_f) >> 16);
+                im_fixed line_h_px = (im_fixed)(((int64_t)(((int64_t)(16 * IM_ONE) * scale_f) >> 16) * dpi_f) >> 16);
+                im_fixed inner_left = pr.left + (im_fixed)(((int64_t)pl * dpi_f) >> 16);
+                im_fixed inner_right = pr.right - (im_fixed)(((int64_t)pr_pad * dpi_f) >> 16);
+                im_fixed inner_top = pr.top + (im_fixed)(((int64_t)pt * dpi_f) >> 16);
+                im_fixed inner_w = inner_right - inner_left;
+                if (inner_w > 0) {
+                    im_font_metrics fm = im_font_get_metrics(&a->regular);
+                    im_fixed base_y = inner_top + im_font_scale_units(&a->regular, fm.ascent, font_px);
+                    size_t pos = 0;
+                    while (pos < tlen && base_y <= pr.bottom) {
+                        size_t line_start = pos, line_end = pos;
+                        im_fixed line_w_px = 0;
+                        while (pos < tlen) {
+                            size_t prev_pos = pos;
+                            uint32_t cp = 0;
+                            unsigned char c = (unsigned char)a->sci_tip.text[pos];
+                            if (c < 0x80u) { cp = c; pos++; }
+                            else if (im_utf8_decode(a->sci_tip.text + pos, tlen - pos, &cp)) {
+                                pos++;
+                                while (pos < tlen && ((unsigned char)a->sci_tip.text[pos] & 0xC0u) == 0x80u) pos++;
+                            } else { cp = 0xFFFDu; pos++; }
+                            if (cp == '\n') { line_end = prev_pos; break; }
+                            if (cp == '\r') { line_end = pos; continue; }
+                            uint16_t gid = im_font_glyph_index(&a->regular, cp);
+                            im_glyph_metrics gm = {0};
+                            im_fixed adv_dip = im_font_glyph_metrics(&a->regular, gid, &gm)
+                                                   ? im_font_scale_units(&a->regular, gm.advance_width, font_dip)
+                                                   : (im_fixed)(((int64_t)font_dip * 7) / 12);
+                            im_fixed adv_px = (im_fixed)(((int64_t)adv_dip * dpi_f) >> 16);
+                            if (line_w_px > 0 && (int64_t)line_w_px + (int64_t)adv_px > (int64_t)inner_w) {
+                                pos = prev_pos;
+                                line_end = prev_pos;
+                                break;
+                            }
+                            line_w_px += adv_px;
+                            line_end = pos;
+                        }
+                        im_fixed cur_x = inner_left;
+                        size_t dp = line_start;
+                        while (dp < line_end) {
+                            uint32_t cp = 0;
+                            unsigned char c = (unsigned char)a->sci_tip.text[dp];
+                            if (c < 0x80u) { cp = c; dp++; }
+                            else if (im_utf8_decode(a->sci_tip.text + dp, line_end - dp, &cp)) {
+                                dp++;
+                                while (dp < line_end && ((unsigned char)a->sci_tip.text[dp] & 0xC0u) == 0x80u) dp++;
+                            } else { cp = 0xFFFDu; dp++; }
+                            if (cp == '\r' || cp == '\n') continue;
+                            uint16_t gid = im_font_glyph_index(&a->regular, cp);
+                            im_glyph_metrics gm = {0};
+                            im_fixed adv_dip = im_font_glyph_metrics(&a->regular, gid, &gm)
+                                                   ? im_font_scale_units(&a->regular, gm.advance_width, font_dip)
+                                                   : (im_fixed)(((int64_t)font_dip * 7) / 12);
+                            im_fixed adv_px = (im_fixed)(((int64_t)adv_dip * dpi_f) >> 16);
+                            (void)im_font_draw_glyph(&p->surface, p->alloc, &a->regular, gid, cur_x, base_y,
+                                                     font_px, p->colors.ink);
+                            cur_x += adv_px;
+                        }
+                        base_y += line_h_px;
+                    }
+                }
             }
         }
     }

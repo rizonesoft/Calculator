@@ -7393,8 +7393,7 @@ static void scientific_undo_redo_tests(void) {
     w.event(&w, &(im_event){.kind = IM_TEXT_INPUT, .codepoint = '9'});
     w.event(&w, &(im_event){.kind = IM_KEY_UP, .key = 'Z'});
     TEST(txt_eq(a.sci.text, "123"));
-    /* Pane focused: unified single history stays owned by SciUndoStack (repeats and text still suppressed);
-     * empty SciUndoStack falls back to pane undo. */
+    /* Pane focused: unified single history stays owned by SciUndoStack (repeats and text still suppressed). */
     a.pane.has_focus = true;
     size_t rc_pf = scientific_redo_count(&a);
     w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 'Y', .mods = IM_MOD_CTRL});
@@ -7421,10 +7420,10 @@ static void scientific_undo_redo_tests(void) {
     key(&w, 'Z', IM_MOD_CTRL);
     calc_fail_allocation(0, false);
     TEST(history_count(&a.history) == h_before_rm - 1 && a.notice && txt_eq(a.notice, calc_error_text(CALC_MEMORY)));
-    /* Empty Scientific stack DOES fall back to pane undo! */
+    /* Empty Scientific stack does NOT fall back to pane undo (single unified history). */
     scientific_free_undo(&a);
     key(&w, 'Z', IM_MOD_CTRL);
-    TEST(history_count(&a.history) == h_before_rm);
+    TEST(history_count(&a.history) == h_before_rm - 1 && !scientific_undo_enabled(&a));
     /* Empty redo is a clean no-op with text suppression. */
     a.skip_text = false;
     w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 'Y', .mods = IM_MOD_CTRL});
@@ -12455,6 +12454,23 @@ static void s39_capture_state(const Calculator *a, char *expr_out, size_t expr_c
     *ang_out = a->sci.angle;
 }
 
+static int s39_inval_calls;
+static bool (*s39_real_inval)(im_window *, int, int, int, int);
+static bool s39_count_inval(im_window *w, int l, int t, int r, int b) {
+    s39_inval_calls++;
+    return s39_real_inval ? s39_real_inval(w, l, t, r, b) : true;
+}
+
+static bool s39_peer_help_eq(const Calculator *a, size_t idx, const char *want, bool substr) {
+    if (!a->result_menu || !a->result_menu->peer_tree_ready || !a->result_menu->menu.depth) return false;
+    const im_menu_level *lvl = a->result_menu->menu.levels[0];
+    if (idx >= lvl->menu.count || lvl->rows[idx].peer == IM_PEER_NONE) return false;
+    im_peer_info info = {0};
+    if (im_peer_get_info(&a->result_menu->peer_tree, lvl->rows[idx].peer, &info) != IM_PEER_OK) return false;
+    if (!info.help_text) return false;
+    return substr ? s39_contains(info.help_text, want) : txt_eq(info.help_text, want);
+}
+
 static void s39_undo_via(im_window *w, int route) {
     Calculator *a = w->user;
     if (route == 0) s39_click_row(w, SCI_UNDO);
@@ -12498,22 +12514,67 @@ static void scientific_undo_redo_commands_tests(void) {
     TEST(!scientific_undo_enabled(&a) && scientific_redo_enabled(&a));
     TEST(txt_eq(scientific_redo_action(&a), "page switch"));
 
-    /* Ctrl+K continues to insert pi. */
-    key(&w, 'K', IM_MOD_CTRL);
-    TEST(txt_eq(a.sci.text, "\xCF\x80"));
-    key(&w, 27, 0); /* clear */
-
-    /* ResultMenu rebuilds cleanly across page switches. */
+    /* ResultMenu publishes live peer help_text BEFORE Ctrl+K clears redo. */
     s39_open_result_menu(&w, 0);
     TEST(a.result_menu->item_count == 4);
     TEST(txt_eq(a.result_menu->items[0].label, "Copy"));
     TEST(a.result_menu->items[1].kind == IM_MENU_SEPARATOR);
     TEST(a.result_menu->items[2].kind == IM_MENU_COMMAND && a.result_menu->items[2].icon == IM_ICON_UNDO);
     TEST(a.result_menu->items[3].kind == IM_MENU_COMMAND && a.result_menu->items[3].icon == IM_ICON_REDO);
-    TEST(s39_contains(a.result_menu->help[3], "Ctrl+Shift+Z"));
+    TEST(s39_peer_help_eq(&a, 0, "Copy", true));
+    TEST(s39_peer_help_eq(&a, 2, "Undo (Ctrl+Z): Nothing to undo", false));
+    TEST(s39_peer_help_eq(&a, 3, "Ctrl+Shift+Z", true));
+    TEST(s39_peer_help_eq(&a, 3, "page switch", true));
+    key(&w, 27, 0);
+
+    /* Ctrl+K continues to insert pi. */
+    key(&w, 'K', IM_MOD_CTRL);
+    TEST(txt_eq(a.sci.text, "\xCF\x80"));
+    key(&w, 27, 0); /* clear */
+
+    /* Seed both Undo and Redo enabled for F3 hover/press invalidation check. */
+    type(&w, "1");
+    type(&w, "2");
+    key(&w, 'Z', IM_MOD_CTRL);
+    TEST(scientific_undo_enabled(&a) && scientific_redo_enabled(&a));
+    s39_open_result_menu(&w, 0);
+    /* Moving pointer across Undo (2) <-> Redo (3) and pressing triggers repaint (F3). */
+    s39_real_inval = a.invalidate;
+    a.invalidate = s39_count_inval;
+    {
+        const im_menu_level *lvl = a.result_menu->menu.levels[0];
+        im_rect r2 = lvl->rows[2].bounds, r3 = lvl->rows[3].bounds;
+        int x2 = (int)(((int64_t)(lvl->bounds.left + (r2.left + r2.right) / 2)) * a.dpi / (96 * IM_ONE));
+        int y2 = (int)(((int64_t)(lvl->bounds.top + (r2.top + r2.bottom) / 2)) * a.dpi / (96 * IM_ONE));
+        int x3 = (int)(((int64_t)(lvl->bounds.left + (r3.left + r3.right) / 2)) * a.dpi / (96 * IM_ONE));
+        int y3 = (int)(((int64_t)(lvl->bounds.top + (r3.top + r3.bottom) / 2)) * a.dpi / (96 * IM_ONE));
+        s39_inval_calls = 0;
+        w.event(&w, &(im_event){.kind = IM_POINTER_MOVE, .pointer_id = 1, .x = x2, .y = y2,
+                                .pointer_kind = IM_POINTER_KIND_MOUSE});
+        TEST(s39_inval_calls > 0);
+        s39_inval_calls = 0;
+        w.event(&w, &(im_event){.kind = IM_POINTER_MOVE, .pointer_id = 1, .x = x3, .y = y3,
+                                .pointer_kind = IM_POINTER_KIND_MOUSE});
+        TEST(s39_inval_calls > 0);
+        s39_inval_calls = 0;
+        w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .pointer_id = 1, .x = x3, .y = y3,
+                                .pointer_kind = IM_POINTER_KIND_MOUSE,
+                                .mouse_button = IM_MOUSE_BUTTON_PRIMARY});
+        TEST(s39_inval_calls > 0);
+        w.event(&w, &(im_event){.kind = IM_POINTER_UP, .pointer_id = 1, .x = x3, .y = y3,
+                                .pointer_kind = IM_POINTER_KIND_MOUSE,
+                                .mouse_button = IM_MOUSE_BUTTON_PRIMARY});
+    }
+    a.invalidate = s39_real_inval;
+    s39_open_result_menu(&w, 0);
     /* Down arrow from Copy skips separator to Undo (index 2). */
     key(&w, 40, 0);
     TEST(a.result_menu->menu.levels[0]->menu.focus == 2u);
+    {
+        im_peer_info pi = {0};
+        TEST(im_peer_get_info(&a.result_menu->peer_tree, a.result_menu->menu.levels[0]->rows[2].peer, &pi) == IM_PEER_OK);
+        TEST((pi.state_flags & IM_PEER_STATE_ENABLED) != 0u);
+    }
     key(&w, 27, 0);
     TEST(calculator_switch(&w, STANDARD_PAGE));
     s39_open_result_menu(&w, 0);
@@ -12530,6 +12591,7 @@ static void scientific_undo_redo_commands_tests(void) {
     key(&w, 27, 0);
     type(&w, "2+3="); /* history entry 0 = 5 */
     key(&w, 'M', IM_MOD_CTRL); /* memory[0] = 5 */
+    calculator_bump_list(&a);
     key(&w, 27, 0);
     type(&w, "10");
     a.pane.open = false;
@@ -12539,121 +12601,208 @@ static void scientific_undo_redo_commands_tests(void) {
     side_pane_sync_layout(&w);
     pane_paint_now(&w);
 
-    /* Table: every change kind x undo route x redo route. */
+    /* Full Cartesian table: every change kind (15) x every undo route (0..5) & redo route (0..6). */
     typedef struct {
         const char *kind;
         const char *want_label;
-        int undo_route;
-        int redo_route;
     } Case;
     static const Case cases[] = {
-        {"typing",        "typing",          0, 0},
-        {"calculation",   "calculation",     1, 1},
-        {"delete",        "delete",          2, 2},
-        {"clear",         "clear",           3, 3},
-        {"angle",         "angle change",    4, 4},
-        {"recall_mem",    "recall",          5, 5},
-        {"recall_hist",   "recall",          0, 6},
-        {"paste_sync",    "paste",           3, 5},
-        {"paste_async",   "paste",           5, 3},
-        {"keypad_mplus",  "memory add",      0, 0},
-        {"keypad_mminus", "memory subtract", 1, 6},
-        {"pane_mplus",    "memory add",      4, 5},
-        {"pane_mminus",   "memory subtract", 5, 4},
+        {"typing",              "typing"},
+        {"calculation",         "calculation"},
+        {"delete",              "delete"},
+        {"clear",               "clear"},
+        {"angle",               "angle change"},
+        {"recall_mem",          "recall"},
+        {"recall_hist",         "recall"},
+        {"paste_sync",          "paste"},
+        {"paste_async",         "paste"},
+        {"keypad_mplus_empty",  "memory add"},
+        {"keypad_mminus_empty", "memory subtract"},
+        {"keypad_mplus",        "memory add"},
+        {"keypad_mminus",       "memory subtract"},
+        {"pane_mplus",          "memory add"},
+        {"pane_mminus",         "memory subtract"},
     };
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
         const Case *cs = &cases[i];
-        char e0[SCI_MAX_EXPRESSION + 1], m0[128], e1[SCI_MAX_EXPRESSION + 1], m1[128];
-        char ec[SCI_MAX_EXPRESSION + 1], mc[128];
-        bool f0 = false, f1 = false, fc = false;
-        Angle g0 = ANGLE_DEG, g1 = ANGLE_DEG, gc = ANGLE_DEG;
-        if (txt_eq(cs->kind, "calculation")) {
-            key(&w, 27, 0);
-            type(&w, "7+8");
-        } else if (txt_eq(cs->kind, "delete")) {
-            key(&w, 27, 0);
-            type(&w, "12");
-        } else if (txt_eq(cs->kind, "clear")) {
-            key(&w, 27, 0);
-            type(&w, "99");
-        } else if (txt_eq(cs->kind, "keypad_mplus") || txt_eq(cs->kind, "keypad_mminus") ||
-                   txt_eq(cs->kind, "pane_mplus") || txt_eq(cs->kind, "pane_mminus")) {
-            key(&w, 27, 0);
-            type(&w, "3");
-        }
-        s39_capture_state(&a, e0, sizeof e0, m0, sizeof m0, &f0, &g0);
-        if (txt_eq(cs->kind, "typing")) {
-            type(&w, "4");
-        } else if (txt_eq(cs->kind, "calculation")) {
-            type(&w, "=");
-        } else if (txt_eq(cs->kind, "delete")) {
-            key(&w, 8, 0);
-        } else if (txt_eq(cs->kind, "clear")) {
-            key(&w, 27, 0);
-        } else if (txt_eq(cs->kind, "angle")) {
-            s39_click_row(&w, PAGE_ACTION);
-        } else if (txt_eq(cs->kind, "recall_mem")) {
-            key(&w, 'R', IM_MOD_CTRL);
-        } else if (txt_eq(cs->kind, "recall_hist")) {
-            a.pane.tab = PANE_TAB_HISTORY;
-            side_pane_sync_layout(&w);
-            pane_paint_now(&w);
-            int hx = px_of_dip((a.pane.list_rect.left + a.pane.list_rect.right) / 2, a.dpi);
-            int hy = px_of_dip(a.pane.list_rect.top + 20 * IM_ONE, a.dpi);
-            w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .x = hx, .y = hy, .mouse_button = IM_MOUSE_BUTTON_PRIMARY});
-            w.event(&w, &(im_event){.kind = IM_POINTER_UP, .x = hx, .y = hy, .mouse_button = IM_MOUSE_BUTTON_PRIMARY});
-        } else if (txt_eq(cs->kind, "paste_sync")) {
-            txt_set(s39_clip_text, sizeof s39_clip_text, "123");
-            s39_clip_busy_left = 0;
-            key(&w, 'V', IM_MOD_CTRL);
-        } else if (txt_eq(cs->kind, "paste_async")) {
-            txt_set(s39_clip_text, sizeof s39_clip_text, "456");
-            s39_clip_calls = 0;
-            s39_clip_busy_left = 2;
-            key(&w, 'V', IM_MOD_CTRL);
-            TEST(clipboard_pending(&a));
-            clock_ms += 40;
-            w.tick(&w);
-            clock_ms += 40;
-            w.tick(&w);
-            TEST(!clipboard_pending(&a) && s39_clip_calls >= 3u);
-        } else if (txt_eq(cs->kind, "keypad_mplus")) {
-            key(&w, 'P', IM_MOD_CTRL);
-        } else if (txt_eq(cs->kind, "keypad_mminus")) {
-            key(&w, 'Q', IM_MOD_CTRL);
-        } else if (txt_eq(cs->kind, "pane_mplus") || txt_eq(cs->kind, "pane_mminus")) {
-            a.pane.tab = PANE_TAB_MEMORY;
-            side_pane_sync_layout(&w);
-            int hx = px_of_dip((a.pane.list_rect.left + a.pane.list_rect.right) / 2, a.dpi);
-            int hy = px_of_dip(a.pane.list_rect.top + 20 * IM_ONE, a.dpi);
-            w.event(&w, &(im_event){.kind = IM_POINTER_MOVE, .x = hx, .y = hy});
-            pane_paint_now(&w);
-            const char *btn_name = txt_eq(cs->kind, "pane_mplus") ? "Add to memory entry" : "Subtract from memory entry";
-            const RowItem *mi = pane_find_item(&a.pane, btn_name);
-            TEST(mi != NULL);
-            if (mi) {
-                RowItem copy_mi = *mi;
-                pane_click_item(&w, &copy_mi);
+        for (int ri = 0; ri < 7; ri++) {
+            int undo_route = ri % 6;
+            int redo_route = ri;
+            char e0[SCI_MAX_EXPRESSION + 1], m0[128], e1[SCI_MAX_EXPRESSION + 1], m1[128];
+            char ec[SCI_MAX_EXPRESSION + 1], mc[128];
+            bool f0 = false, f1 = false, fc = false;
+            Angle g0 = ANGLE_DEG, g1 = ANGLE_DEG, gc = ANGLE_DEG;
+            if (txt_eq(cs->kind, "keypad_mplus_empty") || txt_eq(cs->kind, "keypad_mminus_empty")) {
+                memory_clear(a.calc.memory);
+                calculator_bump_list(&a);
+                key(&w, 27, 0);
+                type(&w, "5");
+            } else {
+                if (!a.calc.memory->count) {
+                    key(&w, 27, 0);
+                    type(&w, "5");
+                    key(&w, 'M', IM_MOD_CTRL);
+                    calculator_bump_list(&a);
+                }
+                if (txt_eq(cs->kind, "calculation")) {
+                    key(&w, 27, 0);
+                    type(&w, "7+8");
+                } else if (txt_eq(cs->kind, "delete")) {
+                    key(&w, 27, 0);
+                    type(&w, "12");
+                } else if (txt_eq(cs->kind, "clear")) {
+                    key(&w, 27, 0);
+                    type(&w, "99");
+                } else if (txt_eq(cs->kind, "typing")) {
+                    key(&w, 27, 0);
+                    type(&w, "1");
+                } else if (txt_eq(cs->kind, "recall_mem") || txt_eq(cs->kind, "recall_hist") ||
+                           txt_eq(cs->kind, "paste_sync") || txt_eq(cs->kind, "paste_async")) {
+                    key(&w, 27, 0);
+                    type(&w, "9");
+                } else if (txt_eq(cs->kind, "keypad_mplus") || txt_eq(cs->kind, "keypad_mminus") ||
+                           txt_eq(cs->kind, "pane_mplus") || txt_eq(cs->kind, "pane_mminus")) {
+                    key(&w, 27, 0);
+                    type(&w, "3");
+                }
             }
+            s39_capture_state(&a, e0, sizeof e0, m0, sizeof m0, &f0, &g0);
+            if (txt_eq(cs->kind, "typing")) {
+                type(&w, "4");
+            } else if (txt_eq(cs->kind, "calculation")) {
+                type(&w, "=");
+            } else if (txt_eq(cs->kind, "delete")) {
+                key(&w, 8, 0);
+            } else if (txt_eq(cs->kind, "clear")) {
+                key(&w, 27, 0);
+            } else if (txt_eq(cs->kind, "angle")) {
+                s39_click_row(&w, PAGE_ACTION);
+            } else if (txt_eq(cs->kind, "recall_mem")) {
+                key(&w, 'R', IM_MOD_CTRL);
+            } else if (txt_eq(cs->kind, "recall_hist")) {
+                a.pane.tab = PANE_TAB_HISTORY;
+                side_pane_sync_layout(&w);
+                pane_paint_now(&w);
+                int hx = px_of_dip((a.pane.list_rect.left + a.pane.list_rect.right) / 2, a.dpi);
+                int hy = px_of_dip(a.pane.list_rect.top + 20 * IM_ONE, a.dpi);
+                w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .x = hx, .y = hy, .mouse_button = IM_MOUSE_BUTTON_PRIMARY});
+                w.event(&w, &(im_event){.kind = IM_POINTER_UP, .x = hx, .y = hy, .mouse_button = IM_MOUSE_BUTTON_PRIMARY});
+            } else if (txt_eq(cs->kind, "paste_sync")) {
+                txt_set(s39_clip_text, sizeof s39_clip_text, "123");
+                s39_clip_busy_left = 0;
+                key(&w, 'V', IM_MOD_CTRL);
+            } else if (txt_eq(cs->kind, "paste_async")) {
+                txt_set(s39_clip_text, sizeof s39_clip_text, "456");
+                s39_clip_calls = 0;
+                s39_clip_busy_left = 2;
+                key(&w, 'V', IM_MOD_CTRL);
+                TEST(clipboard_pending(&a));
+                clock_ms += 40;
+                w.tick(&w);
+                clock_ms += 40;
+                w.tick(&w);
+                TEST(!clipboard_pending(&a) && s39_clip_calls >= 3u);
+            } else if (txt_eq(cs->kind, "keypad_mplus") || txt_eq(cs->kind, "keypad_mplus_empty")) {
+                key(&w, 'P', IM_MOD_CTRL);
+            } else if (txt_eq(cs->kind, "keypad_mminus") || txt_eq(cs->kind, "keypad_mminus_empty")) {
+                key(&w, 'Q', IM_MOD_CTRL);
+            } else if (txt_eq(cs->kind, "pane_mplus") || txt_eq(cs->kind, "pane_mminus")) {
+                a.pane.tab = PANE_TAB_MEMORY;
+                side_pane_sync_layout(&w);
+                int hx = px_of_dip((a.pane.list_rect.left + a.pane.list_rect.right) / 2, a.dpi);
+                int hy = px_of_dip(a.pane.list_rect.top + 20 * IM_ONE, a.dpi);
+                w.event(&w, &(im_event){.kind = IM_POINTER_MOVE, .x = hx, .y = hy});
+                pane_paint_now(&w);
+                const char *btn_name = txt_eq(cs->kind, "pane_mplus") ? "Add to memory entry" : "Subtract from memory entry";
+                const RowItem *mi = pane_find_item(&a.pane, btn_name);
+                TEST(mi != NULL);
+                if (mi) {
+                    RowItem copy_mi = *mi;
+                    pane_click_item(&w, &copy_mi);
+                }
+            }
+            s39_capture_state(&a, e1, sizeof e1, m1, sizeof m1, &f1, &g1);
+            TEST(scientific_undo_enabled(&a));
+            TEST(txt_eq(scientific_undo_action(&a), cs->want_label));
+            char tip[128];
+            scientific_command_tooltip(&a, false, tip, sizeof tip);
+            TEST(s39_contains(tip, cs->want_label) && s39_contains(tip, "Ctrl+Z"));
+
+            s39_undo_via(&w, undo_route);
+            s39_capture_state(&a, ec, sizeof ec, mc, sizeof mc, &fc, &gc);
+            TEST(txt_eq(ec, e0) && txt_eq(mc, m0) && fc == f0 && gc == g0);
+            TEST(scientific_redo_enabled(&a) && txt_eq(scientific_redo_action(&a), cs->want_label));
+            scientific_command_tooltip(&a, true, tip, sizeof tip);
+            TEST(s39_contains(tip, cs->want_label) && s39_contains(tip, "Ctrl+Shift+Z"));
+
+            s39_redo_via(&w, redo_route);
+            s39_capture_state(&a, ec, sizeof ec, mc, sizeof mc, &fc, &gc);
+            TEST(txt_eq(ec, e1) && txt_eq(mc, m1) && fc == f1 && gc == g1);
         }
-        s39_capture_state(&a, e1, sizeof e1, m1, sizeof m1, &f1, &g1);
-        TEST(scientific_undo_enabled(&a));
-        TEST(txt_eq(scientific_undo_action(&a), cs->want_label));
-        char tip[128];
-        scientific_command_tooltip(&a, false, tip, sizeof tip);
-        TEST(s39_contains(tip, cs->want_label) && s39_contains(tip, "Ctrl+Z"));
-
-        s39_undo_via(&w, cs->undo_route);
-        s39_capture_state(&a, ec, sizeof ec, mc, sizeof mc, &fc, &gc);
-        TEST(txt_eq(ec, e0) && txt_eq(mc, m0) && fc == f0 && gc == g0);
-        TEST(scientific_redo_enabled(&a) && txt_eq(scientific_redo_action(&a), cs->want_label));
-        scientific_command_tooltip(&a, true, tip, sizeof tip);
-        TEST(s39_contains(tip, cs->want_label) && s39_contains(tip, "Ctrl+Shift+Z"));
-
-        s39_redo_via(&w, cs->redo_route);
-        s39_capture_state(&a, ec, sizeof ec, mc, sizeof mc, &fc, &gc);
-        TEST(txt_eq(ec, e1) && txt_eq(mc, m1) && fc == f1 && gc == g1);
     }
+
+    /* Concurrent delayed paste + pending Memory M+ + open Scientific ResultMenu (F9 & F14). */
+    char m0[128];
+    scientific_free_undo(&a);
+    memory_clear(a.calc.memory);
+    calculator_bump_list(&a);
+    key(&w, 27, 0);
+    type(&w, "5");
+    key(&w, 'P', IM_MOD_CTRL); /* empty Memory -> 5 (created) */
+    key(&w, 'P', IM_MOD_CTRL); /* 5 -> 10 (updated) */
+    s39_mem_text(&a, 0, m0, sizeof m0);
+    TEST(a.calc.memory->count == 1 && txt_eq(m0, "10"));
+    /* Undo both then redo both across empty-create boundary. */
+    key(&w, 'Z', IM_MOD_CTRL);
+    s39_mem_text(&a, 0, m0, sizeof m0);
+    TEST(a.calc.memory->count == 1 && txt_eq(m0, "5"));
+    key(&w, 'Z', IM_MOD_CTRL);
+    TEST(a.calc.memory->count == 0);
+    key(&w, 'Y', IM_MOD_CTRL);
+    s39_mem_text(&a, 0, m0, sizeof m0);
+    TEST(a.calc.memory->count == 1 && txt_eq(m0, "5"));
+    key(&w, 'Y', IM_MOD_CTRL);
+    s39_mem_text(&a, 0, m0, sizeof m0);
+    TEST(a.calc.memory->count == 1 && txt_eq(m0, "10"));
+    /* (a) Delayed paste completes while Memory undo pending AND ResultMenu open. */
+    txt_set(s39_clip_text, sizeof s39_clip_text, "789");
+    s39_clip_calls = 0;
+    s39_clip_busy_left = 2;
+    key(&w, 'V', IM_MOD_CTRL);
+    TEST(clipboard_pending(&a));
+    s39_open_result_menu(&w, 0);
+    TEST(s39_peer_help_eq(&a, 2, "Undo memory add (Ctrl+Z)", false));
+    clock_ms += 40;
+    w.tick(&w);
+    clock_ms += 40;
+    w.tick(&w);
+    TEST(!clipboard_pending(&a) && a.result_menu->menu.depth > 0);
+    TEST(txt_eq(a.result_menu->menu.levels[0]->items[2].label, "Undo paste"));
+    TEST(s39_peer_help_eq(&a, 2, "Undo paste (Ctrl+Z)", false));
+    s39_click_menu_item(&w, 2);
+    TEST(txt_eq(scientific_undo_action(&a), "memory add"));
+    /* (b) Delayed paste Escape cancellation preserves pending Memory undo and open menu label. */
+    txt_set(s39_clip_text, sizeof s39_clip_text, "321");
+    s39_clip_busy_left = 5;
+    key(&w, 'V', IM_MOD_CTRL);
+    TEST(clipboard_pending(&a));
+    s39_open_result_menu(&w, 0);
+    key(&w, 27, 0); /* closes menu */
+    key(&w, 27, 0); /* cancels pending paste */
+    TEST(!clipboard_pending(&a) && txt_eq(scientific_undo_action(&a), "memory add"));
+    /* (c) Delayed paste invalid-text failure while ResultMenu is open preserves Memory undo. */
+    txt_set(s39_clip_text, sizeof s39_clip_text, "%%%bad");
+    s39_clip_busy_left = 2;
+    key(&w, 'V', IM_MOD_CTRL);
+    TEST(clipboard_pending(&a));
+    s39_open_result_menu(&w, 0);
+    clock_ms += 40;
+    w.tick(&w);
+    clock_ms += 40;
+    w.tick(&w);
+    TEST(!clipboard_pending(&a) && a.notice && txt_eq(scientific_undo_action(&a), "memory add"));
+    TEST(s39_peer_help_eq(&a, 2, "Undo memory add (Ctrl+Z)", false));
+    key(&w, 27, 0);
 
     /* Non-recording actions: caret move, focus change, close/reopen pane, failed paste. */
     key(&w, 27, 0);
@@ -12770,7 +12919,7 @@ static void scientific_undo_redo_commands_tests(void) {
     key(&w, 13, 0); /* consumes last undo entry -> advances to SCI_REDO */
     TEST(a.focus == SCI_REDO);
 
-    /* Non-activating 450 ms touch long-press tooltip discovery on SCI_REDO. */
+    /* Non-activating 450 ms touch long-press tooltip discovery on SCI_REDO (both ticked and delayed timer). */
     PadRect rdb = {0};
     TEST(calculator_bounds(&a, SCI_REDO, &rdb));
     int rdx = rdb.x + rdb.w / 2, rdy = rdb.y + rdb.h / 2;
@@ -12786,21 +12935,45 @@ static void scientific_undo_redo_commands_tests(void) {
     TEST(scientific_redo_count(&a) == rc); /* release did NOT activate */
     key(&w, 27, 0);
     TEST(!a.sci_tip.tip.is_open);
+    /* F1: Delayed frame timer (no tick between touch down and touch up after 500 ms). */
+    w.event(&w, &(im_event){.kind = IM_TOUCH_DOWN, .pointer_id = 13, .x = rdx, .y = rdy, .pointer_kind = IM_POINTER_KIND_TOUCH});
+    clock_ms += 500;
+    w.event(&w, &(im_event){.kind = IM_TOUCH_UP, .pointer_id = 13, .x = rdx, .y = rdy, .pointer_kind = IM_POINTER_KIND_TOUCH});
+    TEST(a.sci_tip.tip.is_open && scientific_redo_count(&a) == rc);
+    key(&w, 27, 0);
+    TEST(!a.sci_tip.tip.is_open);
 
-    /* 32-entry FIFO eviction. */
+    /* F10: 32-entry FIFO eviction verifying exact reverse LIFO order, surviving oldest entry, and labels. */
     scientific_free_undo(&a);
     key(&w, 27, 0);
-    for (int k = 0; k < 40; k++) type(&w, "1");
+    for (int k = 0; k < 35; k++) {
+        char dig[2] = {(char)('0' + (k % 10)), 0};
+        if (k % 3 == 2) s39_click_row(&w, PAGE_ACTION);
+        else type(&w, dig);
+    }
     TEST(scientific_undo_count(&a) == SCI_UNDO_CAP);
+    for (int step = 0; step < SCI_UNDO_CAP; step++) {
+        int orig_k = 34 - step;
+        const char *want_act = (orig_k % 3 == 2) ? "angle change" : "typing";
+        TEST(scientific_undo_enabled(&a) && txt_eq(scientific_undo_action(&a), want_act));
+        key(&w, 'Z', IM_MOD_CTRL);
+    }
+    TEST(!scientific_undo_enabled(&a) && scientific_undo_count(&a) == 0);
+    /* Surviving oldest entry was k=3 (typing), NOT k=0..2 (evicted). */
+    TEST(a.sci.length == 2);
 
-    /* DPI 100..300% x text_scale 100..225% layout integrity. */
-    static const int dpis[4] = {100, 150, 200, 300};
+    /* F8: Real DPI 100..300% (96, 144, 192, 288) x text_scale 100..225% layout integrity. */
+    static const int dpis[4] = {96, 144, 192, 288};
     static const uint32_t scales[4] = {100, 150, 200, 225};
     for (int di = 0; di < 4; di++) {
+        w.event(&w, &(im_event){.kind = IM_DPI_CHANGED, .dpi = dpis[di]});
+        a.dpi = dpis[di];
+        a.width = pages[SCIENTIFIC_PAGE].width * dpis[di] / 96;
+        a.height = pages[SCIENTIFIC_PAGE].height * dpis[di] / 96;
         for (int si = 0; si < 4; si++) {
             FirstRow row = {0};
             TEST(calculator_row(&a, SCIENTIFIC_PAGE, pages[SCIENTIFIC_PAGE].width, scales[si], &row));
-            im_fixed deg_right = 0, undo_left = 0;
+            im_fixed deg_right = 0, undo_left = 0, redo_right = 0, hist_left = 0;
             for (int r = 0; r < row.count; r++) {
                 if (row.items[r].control == PAGE_ACTION)
                     deg_right = row.items[r].x + row.items[r].width;
@@ -12808,13 +12981,70 @@ static void scientific_undo_redo_commands_tests(void) {
                     undo_left = row.items[r].x;
                     TEST(row.items[r].height >= 32 * IM_ONE);
                 }
-                if (row.items[r].control == SCI_REDO)
+                if (row.items[r].control == SCI_REDO) {
+                    redo_right = row.items[r].x + row.items[r].width;
                     TEST(row.items[r].height >= 32 * IM_ONE);
+                }
+                if (row.items[r].control == HISTORY)
+                    hist_left = row.items[r].x;
             }
-            TEST(undo_left >= deg_right);
-            TEST(dpis[di] >= 100);
+            TEST(undo_left >= deg_right && redo_right <= hist_left);
+            TEST(row.min_width >= 200 && row.min_width <= 900);
         }
     }
+    w.event(&w, &(im_event){.kind = IM_DPI_CHANGED, .dpi = 96});
+    a.dpi = 96;
+    a.width = pages[SCIENTIFIC_PAGE].width;
+    a.height = pages[SCIENTIFIC_PAGE].height;
+
+    /* F12: Light/Dark tooltip wraps text at 225% text_scale with zero pixels drawn outside placed_rect. */
+    scientific_free_undo(&a);
+    key(&w, 27, 0);
+    system_style.text_scale_percent = 225;
+    a.row.text_scale = 225;
+    TEST(calculator_row(&a, SCIENTIFIC_PAGE, pages[SCIENTIFIC_PAGE].width, 225, &a.row));
+    a.focus = SCI_REDO;
+    w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = 13, .mods = 0}); /* disabled focus tip or synthetic hold */
+    a.sci_tip.target = SCI_REDO;
+    scientific_tooltip_refresh(&a);
+    a.sci_tip.tip.is_open = true;
+    scientific_tooltip_refresh(&a);
+    {
+        im_rect tr = a.sci_tip.tip.placed_rect;
+        TEST(tr.right - tr.left <= 320 * IM_ONE);
+        TEST(tr.bottom - tr.top > 36 * IM_ONE);
+        TEST(tr.left >= 0 && tr.right <= a.width * IM_ONE);
+        size_t npx = (size_t)a.width * (size_t)a.height;
+        uint32_t *p_open = im_alloc(npx * sizeof *p_open);
+        uint32_t *p_closed = im_alloc(npx * sizeof *p_closed);
+        TEST(p_open && p_closed);
+        if (p_open && p_closed) {
+            im_canvas c_open = {.pixels = p_open, .width = a.width, .height = a.height,
+                                .scale = 1.0f, .full_redraw = true};
+            im_canvas c_closed = {.pixels = p_closed, .width = a.width, .height = a.height,
+                                  .scale = 1.0f, .full_redraw = true};
+            a.sci_tip.tip.is_open = true;
+            calculator_paint(&w, &c_open);
+            a.sci_tip.tip.is_open = false;
+            calculator_paint(&w, &c_closed);
+            int l = tr.left / IM_ONE - 2, t = tr.top / IM_ONE - 2;
+            int r = (tr.right + IM_ONE - 1) / IM_ONE + 2, b = (tr.bottom + IM_ONE - 1) / IM_ONE + 2;
+            int outside_diff = 0;
+            for (int y = 0; y < a.height; y++) {
+                for (int x = 0; x < a.width; x++) {
+                    if (x >= l && x <= r && y >= t && y <= b) continue;
+                    if (p_open[(size_t)y * (size_t)a.width + (size_t)x] !=
+                        p_closed[(size_t)y * (size_t)a.width + (size_t)x])
+                        outside_diff++;
+                }
+            }
+            TEST(outside_diff == 0);
+        }
+        im_free(p_open);
+        im_free(p_closed);
+    }
+    system_style.text_scale_percent = 100;
+    scientific_tooltip_dismiss(&a);
 
     calculator_free(&a);
 }

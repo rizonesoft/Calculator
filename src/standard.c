@@ -537,7 +537,8 @@ typedef struct {
     int pane_hover_idx, pane_down_idx, pane_focus_idx, pane_actions_idx;
     im_fixed pane_scroll_y;
     uint64_t list_gen;
-    uint8_t entry; /* the one command of the open menu */
+    size_t menu_hover, menu_pressed, menu_focus;
+    bool menu_captured, menu_keyboard;
     im_rect box;   /* and the place of that menu */
     uint8_t menu_count, menu_disabled;
     char menu_undo[64], menu_redo[64];
@@ -579,8 +580,11 @@ static Look look(const Calculator *a) {
     if (seen.menu) {
         const im_menu_level *level = a->result_menu->menu.levels[0];
         const im_menu *m = &level->menu;
-        bool pressed = (m->captured || m->pressed_key) && !m->pressed;
-        seen.entry = (uint8_t)(!m->hover | pressed << 1 | (m->keyboard && !m->focus) << 2);
+        seen.menu_hover = m->hover;
+        seen.menu_pressed = m->pressed;
+        seen.menu_focus = m->focus;
+        seen.menu_captured = (m->captured || m->pressed_key);
+        seen.menu_keyboard = m->keyboard;
         seen.box = level->bounds;
         seen.menu_count = (uint8_t)a->result_menu->item_count;
         for (size_t i = 0; i < a->result_menu->item_count && i < 4; i++)
@@ -690,7 +694,10 @@ static Change ask(im_window *w, const Look *old) {
             change = PARTS;
         }
     }
-    if (now.entry != old->entry) {
+    if (now.menu &&
+        (now.menu_hover != old->menu_hover || now.menu_pressed != old->menu_pressed ||
+         now.menu_focus != old->menu_focus || now.menu_captured != old->menu_captured ||
+         now.menu_keyboard != old->menu_keyboard)) {
         if (!ask_menu(w, now.box)) return ALL;
         change = PARTS;
     }
@@ -708,7 +715,10 @@ static void sync_list_gen(im_window *window) {
 
 void calculator_bump_list(Calculator *app) {
     app->list_gen = app->history.gen + (app->calc.memory ? app->calc.memory->gen : 0);
-    scientific_prune_stale_memory(app);
+    if (app->calc.memory && app->calc.memory->gen != app->mem_gen_seen) {
+        app->mem_gen_seen = app->calc.memory->gen;
+        scientific_prune_stale_memory(app);
+    }
 }
 
 void calculator_tick(im_window *window) {
@@ -722,6 +732,7 @@ void calculator_tick(im_window *window) {
     if (scientific_tooltip_tick(window, now)) changed = true;
     if (app->result_menu && im_menu_context_frame(&app->result_menu->context, now) &&
         app->result_menu->menu.depth) {
+        result_menu_sync_peers(app->result_menu);
         cancel(app);
         changed = true;
     }
@@ -845,6 +856,9 @@ static bool dispatch(im_window *window, const im_event *e) {
             return true;
         }
         if (target != NO_CONTROL && a->down == target && !a->repeated) {
+            if (e->kind == IM_TOUCH_UP && (target == SCI_UNDO || target == SCI_REDO) &&
+                a->sci_tip.touch_holding && a->sci_tip.touch_pointer == e->pointer_id)
+                (void)scientific_tooltip_tick(window, im_host_now_ms(&a->host));
             if ((target == SCI_UNDO || target == SCI_REDO) && a->sci_tip.suppress_activate)
                 a->sci_tip.suppress_activate = false;
             else if (target == RESULT && a->page == SCIENTIFIC_PAGE)
@@ -1033,12 +1047,12 @@ bool calculator_event(im_window *window, const im_event *e) {
                         (a->down != NO_CONTROL || clipboard_pending(a));
     if (result_menu_input(window, e, hit_target == RESULT)) {
         handled = true;
-    } else if (a->pane.open && e->kind == IM_KEY_DOWN && e->mods == IM_MOD_CTRL && e->key == 'Z' &&
-               (a->page == SCIENTIFIC_PAGE ? !scientific_can_undo(a)
-                : a->page == PROGRAMMER_PAGE
-                      ? (a->pane.undo.active &&
-                         (a->pane.has_focus || !a->prog_ui.undo.valid || a->pane.undo.seq > a->prog_ui.undo.seq))
-                      : (a->pane.has_focus || a->pane.undo.active))) {
+    } else if (a->pane.open && a->page != SCIENTIFIC_PAGE && e->kind == IM_KEY_DOWN &&
+               e->mods == IM_MOD_CTRL && e->key == 'Z' &&
+               (a->page == PROGRAMMER_PAGE
+                    ? (a->pane.undo.active &&
+                       (a->pane.has_focus || !a->prog_ui.undo.valid || a->pane.undo.seq > a->prog_ui.undo.seq))
+                    : (a->pane.has_focus || a->pane.undo.active))) {
         if (e->key_repeat || a->held['Z']) {
             a->skip_text = true;
             handled = true;
@@ -1171,6 +1185,10 @@ void calculator_free(Calculator *a) {
     if (a->result_menu) {
         im_menu_flyout_close(&a->result_menu->menu);
         im_popup_manager_destroy(&a->result_menu->manager);
+        if (a->result_menu->peer_tree_ready) {
+            im_peer_tree_destroy(&a->result_menu->peer_tree);
+            a->result_menu->peer_tree_ready = false;
+        }
         calc_free(a->result_menu);
         a->result_menu = NULL;
     }
