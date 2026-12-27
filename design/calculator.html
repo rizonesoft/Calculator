@@ -190,12 +190,12 @@ function flyout(anchor,items,right=false,kb=false){
  let firstOn=null
  for(const i of items){
   if(i==='-'){f.append(el('hr'));continue}
-  const [text,fn,o={}]=i,b=el('button','',(o.on?ic('CheckMark'):o.icon?ic(o.icon):'<i></i>')+'<span></span><small></small>');b.children[1].textContent=text;b.children[2].textContent=o.hint||'';b.disabled=!!o.off;b.role='menuitem'
+  const [text,fn,o={}]=i,isRadio='on' in o,b=el('button','',(o.on?ic('CheckMark'):o.icon?ic(o.icon):'<i></i>')+'<span></span><small></small>');b.children[1].textContent=text;b.children[2].textContent=o.hint||'';b.disabled=!!o.off;b.role=isRadio?'menuitemradio':'menuitem';if(isRadio)b.ariaChecked=String(!!o.on)
   if(o.on&&!b.disabled&&!firstOn)firstOn=b
   b.onclick=()=>{closeFly();fn()};f.append(b)
  }
  f.onkeydown=e=>{
-  const btns=[...f.querySelectorAll('[role=menuitem]:not(:disabled)')]
+  const btns=[...f.querySelectorAll('[role=menuitem]:not(:disabled),[role=menuitemradio]:not(:disabled)')]
   if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closeFly(true);return}
   if(e.key==='Tab'){closeFly();return}
   if(!btns.length)return
@@ -207,7 +207,7 @@ function flyout(anchor,items,right=false,kb=false){
   else if(e.key==='Enter'||e.key===' '){e.stopPropagation()}
  }
  win.append(f);f.style.width=Math.ceil(f.offsetWidth/8)*8+'px';putFly(f,anchor,right)
- if(kb){const target=firstOn||f.querySelector('[role=menuitem]:not(:disabled)');target?.focus()}
+ if(kb){const target=firstOn||f.querySelector('[role=menuitem]:not(:disabled),[role=menuitemradio]:not(:disabled)');target?.focus()}
  const off=e=>{if(!f.isConnected){document.removeEventListener('pointerdown',off);return}if(!f.contains(e.target)&&!anchor.contains(e.target))closeFly()}
  const tid=setTimeout(()=>document.addEventListener('pointerdown',off))
  closeFly=(restore=false)=>{clearTimeout(tid);f.remove();document.removeEventListener('pointerdown',off);closeFly=()=>{};if(restore&&anchor?.isConnected)anchor.focus()}
@@ -324,10 +324,10 @@ function progPress(k){
  if(isDigit){if(dig>=BigInt(p.base))return;if(p.signed&&p.base===10&&!p.fresh&&(p.v&hi)){const mag=((-p.v)&M)*10n+dig;if(mag<=hi){p.v=(-mag)&M;p.fresh=false;p.afterOp=false}return}const lim=p.signed&&p.base===10?M>>1n:M,cur=p.fresh?0n:p.v,v=cur*BigInt(p.base)+dig;if(v<=lim){p.v=v;p.fresh=false;p.afterOp=false}return}
  if(k==='NOT'){if(!p.op)S.expr='NOT('+show(p.v,p.base)+')';p.v=~p.v&M;p.fresh=true;p.afterOp=false;return}
  if(k==='±'){const keep=p.signed&&p.base===10&&!p.fresh&&p.v!==0n;p.v=-p.v&M;p.fresh=!keep;p.afterOp=false;return}
- const go=()=>{const op=p.op,lbl=op==='Asr'?'ASR':op,b=p.v,e=show(p.a,p.base)+' '+lbl+' '+show(b,p.base);const r=calc(op,p.a,b);p.lastOp=op;p.lastB=b;p.v=r;record(e,show(r,p.base),{mode:'Programmer',raw:r,base:p.base,bits:p.bits,signed:p.signed});S.expr=e+' ='}
+ const go=(rec=true)=>{const op=p.op,lbl=op==='Asr'?'ASR':op,b=p.v,e=show(p.a,p.base)+' '+lbl+' '+show(b,p.base);const r=calc(op,p.a,b);p.lastOp=op;p.lastB=b;p.v=r;if(rec)record(e,show(r,p.base),{mode:'Programmer',raw:r,base:p.base,bits:p.bits,signed:p.signed});S.expr=e+' ='}
  if(k==='='){if(p.op){go();p.op='';p.a=null}else if(p.lastOp){const op=p.lastOp,lbl=op==='Asr'?'ASR':op,b=p.lastB,e=show(p.v,p.base)+' '+lbl+' '+show(b,p.base);const r=calc(op,p.v,b);p.v=r;record(e,show(r,p.base),{mode:'Programmer',raw:r,base:p.base,bits:p.bits,signed:p.signed});S.expr=e+' ='}p.fresh=true;p.afterOp=false;return}
  if(p.afterOp){p.op=k;S.expr=show(p.a,p.base)+' '+(k==='Asr'?'ASR':k);return}
- if(p.op)go();p.a=p.v;p.op=k;p.fresh=true;p.afterOp=true;S.expr=show(p.a,p.base)+' '+(k==='Asr'?'ASR':k)
+ if(p.op)go(false);p.a=p.v;p.op=k;p.fresh=true;p.afterOp=true;S.expr=show(p.a,p.base)+' '+(k==='Asr'?'ASR':k)
 }
 const K={Standard:'% CE C ⌫ 1/x x² √x ÷ 7 8 9 × 4 5 6 − 1 2 3 + ± 0 . ='.split(' '),
  Scientific:'sin asin % CE C ⌫ cos acos 1/x x² √x ÷ tan atan 7 8 9 × log 10ˣ 4 5 6 − ln eˣ 1 2 3 + π e ± 0 . = ( ) xʸ n! |x| mod'.split(' '),
@@ -337,15 +337,13 @@ function run(k){
 }
 function progRotateOne(op){
  if(S.err)return
- const p=S.p,prev={v:p.v,a:p.a,op:p.op,lastOp:p.lastOp,lastB:p.lastB,fresh:p.fresh,afterOp:p.afterOp,carry:p.carry,expr:S.expr}
  try{
-  if(p.op&&!p.afterOp)progPress(op)
-  else progPress(op)
+  progPress(op)
   if(S.err)return
   progPress('1');progPress('=')
  }catch(e){
-  Object.assign(p,{v:0n,a:null,op:'',lastOp:'',lastB:0n,fresh:true,afterOp:false,carry:false})
-  S.expr='';S.err=e.message;void prev
+  Object.assign(S.p,{v:0n,a:null,op:'',lastOp:'',lastB:0n,fresh:true,afterOp:false,carry:false})
+  S.expr='';S.err=e.message
  }
  render()
 }
@@ -455,10 +453,10 @@ window.onsize=render;onresize=()=>{if(!still())render()}
 const keymap={Enter:'=',Escape:'C',Delete:'CE',Backspace:'⌫','*':'×','/':'÷','-':'−',',':'.'}
 document.addEventListener('keydown',e=>{
  if(S.mode==='Programmer'&&!modal()&&!e.altKey&&!e.target.matches('input')){
-  if(e.ctrlKey&&e.shiftKey&&(e.key==='L'||e.key==='l'||e.key==='R'||e.key==='r')){e.preventDefault();progRotateOne(e.key.toUpperCase()==='L'?'RCL':'RCR');return}
+  if(e.ctrlKey&&e.shiftKey&&(e.key==='L'||e.key==='l'||e.key==='R'||e.key==='r')){e.preventDefault();if($('.fly',win))return;progRotateOne(e.key.toUpperCase()==='L'?'RCL':'RCR');return}
   if(!e.ctrlKey&&!e.shiftKey&&(e.key==='F3'||e.key==='F4')){e.preventDefault();if($('.fly',win)||S.err)return;if(S.p.view==='bits'){const ex=$('.expr',body);if(ex)ex.textContent='Switch to Keypad to change shift mode';return}if(e.key==='F3')S.p.shiftArith=!S.p.shiftArith;else S.p.rotateCarry=!S.p.rotateCarry;render();return}
  }
- if(modal()||e.ctrlKey||e.altKey||e.target.matches('input')||S.mode==='Settings'||S.mode==='Date calculation')return;if($('.fly',win)){if(e.key==='Escape'){e.preventDefault();closeFly(true)}return}if(e.key==='Enter'&&e.target.matches('button:focus-visible'))return;let k=keymap[e.key]||e.key;if(S.mode==='Programmer'){k=({'&':'AND','|':'OR','^':'XOR','~':'NOT','<':'«','>':'»','%':'mod','L':'ROL','l':'ROL','R':'ROR','r':'ROR'})[k]||(/^[a-f]$/i.test(k)?k.toUpperCase():k);if(/^[A-F]$/.test(k)&&S.p.base<16||/^\d$/.test(k)&&+k>=S.p.base)return;if(k==='C'&&/c/i.test(e.key)){e.preventDefault();run('C#');const c=[...body.querySelectorAll('.grid button')].find(b=>b.dataset.k==='C#');c?.classList.add('hit');setTimeout(()=>c?.classList.remove('hit'),90);return}const eff=k==='»'?(S.p.shiftArith?'Asr':'»'):k==='ROL'?(S.p.rotateCarry?'RCL':'ROL'):k==='ROR'?(S.p.rotateCarry?'RCR':'ROR'):k;const b=[...body.querySelectorAll('.grid button')].find(b=>b.dataset.k===k);if(b&&!b.disabled){e.preventDefault();run(eff);b.classList.add('hit');setTimeout(()=>b.classList.remove('hit'),90);return}}const b=[...body.querySelectorAll('.grid button')].find(b=>b.dataset.k===k);if(b&&!b.disabled){e.preventDefault();run(k);const c=[...body.querySelectorAll('.grid button')].find(b=>b.dataset.k===k);c?.classList.add('hit');setTimeout(()=>c?.classList.remove('hit'),90)}})
+ if(modal()||e.ctrlKey||e.altKey||e.target.matches('input')||S.mode==='Settings'||S.mode==='Date calculation')return;if($('.fly',win)){if(e.key==='Escape'){e.preventDefault();closeFly(true)}return}if(e.key==='Enter'&&e.target.matches('button:focus-visible'))return;let k=keymap[e.key]||e.key;if(S.mode==='Programmer'){k=({'&':'AND','|':'OR','^':'XOR','~':'NOT','<':'«','>':'»','%':'mod','L':'ROL','l':'ROL','R':'ROR','r':'ROR'})[k]||(/^[a-f]$/i.test(k)?k.toUpperCase():k);if(/^[A-F]$/.test(k)&&S.p.base<16||/^\d$/.test(k)&&+k>=S.p.base)return;if(k==='C'&&/c/i.test(e.key)){e.preventDefault();run('C#');const c=[...body.querySelectorAll('.grid button')].find(b=>b.dataset.k==='C#');c?.classList.add('hit');setTimeout(()=>c?.classList.remove('hit'),90);return}const eff=k==='»'?(S.p.shiftArith?'Asr':'»'):k==='ROL'?(S.p.rotateCarry?'RCL':'ROL'):k==='ROR'?(S.p.rotateCarry?'RCR':'ROR'):k;const b=[...body.querySelectorAll('.grid button')].find(b=>b.dataset.k===k);if(b&&!b.disabled){e.preventDefault();run(eff);b.classList.add('hit');setTimeout(()=>b.classList.remove('hit'),90);return}if(S.p.view==='bits'&&K.Programmer.includes(k)){e.preventDefault();run(eff);return}}const b=[...body.querySelectorAll('.grid button')].find(b=>b.dataset.k===k);if(b&&!b.disabled){e.preventDefault();run(k);const c=[...body.querySelectorAll('.grid button')].find(b=>b.dataset.k===k);c?.classList.add('hit');setTimeout(()=>c?.classList.remove('hit'),90)}})
 const demo=()=>{go('Standard');clear();S.hist=[];S.mem=[];S.pane=false;S.tab='History';S.top=S.narrow=false;S.preview=true;S.deg=true;Object.assign(D,{kind:'Difference between dates',a:TODAY,b:'2028-08-08',sub:false});for(const c of '8×120=C24×12=C960+288=×1.15=')run(c);S.x='1435.20';S.expr='1,248 × 1.15 =';S.hist[0][1]='1435.20'}
 const states={Standard(){demo()},'History pane'(){demo();S.pane=true},'Memory pane'(){demo();S.pane=true;S.tab='Memory';S.mem=['1435.20','288']},'Memory actions'(){states['Memory pane']();render();body.querySelector('.list .ent')?.classList.add('active')},'Narrow history'(){demo();S.pane=S.narrow=true},Scientific(){demo();go('Scientific');S.hist=[];S.sci='';S.done=false;S.sciCaret=null;for(const k of ['sin','3','0',')','+','√x','1','6',')','×','2','xʸ','3','='])run(k)},'Scientific preview'(){demo();go('Scientific');S.hist=[];S.sci='';S.done=false;S.sciCaret=null;for(const k of ['sin','3','0',')','+','√x','1','6',')','×','2','xʸ','3'])run(k)},'Scientific error'(){demo();go('Scientific');S.hist=[];S.sci='';S.done=false;S.sciCaret=null;for(const k of ['sin','3','0','+',')','+','2','xʸ','3','='])run(k)},Programmer(){demo();go('Programmer');Object.assign(S.p,{v:0n,base:16,bits:64,signed:true,view:'keys',fresh:true,afterOp:false,op:'',a:null,lastOp:'',lastB:0n,carry:false,shiftArith:false,rotateCarry:false});for(const k of ['F','F','0','0'])run(k);run('OR');for(const k of ['2','A'])run(k);run('=')},'Programmer bits'(){states.Programmer();Object.assign(S.p,{view:'bits',bits:32})},'Programmer carry'(){demo();go('Programmer');Object.assign(S.p,{v:0n,a:null,op:'',lastOp:'',lastB:0n,base:16,bits:8,signed:false,view:'keys',fresh:true,afterOp:false,carry:false,shiftArith:false,rotateCarry:false});for(const k of ['F','F','+','1','='])run(k)},'Programmer shift'(){demo();go('Programmer');Object.assign(S.p,{v:0n,a:null,op:'',lastOp:'',lastB:0n,base:16,bits:8,signed:false,view:'keys',fresh:true,afterOp:false,carry:false,shiftArith:true,rotateCarry:true});for(const k of ['8','0','Asr','1','=','RCL','1','=','Asr'])run(k)},Converter(){demo();go('Converter',0);Object.assign(S.c,{from:6,to:1,x:'26.2'})},'Date calculation'(){demo();go('Date calculation')},'Add to a date'(){demo();go('Date calculation');D.kind='Add or subtract days'},Calendar(){demo();go('Date calculation');body.querySelectorAll('.date')[0].click()},'Inactive window'(){demo();render();win.classList.add('inactive')},Navigation(){demo();render();navpane()},Settings(){demo();go('Settings')},'Keep on top'(){demo();S.top=true}}
 states.Standard();render()

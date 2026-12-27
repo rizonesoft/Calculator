@@ -12173,62 +12173,134 @@ static void programmer_persistent_shift_tests(void) {
     /* 9. Live Calculator <-> StoreFile round-trip across all 4 combos, reset, and corrupt quarantine. */
     {
         char *dir = NULL;
-        TEST(im_app_data_dir("Calculator-s38-test", &dir) == IM_OK && dir != NULL);
-        char fpath[512], dpath[540];
-        txt_set(fpath, sizeof fpath, dir ? dir : "");
-        txt_cat(fpath, sizeof fpath, "\\state.bin");
-        txt_set(dpath, sizeof dpath, fpath);
-        txt_cat(dpath, sizeof dpath, ".damaged");
-        im_free(dir);
-        (void)im_delete(fpath);
-        (void)im_delete(dpath);
-        for (int mask = 0; mask < 5; mask++) {
-            bool want_a = mask < 4 ? ((mask & 1) != 0) : false;
-            bool want_r = mask < 4 ? ((mask & 2) != 0) : false;
-            if (a.prog_ui.shift_arithmetic != want_a) key(&w, 114, 0);
-            if (a.prog_ui.rotate_carry != want_r) key(&w, 115, 0);
-            TEST(a.prog_ui.shift_arithmetic == want_a && a.prog_ui.rotate_carry == want_r);
+        if (im_app_data_dir("Calculator-s38-test", &dir) != IM_OK || !dir) {
+            TEST(false);
+        } else {
+            char fpath[512], dpath[540];
+            txt_set(fpath, sizeof fpath, dir);
+            txt_cat(fpath, sizeof fpath, "\\state.bin");
+            txt_set(dpath, sizeof dpath, fpath);
+            txt_cat(dpath, sizeof dpath, ".damaged");
+            im_free(dir);
+            (void)im_delete(fpath);
+            (void)im_delete(dpath);
+            for (int mask = 0; mask < 5; mask++) {
+                bool want_a = mask < 4 ? ((mask & 1) != 0) : false;
+                bool want_r = mask < 4 ? ((mask & 2) != 0) : false;
+                if (a.prog_ui.shift_arithmetic != want_a) key(&w, 114, 0);
+                if (a.prog_ui.rotate_carry != want_r) key(&w, 115, 0);
+                TEST(a.prog_ui.shift_arithmetic == want_a && a.prog_ui.rotate_carry == want_r);
 
-            StoreFile sf = {.path = fpath, .loaded = true};
-            Store *st = store_new();
-            TEST(st != NULL);
-            programmer_to_store(&a, st);
-            TEST(store_file_save(&sf, st) == FILE_SAVED);
-            store_free(st);
+                StoreFile sf = {.path = fpath, .loaded = true};
+                Store *st = store_new();
+                TEST(st != NULL);
+                programmer_to_store(&a, st);
+                TEST(store_file_save(&sf, st) == FILE_SAVED);
+                store_free(st);
 
-            Store *loaded = NULL;
-            StoreFile rf = {.path = fpath};
-            TEST(store_file_load(&rf, &loaded) == FILE_LOADED && loaded != NULL);
-            Calculator b;
-            im_window wb;
-            TEST(calculator_init(&b, &wb));
-            b.host.now_ms = s33_now_ms;
-            dress(&wb, 0);
-            TEST(calculator_switch(&wb, PROGRAMMER_PAGE));
-            programmer_from_store(&b, loaded);
-            store_free(loaded);
-            TEST(b.prog_ui.shift_arithmetic == want_a && b.prog_ui.rotate_carry == want_r);
-            TEST(programmer_menu_open(&wb, PROG_MENU_SHIFT_RIGHT, 9, 0, true));
-            TEST(b.prog_ui.menu->items[want_a ? 1 : 0].checked);
-            TEST(b.prog_ui.menu->menu.levels[0]->menu.focus == (want_a ? 1u : 0u));
-            programmer_menu_cancel(&b);
-            TEST(programmer_menu_open(&wb, PROG_MENU_ROL, 30, 0, true));
-            TEST(b.prog_ui.menu->items[want_r ? 1 : 0].checked);
-            TEST(b.prog_ui.menu->menu.levels[0]->menu.focus == (want_r ? 1u : 0u));
-            programmer_menu_cancel(&b);
-            calculator_free(&b);
+                Store *loaded = NULL;
+                StoreFile rf = {.path = fpath};
+                TEST(store_file_load(&rf, &loaded) == FILE_LOADED && loaded != NULL);
+                Calculator b;
+                im_window wb;
+                TEST(calculator_init(&b, &wb));
+                b.host.now_ms = s33_now_ms;
+                dress(&wb, 0);
+                TEST(calculator_switch(&wb, PROGRAMMER_PAGE));
+                programmer_from_store(&b, loaded);
+                store_free(loaded);
+                TEST(b.prog_ui.shift_arithmetic == want_a && b.prog_ui.rotate_carry == want_r);
+                /* Paint restored calculator and verify key labels and RowItem.name. */
+                im_canvas bcv;
+                TEST(pc_paint(&wb, 100, &bcv) && !b.failed);
+                const RowItem *bk9 = ps_find_key(&b, 9);
+                const RowItem *bk30 = ps_find_key(&b, 30);
+                const RowItem *bk31 = ps_find_key(&b, 31);
+                TEST(bk9 && txt_eq(bk9->text, want_a ? "ASR" : "\xC2\xBB") &&
+                     txt_eq(bk9->name, want_a ? "Arithmetic shift right" : "Shift right"));
+                TEST(bk30 && txt_eq(bk30->text, want_r ? "RCL" : "ROL") &&
+                     txt_eq(bk30->name, want_r ? "RCL" : "ROL"));
+                TEST(bk31 && txt_eq(bk31->text, want_r ? "RCR" : "ROR") &&
+                     txt_eq(bk31->name, want_r ? "RCR" : "ROR"));
+                im_free(bcv.pixels);
+                /* Verify all three menus reflect restored checked state and keyboard focus. */
+                TEST(programmer_menu_open(&wb, PROG_MENU_SHIFT_RIGHT, 9, 0, true));
+                TEST(b.prog_ui.menu->items[want_a ? 1 : 0].checked);
+                TEST(b.prog_ui.menu->menu.levels[0]->menu.focus == (want_a ? 1u : 0u));
+                programmer_menu_cancel(&b);
+                TEST(programmer_menu_open(&wb, PROG_MENU_ROL, 30, 0, true));
+                TEST(b.prog_ui.menu->items[want_r ? 1 : 0].checked);
+                TEST(b.prog_ui.menu->menu.levels[0]->menu.focus == (want_r ? 1u : 0u));
+                programmer_menu_cancel(&b);
+                TEST(programmer_menu_open(&wb, PROG_MENU_ROR, 31, 0, true));
+                TEST(b.prog_ui.menu->items[want_r ? 1 : 0].checked);
+                TEST(b.prog_ui.menu->menu.levels[0]->menu.focus == (want_r ? 1u : 0u));
+                programmer_menu_cancel(&b);
+                /* Exercise restored effective operations (shift right, ROL/RCL, ROR/RCR) in BYTE Unsigned HEX. */
+                key(&wb, 27, 0);
+                key(&wb, 116, 0); /* HEX */
+                while (b.prog.bits != 8) key(&wb, 113, 0); /* BYTE */
+                if (b.prog.is_signed) click(&wb, PROG_SIGNED);
+                type(&wb, "80");
+                click(&wb, 9);
+                type(&wb, "1=");
+                TEST(b.prog.value == (want_a ? 0xC0u : 0x40u));
+                key(&wb, 27, 0);
+                type(&wb, "80");
+                click(&wb, 30);
+                type(&wb, "1=");
+                TEST(b.prog.value == (want_r ? 0x00u : 0x01u) && b.prog.carry);
+                key(&wb, 27, 0);
+                type(&wb, "FF+1=2");
+                click(&wb, 31);
+                type(&wb, "1=");
+                TEST(b.prog.value == (want_r ? 0x81u : 0x01u) && !b.prog.carry);
+                calculator_free(&b);
+            }
+            /* Save non-default (true, true) state, truncate its final EXT_PROG_SHIFT byte, and verify quarantine. */
+            if (!a.prog_ui.shift_arithmetic) key(&w, 114, 0);
+            if (!a.prog_ui.rotate_carry) key(&w, 115, 0);
+            TEST(a.prog_ui.shift_arithmetic && a.prog_ui.rotate_carry);
+            {
+                StoreFile sf = {.path = fpath, .loaded = true};
+                Store *st = store_new();
+                TEST(st != NULL);
+                programmer_to_store(&a, st);
+                TEST(store_file_save(&sf, st) == FILE_SAVED);
+                store_free(st);
+            }
+            char *raw = NULL;
+            size_t raw_len = 0;
+            TEST(im_read(fpath, 1024 * 1024, &raw, &raw_len) == IM_OK && raw != NULL && raw_len >= 9);
+            bool found_psh1 = false;
+            if (raw && raw_len >= 9) {
+                for (size_t k = 0; k + 9 <= raw_len; k++) {
+                    if (raw[k] == '1' && raw[k + 1] == 'H' && raw[k + 2] == 'S' && raw[k + 3] == 'P') {
+                        found_psh1 = true;
+                        break;
+                    }
+                }
+            }
+            TEST(found_psh1);
+            if (raw && raw_len > 1) {
+                (void)im_delete(fpath);
+                (void)im_delete(dpath);
+                TEST(im_write(fpath, raw, raw_len - 1, false, "trunc-psh1") == IM_OK);
+                Store *clean = NULL;
+                StoreFile qf = {.path = fpath};
+                TEST(store_file_load(&qf, &clean) == FILE_RECOVERED && clean != NULL);
+                TEST(!clean->prog_shift_arith && !clean->prog_rotate_carry);
+                store_free(clean);
+                char *qraw = NULL;
+                size_t qlen = 0;
+                TEST(im_read(dpath, 1024 * 1024, &qraw, &qlen) == IM_OK && qraw != NULL);
+                TEST(qlen == raw_len - 1 && qraw && memcmp(qraw, raw, raw_len - 1) == 0);
+                im_free(qraw);
+            }
+            im_free(raw);
+            (void)im_delete(fpath);
+            (void)im_delete(dpath);
         }
-        /* Corrupt/truncated state.bin triggers FILE_RECOVERED clean defaults. */
-        static const uint8_t trunc[12] = {'I', 'C', 'A', 'L', 1, 0, 0, 0, 20, 0, 0, 0};
-        (void)im_delete(fpath);
-        TEST(im_write(fpath, (const char *)trunc, sizeof trunc, false, "trunc") == IM_OK);
-        Store *clean = NULL;
-        StoreFile qf = {.path = fpath};
-        TEST(store_file_load(&qf, &clean) == FILE_RECOVERED && clean != NULL);
-        TEST(!clean->prog_shift_arith && !clean->prog_rotate_carry);
-        store_free(clean);
-        (void)im_delete(fpath);
-        (void)im_delete(dpath);
     }
 
     calculator_free(&a);
