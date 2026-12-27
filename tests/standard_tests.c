@@ -9,6 +9,7 @@
 #include <impossible/thread.h>
 #include <impossible/win_host.h>
 #include "ui/layer.h"
+#include "ui/paragraph.h"
 #include "ui/text.h"
 #include "guide_fixture.h"
 
@@ -12084,50 +12085,90 @@ static void programmer_persistent_shift_tests(void) {
     TEST(!programmer_menu_box(&a, NULL) && a.prog_ui.shift_arithmetic && a.prog_ui.rotate_carry);
     w.event(&w, &(im_event){.kind = IM_DPI_CHANGED, .dpi = 96});
 
-    /* 7. All 3 expanded menus at 400 DIP x 225% text_scale x DPI {100,150,200,300}: fit & >= 32 DIP rows. */
+    /* 7. All 3 expanded menus at 400 DIP x text_scale {100,225}% x DPI {100,150,200,300}: natural advances, fit & >= 32 DIP rows. */
     {
+        static const uint32_t m_ts[2] = {100, 225};
         static const int m_dpi[4] = {100, 150, 200, 300};
         static const ProgMenuKind kinds[3] = {PROG_MENU_SHIFT_RIGHT, PROG_MENU_ROL, PROG_MENU_ROR};
         static const int anchors[3] = {9, 30, 31};
-        for (int di = 0; di < 4; di++) {
-            im_appearance_defaults(&system_style);
-            system_style.text_scale_percent = 225;
-            a.row.text_scale = 225;
-            a.dpi = 96 * m_dpi[di] / 100;
-            a.width = (400 * a.dpi + 48) / 96;
-            a.height = ((589 + programmer_extra_height_for(&a, 400, 225)) * a.dpi + 48) / 96;
-            for (int ki = 0; ki < 3; ki++) {
-                TEST(programmer_menu_open(&w, kinds[ki], anchors[ki], 0, true));
-                im_rect mb = {0};
-                TEST(programmer_menu_box(&a, &mb));
-                TEST(mb.left >= 0 && mb.top >= 0 && mb.right <= 400 * IM_ONE &&
-                     mb.bottom <= (im_fixed)((int64_t)a.height * 96 * IM_ONE / a.dpi));
-                TEST(mb.right - mb.left <= 400 * IM_ONE);
-                im_menu_level *lvl = a.prog_ui.menu->menu.levels[0];
-                size_t want_count = ki == 0 ? 2u : 4u;
-                TEST(lvl != NULL && lvl->count == want_count);
-                if (lvl && lvl->count == want_count && lvl->rows) {
-                    TEST(lvl->menu.layout.width <= 400 * IM_ONE);
-                    bool mode_on = ki == 0 ? a.prog_ui.shift_arithmetic : a.prog_ui.rotate_carry;
-                    for (size_t r = 0; r < want_count; r++) {
-                        if (r == 0 || r == 1) {
-                            bool want_checked = (r == 1) == mode_on;
-                            TEST(lvl->items[r].kind == IM_MENU_RADIO);
-                            TEST(lvl->items[r].checked == want_checked);
-                            TEST(lvl->rows[r].check.right > lvl->rows[r].check.left);
-                        } else if (r == 2) {
-                            TEST(lvl->items[2].kind == IM_MENU_SEPARATOR);
-                            TEST(lvl->rows[2].bounds.bottom > lvl->rows[2].bounds.top);
-                            continue;
+        for (int ti = 0; ti < 2; ti++) {
+            uint32_t ts = m_ts[ti];
+            for (int di = 0; di < 4; di++) {
+                im_appearance_defaults(&system_style);
+                system_style.text_scale_percent = ts;
+                a.row.text_scale = ts;
+                a.dpi = 96 * m_dpi[di] / 100;
+                a.width = (400 * a.dpi + 48) / 96;
+                a.height = ((589 + programmer_extra_height_for(&a, 400, (int)ts)) * a.dpi + 48) / 96;
+                const im_type_ramp_style *br = im_type_ramp(IM_TYPE_BODY);
+                const im_type_ramp_style *cr = im_type_ramp(IM_TYPE_CAPTION);
+                im_fixed bsz = (im_fixed)((int64_t)br->font_size * ts / 100);
+                im_fixed csz = (im_fixed)((int64_t)cr->font_size * ts / 100);
+                im_fixed bh = a.regular.hhea_height ? im_font_scale_units(&a.regular, a.regular.hhea_height, bsz)
+                                                    : (im_fixed)((int64_t)br->line_height * ts / 100);
+                im_fixed ch = a.regular.hhea_height ? im_font_scale_units(&a.regular, a.regular.hhea_height, csz)
+                                                    : (im_fixed)((int64_t)cr->line_height * ts / 100);
+                im_text_style lstyle = {.font = &a.regular, .font_size = bsz, .line_height = bh, .kerning = true, .wrap = IM_TEXT_NO_WRAP};
+                im_text_style hstyle = {.font = &a.regular, .font_size = csz, .line_height = ch, .kerning = true, .wrap = IM_TEXT_NO_WRAP};
+                for (int ki = 0; ki < 3; ki++) {
+                    TEST(programmer_menu_open(&w, kinds[ki], anchors[ki], 0, true));
+                    im_rect mb = {0};
+                    TEST(programmer_menu_box(&a, &mb));
+                    TEST(mb.left >= 0 && mb.top >= 0 && mb.right <= 400 * IM_ONE &&
+                         mb.bottom <= (im_fixed)((int64_t)a.height * 96 * IM_ONE / a.dpi));
+                    TEST(mb.right - mb.left <= 400 * IM_ONE);
+                    im_menu_level *lvl = a.prog_ui.menu->menu.levels[0];
+                    size_t want_count = ki == 0 ? 2u : 4u;
+                    TEST(lvl != NULL && lvl->count == want_count);
+                    if (lvl && lvl->count == want_count && lvl->rows) {
+                        TEST(lvl->menu.layout.width <= 400 * IM_ONE);
+                        bool mode_on = ki == 0 ? a.prog_ui.shift_arithmetic : a.prog_ui.rotate_carry;
+                        for (size_t r = 0; r < want_count; r++) {
+                            if (r == 0 || r == 1) {
+                                bool want_checked = (r == 1) == mode_on;
+                                TEST(lvl->items[r].kind == IM_MENU_RADIO);
+                                TEST(lvl->items[r].checked == want_checked);
+                                TEST(lvl->rows[r].check.right > lvl->rows[r].check.left);
+                            } else if (r == 2) {
+                                TEST(lvl->items[2].kind == IM_MENU_SEPARATOR);
+                                TEST(lvl->rows[2].bounds.bottom > lvl->rows[2].bounds.top);
+                                continue;
+                            }
+                            TEST(lvl->rows[r].bounds.bottom - lvl->rows[r].bounds.top >= 32 * IM_ONE);
+                            TEST(lvl->rows[r].label.right > lvl->rows[r].label.left);
+                            TEST(lvl->rows[r].hint.right > lvl->rows[r].hint.left);
+                            TEST(lvl->rows[r].hint.left >= lvl->rows[r].label.right);
+                            TEST(lvl->rows[r].hint.right <= lvl->menu.layout.width);
+                            im_fixed nw_hint = 0, nh_hint = 0, nw_label = 0, nh_label = 0;
+                            const char *htxt = lvl->items[r].hint;
+                            const char *ltxt = lvl->items[r].label;
+                            TEST(htxt && im_text_layout_measure(a.key_alloc, htxt, txt_len(htxt), &hstyle, &nw_hint, &nh_hint));
+                            TEST(nw_hint <= lvl->rows[r].hint.right - lvl->rows[r].hint.left);
+                            TEST(ltxt && im_text_layout_measure(a.key_alloc, ltxt, txt_len(ltxt), &lstyle, &nw_label, &nh_label));
+                            im_fixed label_w = lvl->rows[r].label.right - lvl->rows[r].label.left;
+                            im_fixed label_h = lvl->rows[r].label.bottom - lvl->rows[r].label.top;
+                            if (ts == 100) {
+                                TEST(nw_label <= label_w);
+                            } else {
+                                size_t llen = txt_len(ltxt);
+                                im_para_run prun = {.byte_end = (uint32_t)llen, .font = &a.regular, .font_size = bsz, .kerning = true};
+                                im_para_style pstyle = {.max_width = label_w, .line_height = bh, .max_lines = 0,
+                                                        .trim = IM_PARA_TRIM_NONE, .wrap = IM_PARA_WRAP,
+                                                        .align = IM_PARA_ALIGN_LEFT, .base_dir = IM_BIDI_BASE_LTR};
+                                im_paragraph para;
+                                TEST(im_paragraph_build(&para, a.key_alloc, ltxt, llen, &prun, 1, &pstyle));
+                                TEST(para.line_count > 0 && para.height <= (int64_t)label_h);
+                                for (uint32_t li = 0; li < para.line_count; li++) {
+                                    TEST(!para.lines[li].trimmed && para.lines[li].width <= (int64_t)label_w);
+                                }
+                                TEST(para.lines[para.line_count - 1].byte_end == (uint32_t)llen);
+                                if (ki >= 1 && r == 3) TEST(para.line_count >= 2 && label_h > bh);
+                                im_paragraph_destroy(&para);
+                            }
                         }
-                        TEST(lvl->rows[r].bounds.bottom - lvl->rows[r].bounds.top >= 32 * IM_ONE);
-                        TEST(lvl->rows[r].label.right > lvl->rows[r].label.left);
-                        TEST(lvl->rows[r].hint.right > lvl->rows[r].hint.left);
-                        TEST(lvl->rows[r].hint.left >= lvl->rows[r].label.right);
-                        TEST(lvl->rows[r].hint.right <= lvl->menu.layout.width);
                     }
+                    programmer_menu_cancel(&a);
                 }
-                programmer_menu_cancel(&a);
             }
         }
         im_appearance_defaults(&system_style);

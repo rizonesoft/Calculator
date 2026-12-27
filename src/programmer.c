@@ -1498,7 +1498,7 @@ static bool prepare_prog_menu(im_window *w, ProgMenuKind kind, int anchor_contro
         .font = &a->regular, .alloc = a->key_alloc, .palette = app.palette,
         .max_width = m->menu.work.right - m->menu.work.left, .max_height = m->menu.work.bottom,
         .text_scale = a->row.text_scale, .fallback_light = fb_light, .fallback_dark = fb_dark,
-        .reduced_motion = true
+        .reduced_motion = true, .wrap_labels = true
     };
     im_fixed anchor_top = pdip_from_px(box.y, dpi) - 4 * IM_ONE;
     if (anchor_top < 0) anchor_top = 0;
