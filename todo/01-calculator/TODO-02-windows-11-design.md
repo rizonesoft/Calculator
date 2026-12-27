@@ -78,6 +78,7 @@ title: "TODO-02 -- Calculator on Windows 11"
 | 42 | §42 | Scientific combined exact and approximate preview | §33 | [ ] |
 | 43 | §43 | Host comparative benchmark against Qalculate! | §33 | [ ] |
 | 44 | §44 | Direct pointer and touch single-bit rotate discovery | §38 | [ ] |
+| 45 | §45 | Qualify Scientific undo and redo on pinned SDK 9a5dcdc6 | §39 | [ ] |
 
 ## 1. Keypads of the approved design
 
@@ -1749,6 +1750,28 @@ Heliograph: 1798278062216699-f9183d
 - [ ] Commit: `calculator: direct pointer and touch single-bit rotate discovery`
 
 **Test checkpoint:** `python3 design/check_design.py && python3 scripts/design-lint.py && python3 tools/check_native.py "Programmer" "Programmer shift" --below-title && python3 -m unittest tests.test_engine.Engine.test_standard` exits 0.
+
+## 45. Qualify Scientific undo and redo on pinned SDK 9a5dcdc6
+
+`D01 T02 §39` shipped under terminal `recurrence_cap = 3` (`docs/reviews/01-calculator/D01-T02-s39.md` reconciliation 3 gap 2, `sdk-pin-mismatch`) because Watcher directive `a522d5d` pinned `sdk.json` to `9a5dcdc6aeb56ac5b71e4b41cd03accbfa153684` while `D01 T02 §39`'s immutable plan-reviewed `**Threat model:**` named `cb57503a1a53c815fe0ec3316514547330b5e444`. This section re-qualifies Scientific undo and redo directly under a fresh plan review naming `9a5dcdc6aeb56ac5b71e4b41cd03accbfa153684`.
+
+**Phase:** 99
+**Needs:** display-session
+**Surface:** no
+**Threat model:** Windows 11 on x64 through pinned Impossible SDK `9a5dcdc6aeb56ac5b71e4b41cd03accbfa153684`, single Windows UI thread, mixed DPI 100 to 300 percent, live text scaling through 225 percent, Light, Dark, and all four Windows High Contrast palettes, and untrusted pointer, touch, pen, keyboard, and clipboard inputs with no filesystem or persistent Store writes.
+
+**Build order:**
+
+1. Verify `sdk.json` pin, icon SVGs, and required menu/tooltip/peer header symbols against `9a5dcdc6aeb56ac5b71e4b41cd03accbfa153684`. Done when: `test_scientific_sdk_pin_contract` and `design/check_design.py --symbols --pinned` pass with zero skips.
+2. Run the full pinned-SDK Windows build and zero-skip test suites (`tests.test_engine`, `tests.test_surface`, `tests.test_public`, `tests.test_redraw`) on `9a5dcdc6aeb56ac5b71e4b41cd03accbfa153684`. Done when: all suites exit 0 with zero skips and `engine tests` reports 0 failed.
+3. Verify native Scientific frames and overlays (`Scientific`, `Scientific preview`, `Scientific error`, `Scientific undo`, tooltip, and result menu) on `9a5dcdc6aeb56ac5b71e4b41cd03accbfa153684`. Done when: `tools/check_native.py` exits 0 with all 8 frames and 4 layouts matching.
+
+- [ ] Verify `sdk.json` equals `9a5dcdc6aeb56ac5b71e4b41cd03accbfa153684` (or newer approved pin) and passes icon SVG and header contract checks in `tests/test_check_design.py` (`test_scientific_sdk_pin_contract`) and `design/check_design.py --symbols --pinned`. Done when: both checks exit 0 with zero skips confirming every required `menu.h`, `tooltip.h`, and `peer.h` symbol is present at the pinned commit. Cheaper substitute: checking only `sdk.json` without verifying header symbols. Source: `docs/reviews/01-calculator/D01-T02-s39.md` reconciliation 3 gap 2.
+- [ ] Build all executables and run the zero-skip `tests.test_engine`, `tests.test_surface`, `tests.test_public`, and `tests.test_redraw` suites against the pinned SDK (`9a5dcdc6aeb56ac5b71e4b41cd03accbfa153684`). Done when: `bosun run -- python3 ../SDK/tools/app_build.py .` and all targeted unittest suites exit 0 with zero skips. Cheaper substitute: reusing qualification evidence recorded against a different threat model revision.
+- [ ] Run `tools/check_native.py "Scientific" "Scientific preview" "Scientific error" "Scientific undo" --below-title` plus tooltip and 4-item result menu overlay checks on the pinned SDK build. Done when: `tools/check_native.py` exits 0 matching 8 frames and 4 layouts and overlay bounds/text checks pass. Cheaper substitute: checking only the HTML design page without running the native Windows binary.
+- [ ] Commit: `calculator: qualify scientific undo and redo on pinned SDK 9a5dcdc6`
+
+**Test checkpoint:** `python3 -m unittest tests.test_check_design.Compare.test_scientific_sdk_pin_contract -v && python3 design/check_design.py --symbols --pinned && bosun run -- python3 ../SDK/tools/app_build.py . && python3 tools/check_native.py "Scientific" "Scientific preview" "Scientific error" "Scientific undo" --below-title` exits 0.
 
 ## Verification
 
