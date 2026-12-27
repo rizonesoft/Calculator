@@ -1,0 +1,118 @@
+{
+  "ref": "D01 T02 \u00a739",
+  "title": "Scientific undo and redo commands",
+  "implementation_sha": "05c8aa0fb8a3549ce559ebc3e191118daf57cc14",
+  "date": "2026-12-27",
+  "reviews": [
+    {
+      "round": 1,
+      "report": "docs/reviews/01-calculator/D01-T02-s39.md",
+      "verdict": "fixed",
+      "writer_model": "gemini-pro-orchestrator-neon"
+    }
+  ],
+  "checks": [
+    "zero-skip 8-suite checkpoint (task-8381 + task-8421 on 248d3ea): Ran 52 tests in 803.179s OK (zero skips, engine tests: 1460435 checks, 0 failed), check_native.py 8 frames and 4 layouts match, 4/4 overlay PNG/JSON assertions OK, program_pages.py check ok, 3 native negative mutations caught in task-8115",
+    "binding Claude Opus native visual judge r4 (task-8439): DESIGN: clean on all 12 PNGs",
+    "post-cap Gap 5 gates on 05c8aa0fb8a3549ce559ebc3e191118daf57cc14: design/check_design.py 42 frames and 21 layouts match, --symbols --pinned every symbol is the SDKs, scripts/design-lint.py exit 0, test_scientific_sdk_pin_contract + test_scientific_undo_redo_html_interactive 2/2 OK zero skips (136.936s), todo-graph.py validate valid: 61 sections, plan --check plan current",
+    "CI green on 05c8aa0fb8a3549ce559ebc3e191118daf57cc14: build https://github.com/rizonesoft/Calculator/actions/runs/52131259637 (success), Site https://github.com/rizonesoft/Calculator/actions/runs/52131260152 (success), pre-commit commits https://github.com/rizonesoft/Calculator/actions/runs/52131259792 (success); native input green on 248d3ea (52120195406)"
+  ],
+  "completion": {
+    "report": "docs/reviews/01-calculator/D01-T02-s39.md",
+    "verdict": "capped",
+    "candidate": "58150f4666fce7846f85c243b82bafefa1cb9b4f",
+    "reviewer": "astra",
+    "model": "gpt-6.3-astra",
+    "filed": [
+      "D01 T02 \u00a745"
+    ],
+    "writer_model": "gemini-pro-orchestrator-neon"
+  },
+  "rounds_spent": 1,
+  "round_cap": 33,
+  "plan": {
+    "report": "docs/reviews/01-calculator/D01-T02-s39.md",
+    "candidate": "c5972ae84d222c13afdb370995c3b78fca1438e4",
+    "reviewer": "astra",
+    "model": "gpt-6.3-astra",
+    "effort": "medium",
+    "lenses": [
+      "plan"
+    ],
+    "writer_model": "gemini-pro-orchestrator-neon"
+  },
+  "schedule_sha": "c5972ae84d222c13afdb370995c3b78fca1438e4",
+  "schedule": {
+    "policy": "three-pass",
+    "pass_cap": 33,
+    "blocking": [
+      "P1",
+      "P2"
+    ],
+    "finding_classes": true,
+    "recurrence_cap": 3,
+    "replan_cap": 2,
+    "threat_model": true,
+    "plan": {
+      "effort": "medium",
+      "lenses": [
+        "plan"
+      ]
+    },
+    "rounds": [
+      {
+        "effort": "medium",
+        "lenses": [
+          "adversarial",
+          "integration",
+          "source-defect",
+          "consistency",
+          "quality",
+          "optimization",
+          "design"
+        ]
+      }
+    ],
+    "completion": {
+      "effort": "low",
+      "lenses": [
+        "plan-delivery",
+        "record",
+        "excellence"
+      ]
+    },
+    "reconciliation": {
+      "effort": "low",
+      "lenses": [
+        "adversarial",
+        "integration",
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "lenses": {
+      "thread-safety": "Which state is reached from two threads (UI, worker, callback, timer) without one lock or atomic owning it, and which lock order, wait, cancellation or teardown can deadlock or run after its owner is gone?",
+      "memory-safety": "Which pointer, reference, view, handle or iterator can outlive what it refers to, and which size, index or cast is trusted unchecked?"
+    }
+  },
+  "passes_spent": 6,
+  "pass_cap": 33,
+  "writer_model": "gemini-pro-orchestrator-neon",
+  "reconciliations": [
+    {
+      "run": "2026-12-27T14:49:21Z",
+      "candidate": "1e2fbacb190c76eb2f63dec053e1b907b697b891",
+      "writer_model": "gemini-pro-orchestrator-neon"
+    },
+    {
+      "run": "2026-12-27T15:12:55Z",
+      "candidate": "9e1192490248986acfbee84aa5f5d336ff1b5650",
+      "writer_model": "gemini-pro-orchestrator-neon"
+    },
+    {
+      "run": "2026-12-27T15:28:09Z",
+      "candidate": "58150f4666fce7846f85c243b82bafefa1cb9b4f",
+      "writer_model": "gemini-pro-orchestrator-neon"
+    }
+  ]
+}
