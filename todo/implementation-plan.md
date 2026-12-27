@@ -94,7 +94,7 @@ Sections: 16 | Checklist items: 58
 | [x]    | D01 T02 §37 | Programmer carry indicator                              | display-session           | 3     |
 | [x]    | D01 T02 §38 | Programmer persistent shift mode                        | display-session           | 4     |
 | [x]    | D01 T02 §39 | Scientific undo and redo commands                       | display-session           | 4     |
-| [ ]    | D01 T02 §40 | Pending clipboard retry indicator                       | display-session           | 4     |
+| [x]    | D01 T02 §40 | Pending clipboard retry indicator                       | display-session           | 4     |
 | [ ]    | D01 T02 §41 | Cause-specific clipboard paste refusal notices          | display-session           | 3     |
 | [ ]    | D01 T02 §28 | The operator's look                                     | operator                  | 3     |
 | [ ]    | D01 T02 §42 | Scientific combined exact and approximate preview       | operator                  | 3     |
@@ -103,6 +103,6 @@ Sections: 16 | Checklist items: 58
 | [ ]    | D01 T02 §45 | Qualify Scientific undo and redo on pinned SDK 9a5dcdc6 | display-session           | 4     |
 | [ ]    | D01 T02 §46 | Pointer and touch cancel for pending retry              | operator, display-session | 3     |
 
-Progress: 36/62 verified sections, 8 withdrawn, 4 ready to run now.
+Progress: 37/62 verified sections, 8 withdrawn, 3 ready to run now.
 
-Checklist: 228/349 items completed (includes Commit items).
+Checklist: 229/349 items completed (includes Commit items).
