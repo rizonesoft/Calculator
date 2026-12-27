@@ -791,9 +791,11 @@ class Compare(unittest.TestCase):
                     tip = page.locator("[role=tooltip]")
                     self.assertEqual(tip.count(), 1)
                     self.assertIn(want_sub, tip.inner_text())
+                    page.evaluate("document.querySelector('[role=tooltip]')._s39_id = 1")
                     page.evaluate("""([x, y, pt]) => {
                         document.dispatchEvent(new PointerEvent('pointerup', {clientX:x, clientY:y, pointerType:pt, pointerId:1, bubbles:true}));
                     }""", [cx, cy, ptype])
+                    self.assertEqual(page.evaluate("document.querySelector('[role=tooltip]')?._s39_id"), 1)
                     page.wait_for_timeout(50)
                     page.evaluate("""(name) => {
                         const b = document.querySelector(`.nav button[aria-label='${name}']`);
@@ -975,6 +977,41 @@ class Compare(unittest.TestCase):
                         self.assertEqual(page.locator("[role=tooltip]").count(), 1)
                         page.keyboard.press("Escape")
                         self.assertEqual(page.locator("[role=tooltip]").count(), 0)
+                        page.evaluate("document.activeElement?.blur?.()")
+                        found_undo = False
+                        for _ in range(20):
+                            page.keyboard.press("Tab")
+                            if page.evaluate("document.activeElement?.getAttribute('aria-label')") == "Undo":
+                                found_undo = True
+                                break
+                        self.assertTrue(found_undo)
+                        page.keyboard.press("Enter")
+                        self.assertEqual(page.evaluate("S.sciUndo.length"), undo_depth - 1)
+                        found_redo = False
+                        for _ in range(20):
+                            page.keyboard.press("Tab")
+                            if page.evaluate("document.activeElement?.getAttribute('aria-label')") == "Redo":
+                                found_redo = True
+                                break
+                        self.assertTrue(found_redo)
+                        page.keyboard.press("Space")
+                        self.assertEqual(page.evaluate("S.sciUndo.length"), undo_depth)
+                    # Moving outside button AFTER discovery closes tooltip immediately and release neither reopens nor activates.
+                    page.evaluate("""([x, y, pt]) => {
+                        document.querySelector('.nav').dispatchEvent(new PointerEvent('pointerdown', {clientX:x, clientY:y, pointerType:pt, pointerId:8, bubbles:true}));
+                    }""", [cx, cy, ptype])
+                    page.wait_for_timeout(480)
+                    self.assertEqual(page.locator("[role=tooltip]").count(), 1)
+                    page.evaluate("""([x, y, pt]) => {
+                        document.dispatchEvent(new PointerEvent('pointermove', {clientX:x+40, clientY:y, pointerType:pt, pointerId:8, bubbles:true}));
+                    }""", [cx, cy, ptype])
+                    self.assertEqual(page.locator("[role=tooltip]").count(), 0)
+                    page.evaluate("""([x, y, pt]) => {
+                        document.dispatchEvent(new PointerEvent('pointerup', {clientX:x+40, clientY:y, pointerType:pt, pointerId:8, bubbles:true}));
+                    }""", [cx, cy, ptype])
+                    self.assertEqual(page.locator("[role=tooltip]").count(), 0)
+                    self.assertEqual(page.evaluate("S.sciUndo.length"), undo_depth)
+                    if label_name == "Undo":
                         page.evaluate("document.activeElement?.blur?.()")
                         found_undo = False
                         for _ in range(20):
