@@ -1045,6 +1045,248 @@ class Compare(unittest.TestCase):
             self.assertFalse(undo_btn.is_disabled())
             browser.close()
 
+    def test_clipboard_pending_negative_mutations(self):
+        state = "clipboard-pending"
+        layout = self.layouts[state]
+        label = "Copying\u2026 Press Esc to cancel"
+        item = next(i for i in layout["items"] if i.get("text") == label)
+        px, py, pw, ph = (int(round(v)) for v in item["box"])
+        for theme in ("dark", "light"):
+            frame = np.asarray(self.check.Image.open(self.check.FRAMES / f"{state}-{theme}.png").convert("RGB"))
+            self.assertIsNone(self.check.compare_frame(frame, frame, layout))
+            # 1. Erased indicator text must be rejected.
+            erased = frame.copy()
+            bg = tuple(int(c) for c in np.median(erased[py:py + ph, px:px + 40].reshape(-1, 3), axis=0))
+            erased[py:py + ph, px:px + pw] = bg
+            self.assertIsNotNone(self.check.compare_frame(frame, erased, layout))
+            # 2. Displaced indicator box in layout must be rejected.
+            moved = copy.deepcopy(layout)
+            idx = next(i for i, it in enumerate(moved["items"]) if it.get("text") == label)
+            moved["items"][idx]["box"][1] += 2
+            self.assertIsNotNone(self.check.compare_layout(layout, moved))
+
+    @unittest.skipUnless(importlib.util.find_spec("playwright"), "needs Playwright")
+    def test_clipboard_pending_html_interactive(self):
+        from playwright.sync_api import sync_playwright
+        html_path = ROOT / "design/calculator.html"
+        page_uri = html_path.as_uri()
+        copy_label = "Copying\u2026 Press Esc to cancel"
+        paste_label = "Pasting\u2026 Press Esc to cancel"
+        install_adapter = """() => {
+            window.__clipCalls = [];
+            window.__clipAdapter = {
+                writeText(text) {
+                    return new Promise((resolve, reject) => {
+                        window.__clipCalls.push({op: 'copy', text: String(text), resolve, reject});
+                    });
+                },
+                readText() {
+                    return new Promise((resolve, reject) => {
+                        window.__clipCalls.push({op: 'paste', text: null, resolve, reject});
+                    });
+                }
+            };
+        }"""
+        with sync_playwright() as play:
+            browser = play.chromium.launch(args=["--disable-lcd-text", "--font-render-hinting=none"])
+            page = browser.new_page(viewport={"width": 1000, "height": 1000})
+            page.goto(page_uri)
+            page.evaluate(install_adapter)
+
+            # Standard: fast (< 250 ms) copy via result click shows zero pending flash.
+            page.evaluate("setState('Standard')")
+            key_tops = page.evaluate("[...document.querySelectorAll('.grid button')].map(b => b.getBoundingClientRect().top)")
+            page.locator(".res").click()
+            self.assertEqual(page.evaluate("window.__clipCalls.length"), 1)
+            self.assertEqual(page.evaluate("window.__clipCalls[0].text"), "1435.20")
+            self.assertNotEqual(page.locator(".expr").inner_text().strip(), copy_label)
+            page.wait_for_timeout(50)
+            self.assertNotEqual(page.locator(".expr").inner_text().strip(), copy_label)
+            page.evaluate("window.__clipCalls[0].resolve()")
+            page.wait_for_timeout(30)
+            self.assertEqual(page.locator(".expr").inner_text().strip(), "Copied")
+
+            # Standard: slow copy (>= 250 ms) shows indicator at >= 250 ms without moving keys or overflowing.
+            page.locator(".res").click()
+            page.wait_for_timeout(120)
+            self.assertNotEqual(page.locator(".expr").inner_text().strip(), copy_label)
+            page.wait_for_timeout(180)
+            self.assertEqual(page.locator(".expr").inner_text().strip(), copy_label)
+            self.assertEqual(page.evaluate("[...document.querySelectorAll('.grid button')].map(b => b.getBoundingClientRect().top)"), key_tops)
+            self.assertTrue(page.evaluate("(() => { const e = document.querySelector('.expr'); return parseFloat(getComputedStyle(e).fontSize) === 15 && e.scrollWidth <= e.clientWidth; })()"))
+
+            # Supersession via Ctrl+C resets the 250 ms delay and ignores stale resolution.
+            page.keyboard.press("Control+c")
+            self.assertNotEqual(page.locator(".expr").inner_text().strip(), copy_label)
+            page.evaluate("window.__clipCalls[1].resolve()")
+            page.wait_for_timeout(80)
+            self.assertNotEqual(page.locator(".expr").inner_text().strip(), "Copied")
+            self.assertNotEqual(page.locator(".expr").inner_text().strip(), copy_label)
+            page.wait_for_timeout(220)
+            self.assertEqual(page.locator(".expr").inner_text().strip(), copy_label)
+
+            # Typing during pending copy updates operand while keeping indicator.
+            page.get_by_role("button", name="9", exact=True).click()
+            self.assertEqual(page.locator(".res").inner_text().strip(), "9")
+            self.assertEqual(page.locator(".expr").inner_text().strip(), copy_label)
+
+            # Escape after 250 ms shows "Copy cancelled" and preserves operand without running C.
+            page.keyboard.press("Escape")
+            self.assertEqual(page.locator(".expr").inner_text().strip(), "Copy cancelled")
+            self.assertEqual(page.locator(".res").inner_text().strip(), "9")
+
+            # Escape before 250 ms cancels silently and preserves operand.
+            page.keyboard.press("Control+c")
+            page.wait_for_timeout(80)
+            page.keyboard.press("Escape")
+            page.wait_for_timeout(240)
+            self.assertNotEqual(page.locator(".expr").inner_text().strip(), copy_label)
+            self.assertNotEqual(page.locator(".expr").inner_text().strip(), "Copy cancelled")
+            self.assertEqual(page.locator(".res").inner_text().strip(), "9")
+
+            # Standard: slow paste via Ctrl+V + Escape after 250 ms preserves operand.
+            page.keyboard.press("Control+v")
+            page.wait_for_timeout(300)
+            self.assertEqual(page.locator(".expr").inner_text().strip(), paste_label)
+            page.keyboard.press("Escape")
+            self.assertEqual(page.locator(".expr").inner_text().strip(), "Paste cancelled")
+            self.assertEqual(page.locator(".res").inner_text().strip(), "9")
+
+            # Standard: editing during pending paste cancels pending paste silently and ignores stale paste.
+            idx = page.evaluate("window.__clipCalls.length")
+            page.keyboard.press("Control+v")
+            page.wait_for_timeout(300)
+            self.assertEqual(page.locator(".expr").inner_text().strip(), paste_label)
+            page.get_by_role("button", name="5", exact=True).click()
+            self.assertEqual(page.locator(".res").inner_text().strip(), "95")
+            self.assertNotEqual(page.locator(".expr").inner_text().strip(), paste_label)
+            page.evaluate(f"window.__clipCalls[{idx}].resolve('999')")
+            page.wait_for_timeout(30)
+            self.assertEqual(page.locator(".res").inner_text().strip(), "95")
+
+            # History pane Copy entry point goes through the unified adapter.
+            page.evaluate("setState('History pane')")
+            idx = page.evaluate("window.__clipCalls.length")
+            first_ent = page.locator(".list .ent").first
+            first_ent.hover()
+            first_ent.get_by_role("button", name="Copy", exact=True).click()
+            page.wait_for_timeout(300)
+            self.assertEqual(page.locator(".expr").inner_text().strip(), copy_label)
+            page.evaluate(f"window.__clipCalls[{idx}].resolve()")
+            page.wait_for_timeout(30)
+            self.assertEqual(page.locator(".expr").inner_text().strip(), "Copied")
+
+            # Memory pane Copy entry point goes through the unified adapter.
+            page.evaluate("setState('Memory actions')")
+            idx = page.evaluate("window.__clipCalls.length")
+            first_mem = page.locator(".list .ent").first
+            first_mem.get_by_role("button", name="Copy", exact=True).click()
+            self.assertEqual(page.evaluate(f"window.__clipCalls[{idx}].text"), "1435.20")
+            page.wait_for_timeout(300)
+            self.assertEqual(page.locator(".expr").inner_text().strip(), copy_label)
+            page.evaluate(f"window.__clipCalls[{idx}].resolve()")
+            page.wait_for_timeout(30)
+            self.assertEqual(page.locator(".expr").inner_text().strip(), "Copied")
+
+            # Scientific: Result menu Copy, Escape menu precedence, Ctrl+V paste, and error state restoration.
+            page.evaluate("setState('Scientific')")
+            idx = page.evaluate("window.__clipCalls.length")
+            page.locator(".res").click(button="right")
+            page.locator(".fly [role=menuitem]", has_text="Copy").click()
+            page.wait_for_timeout(300)
+            self.assertEqual(page.locator(".expr").inner_text().strip(), copy_label)
+            page.locator(".res").click(button="right")
+            self.assertEqual(page.locator(".fly").count(), 1)
+            page.keyboard.press("Escape")
+            self.assertEqual(page.locator(".fly").count(), 0)
+            self.assertEqual(page.locator(".expr").inner_text().strip(), copy_label)
+            page.keyboard.press("Escape")
+            self.assertEqual(page.locator(".expr").inner_text().strip(), "Copy cancelled")
+            self.assertEqual(page.locator(".res").inner_text().strip(), "32.5")
+
+            idx = page.evaluate("window.__clipCalls.length")
+            page.keyboard.press("Control+v")
+            page.wait_for_timeout(300)
+            self.assertEqual(page.locator(".expr").inner_text().strip(), paste_label)
+            page.evaluate(f"window.__clipCalls[{idx}].resolve('2+3')")
+            page.wait_for_timeout(30)
+            self.assertEqual(page.locator(".expr").inner_text().strip(), "Pasted")
+            self.assertEqual(page.locator(".res").inner_text().strip(), "2+3")
+
+            page.evaluate("setState('Scientific error')")
+            page.keyboard.press("Control+c")
+            page.wait_for_timeout(300)
+            self.assertEqual(page.locator(".expr").inner_text().strip(), copy_label)
+            self.assertFalse(page.evaluate("document.querySelector('.expr').classList.contains('sci-err')"))
+            self.assertTrue(page.evaluate("document.querySelector('.res').classList.contains('sci-err')"))
+            page.keyboard.press("Escape")
+            page.evaluate("clearClipNotice(); render();")
+            self.assertTrue(page.evaluate("document.querySelector('.expr').classList.contains('sci-err')"))
+            self.assertTrue(page.locator(".expr .err-caret").count() == 1)
+
+            # Programmer: base-row context Copy, Ctrl+C, Ctrl+V.
+            page.evaluate("setState('Programmer')")
+            idx = page.evaluate("window.__clipCalls.length")
+            page.locator(".bases button").first.click(button="right")
+            page.locator(".fly [role=menuitem]", has_text="Copy").click()
+            self.assertEqual(page.evaluate(f"window.__clipCalls[{idx}].text"), "FF2A")
+            page.wait_for_timeout(300)
+            self.assertEqual(page.locator(".expr").inner_text().strip(), copy_label)
+            page.keyboard.press("Escape")
+            self.assertEqual(page.locator(".expr").inner_text().strip(), "Copy cancelled")
+            self.assertEqual(page.locator(".res").inner_text().strip(), "FF2A")
+
+            page.keyboard.press("Control+v")
+            page.wait_for_timeout(300)
+            self.assertEqual(page.locator(".expr").inner_text().strip(), paste_label)
+            page.keyboard.press("Escape")
+            self.assertEqual(page.locator(".expr").inner_text().strip(), "Paste cancelled")
+            self.assertEqual(page.locator(".res").inner_text().strip(), "FF2A")
+
+            # Keep on top: result click, Ctrl+C, Ctrl+V, whole-pixel shrink fits cleanly.
+            page.evaluate("setState('Keep on top')")
+            page.locator(".res").click()
+            page.wait_for_timeout(300)
+            self.assertEqual(page.locator(".expr").inner_text().strip(), copy_label)
+            self.assertTrue(page.evaluate("(() => { const e = document.querySelector('.expr'); const fs = parseFloat(getComputedStyle(e).fontSize); return Number.isInteger(fs) && fs >= 11 && fs <= 15 && e.scrollWidth <= e.clientWidth; })()"))
+            page.keyboard.press("Escape")
+            self.assertEqual(page.locator(".res").inner_text().strip(), "1,435.20")
+            page.keyboard.press("Control+v")
+            page.wait_for_timeout(300)
+            self.assertEqual(page.locator(".expr").inner_text().strip(), paste_label)
+            self.assertTrue(page.evaluate("(() => { const e = document.querySelector('.expr'); const fs = parseFloat(getComputedStyle(e).fontSize); return Number.isInteger(fs) && fs >= 11 && fs <= 15 && e.scrollWidth <= e.clientWidth; })()"))
+            page.keyboard.press("Escape")
+            self.assertEqual(page.locator(".res").inner_text().strip(), "1,435.20")
+
+            # Negative mutation 1 (in-memory): changing delay from 250 ms to 0 ms fails the pre-threshold check.
+            src = html_path.read_text(encoding="utf-8")
+            self.assertIn("const CLIP_PENDING_DELAY_MS=250", src)
+            mut_delay = src.replace("const CLIP_PENDING_DELAY_MS=250", "const CLIP_PENDING_DELAY_MS=0", 1)
+            mut_page = browser.new_page(viewport={"width": 1000, "height": 1000})
+            mut_page.set_content(mut_delay)
+            mut_page.evaluate(install_adapter)
+            mut_page.evaluate("setState('Standard')")
+            mut_page.keyboard.press("Control+c")
+            mut_page.wait_for_timeout(50)
+            self.assertEqual(mut_page.locator(".expr").inner_text().strip(), copy_label)
+            mut_page.close()
+
+            # Negative mutation 2 (in-memory): removing Escape pending-cancel guard causes Escape to run C and wipe operand.
+            guard = "if(e.key==='Escape'&&clipReq){e.preventDefault();cancelClipPending(false);return}"
+            self.assertIn(guard, src)
+            mut_esc = src.replace(guard, "", 1)
+            mut_page = browser.new_page(viewport={"width": 1000, "height": 1000})
+            mut_page.set_content(mut_esc)
+            mut_page.evaluate(install_adapter)
+            mut_page.evaluate("setState('Standard')")
+            mut_page.keyboard.press("Control+c")
+            mut_page.wait_for_timeout(300)
+            self.assertEqual(mut_page.locator(".expr").inner_text().strip(), copy_label)
+            mut_page.keyboard.press("Escape")
+            self.assertEqual(mut_page.locator(".res").inner_text().strip(), "0")
+            mut_page.close()
+            browser.close()
+
     def test_scientific_sdk_pin_contract(self):
         pin = json.loads((ROOT / "sdk.json").read_text(encoding="utf-8"))["commit"]
         self.assertRegex(pin, r"^[0-9a-f]{40}$")
