@@ -478,13 +478,32 @@ static bool programmer_shift_example(im_window *w) {
            a->prog.bits == 8 && !a->prog.is_signed && txt_eq(a->prog_ui.expr, "80 ASR");
 }
 
-/* --design-state <state> --theme light|dark [--scale <percent>] --out <folder> */
+/* --design-state <state> --theme light|dark [--scale <percent>] [--pending copy|paste] --out <folder> */
 static bool capture(int count, char **args) {
-    bool alone = count == 9 && im_equal(args[5], "--scale");
-    int scale = alone ? percent(args[6]) : 100;
-    const char *out = count == 7 || alone ? args[count - 1] : "";
-    if (!*out || !scale || !im_equal(args[1], "--design-state") || !im_equal(args[3], "--theme") ||
-        !im_equal(args[count - 2], "--out") || im_is_link(out) || out[im_length(out) - 1] == ':')
+    bool alone = false;
+    int scale = 100;
+    bool pending_copy_opt = false;
+    bool pending_paste_opt = false;
+    if (count < 7 || !im_equal(args[1], "--design-state") || !im_equal(args[3], "--theme") ||
+        !im_equal(args[count - 2], "--out"))
+        return false;
+    for (int i = 5; i < count - 2; ) {
+        if (im_equal(args[i], "--scale") && i + 1 < count - 2 && !alone) {
+            scale = percent(args[i + 1]);
+            if (!scale) return false;
+            alone = true;
+            i += 2;
+        } else if (im_equal(args[i], "--pending") && i + 1 < count - 2 && !pending_copy_opt && !pending_paste_opt) {
+            if (im_equal(args[i + 1], "copy")) pending_copy_opt = true;
+            else if (im_equal(args[i + 1], "paste")) pending_paste_opt = true;
+            else return false;
+            i += 2;
+        } else {
+            return false;
+        }
+    }
+    const char *out = args[count - 1];
+    if (!*out || im_is_link(out) || out[im_length(out) - 1] == ':')
         return false;
     Page page = STANDARD_PAGE;
     bool inactive = im_equal(args[2], "inactive-window");
@@ -583,14 +602,15 @@ static bool capture(int count, char **args) {
             a.host.clipboard_set_utf8 = failed ? NULL : capture_copy;
             a.clipboard_sequence = capture_sequence;
             w.event(&w, &(im_event){.kind=IM_KEY_DOWN, .key='C', .mods=IM_MOD_CTRL});
-        } else if (clip_pend_copy || clip_pend_paste) {
+        } else if (clip_pend_copy || clip_pend_paste || pending_copy_opt || pending_paste_opt) {
+            bool do_paste = clip_pend_paste || pending_paste_opt;
             capture_clock_ms = 1000u;
             a.host.now_ms = capture_clock;
             a.host.clipboard_set_utf8 = capture_busy_set;
             a.host.clipboard_get_utf8 = capture_busy_get;
             a.clipboard_error = capture_busy_error;
             a.clipboard_sequence = capture_sequence;
-            w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = clip_pend_paste ? 'V' : 'C', .mods = IM_MOD_CTRL});
+            w.event(&w, &(im_event){.kind = IM_KEY_DOWN, .key = do_paste ? 'V' : 'C', .mods = IM_MOD_CTRL});
             capture_clock_ms = 1250u;
             w.tick(&w);
         }
@@ -603,8 +623,11 @@ static bool capture(int count, char **args) {
 #ifdef CALCULATOR_FILE_FAULTS
             icon_failed = a.key_failed;
 #endif
+            const char *want_state = pending_paste_opt ? "clipboard-pending-paste"
+                                   : pending_copy_opt  ? "clipboard-pending"
+                                   : args[2];
             ok = !a.failed && !a.key_failed &&
-                 (im_equal(state_name(&a), args[2]) || (hist_alias && im_equal(state_name(&a), "history-pane"))) &&
+                 (im_equal(state_name(&a), want_state) || (hist_alias && im_equal(state_name(&a), "history-pane"))) &&
                  save(&a, &canvas, out, alone, hist_alias ? "history" : NULL);
             if (ok && sci_preview) {
                 /* Verify the accent caret is actually painted inside RESULT right of the expression. */

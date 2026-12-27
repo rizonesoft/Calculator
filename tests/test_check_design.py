@@ -1090,7 +1090,9 @@ class Compare(unittest.TestCase):
         with sync_playwright() as play:
             browser = play.chromium.launch(args=["--disable-lcd-text", "--font-render-hinting=none"])
             page = browser.new_page(viewport={"width": 1000, "height": 1000})
+            page.clock.install(time=1000)
             page.goto(page_uri)
+            page.clock.pause_at(10_000)
             page.evaluate(install_adapter)
 
             # Standard: fast (< 250 ms) copy via result click shows zero pending flash.
@@ -1100,17 +1102,17 @@ class Compare(unittest.TestCase):
             self.assertEqual(page.evaluate("window.__clipCalls.length"), 1)
             self.assertEqual(page.evaluate("window.__clipCalls[0].text"), "1435.20")
             self.assertNotEqual(page.locator(".expr").inner_text().strip(), copy_label)
-            page.wait_for_timeout(50)
+            page.clock.run_for(50)
             self.assertNotEqual(page.locator(".expr").inner_text().strip(), copy_label)
             page.evaluate("window.__clipCalls[0].resolve()")
-            page.wait_for_timeout(30)
+            page.clock.run_for(30)
             self.assertEqual(page.locator(".expr").inner_text().strip(), "Copied")
 
-            # Standard: slow copy (>= 250 ms) shows indicator at >= 250 ms without moving keys or overflowing.
+            # Standard: slow copy (>= 250 ms) shows indicator at exact 250 ms without moving keys or overflowing.
             page.locator(".res").click()
-            page.wait_for_timeout(120)
+            page.clock.run_for(249)
             self.assertNotEqual(page.locator(".expr").inner_text().strip(), copy_label)
-            page.wait_for_timeout(180)
+            page.clock.run_for(1)
             self.assertEqual(page.locator(".expr").inner_text().strip(), copy_label)
             self.assertEqual(page.evaluate("[...document.querySelectorAll('.grid button')].map(b => b.getBoundingClientRect().top)"), key_tops)
             self.assertTrue(page.evaluate("(() => { const e = document.querySelector('.expr'); return parseFloat(getComputedStyle(e).fontSize) === 15 && e.scrollWidth <= e.clientWidth; })()"))
@@ -1119,10 +1121,10 @@ class Compare(unittest.TestCase):
             page.keyboard.press("Control+c")
             self.assertNotEqual(page.locator(".expr").inner_text().strip(), copy_label)
             page.evaluate("window.__clipCalls[1].resolve()")
-            page.wait_for_timeout(80)
+            page.clock.run_for(80)
             self.assertNotEqual(page.locator(".expr").inner_text().strip(), "Copied")
             self.assertNotEqual(page.locator(".expr").inner_text().strip(), copy_label)
-            page.wait_for_timeout(220)
+            page.clock.run_for(220)
             self.assertEqual(page.locator(".expr").inner_text().strip(), copy_label)
 
             # Typing during pending copy updates operand while keeping indicator.
@@ -1137,16 +1139,16 @@ class Compare(unittest.TestCase):
 
             # Escape before 250 ms cancels silently and preserves operand.
             page.keyboard.press("Control+c")
-            page.wait_for_timeout(80)
+            page.clock.run_for(80)
             page.keyboard.press("Escape")
-            page.wait_for_timeout(240)
+            page.clock.run_for(240)
             self.assertNotEqual(page.locator(".expr").inner_text().strip(), copy_label)
             self.assertNotEqual(page.locator(".expr").inner_text().strip(), "Copy cancelled")
             self.assertEqual(page.locator(".res").inner_text().strip(), "9")
 
             # Standard: slow paste via Ctrl+V + Escape after 250 ms preserves operand.
             page.keyboard.press("Control+v")
-            page.wait_for_timeout(300)
+            page.clock.run_for(300)
             self.assertEqual(page.locator(".expr").inner_text().strip(), paste_label)
             page.keyboard.press("Escape")
             self.assertEqual(page.locator(".expr").inner_text().strip(), "Paste cancelled")
@@ -1155,13 +1157,13 @@ class Compare(unittest.TestCase):
             # Standard: editing during pending paste cancels pending paste silently and ignores stale paste.
             idx = page.evaluate("window.__clipCalls.length")
             page.keyboard.press("Control+v")
-            page.wait_for_timeout(300)
+            page.clock.run_for(300)
             self.assertEqual(page.locator(".expr").inner_text().strip(), paste_label)
             page.get_by_role("button", name="5", exact=True).click()
             self.assertEqual(page.locator(".res").inner_text().strip(), "95")
             self.assertNotEqual(page.locator(".expr").inner_text().strip(), paste_label)
             page.evaluate(f"window.__clipCalls[{idx}].resolve('999')")
-            page.wait_for_timeout(30)
+            page.clock.run_for(30)
             self.assertEqual(page.locator(".res").inner_text().strip(), "95")
 
             # History pane Copy entry point goes through the unified adapter.
@@ -1170,10 +1172,10 @@ class Compare(unittest.TestCase):
             first_ent = page.locator(".list .ent").first
             first_ent.hover()
             first_ent.get_by_role("button", name="Copy", exact=True).click()
-            page.wait_for_timeout(300)
+            page.clock.run_for(300)
             self.assertEqual(page.locator(".expr").inner_text().strip(), copy_label)
             page.evaluate(f"window.__clipCalls[{idx}].resolve()")
-            page.wait_for_timeout(30)
+            page.clock.run_for(30)
             self.assertEqual(page.locator(".expr").inner_text().strip(), "Copied")
 
             # Memory pane Copy entry point goes through the unified adapter.
@@ -1182,10 +1184,10 @@ class Compare(unittest.TestCase):
             first_mem = page.locator(".list .ent").first
             first_mem.get_by_role("button", name="Copy", exact=True).click()
             self.assertEqual(page.evaluate(f"window.__clipCalls[{idx}].text"), "1435.20")
-            page.wait_for_timeout(300)
+            page.clock.run_for(300)
             self.assertEqual(page.locator(".expr").inner_text().strip(), copy_label)
             page.evaluate(f"window.__clipCalls[{idx}].resolve()")
-            page.wait_for_timeout(30)
+            page.clock.run_for(30)
             self.assertEqual(page.locator(".expr").inner_text().strip(), "Copied")
 
             # Scientific: Result menu Copy, Escape menu precedence, Ctrl+V paste, and error state restoration.
@@ -1193,7 +1195,7 @@ class Compare(unittest.TestCase):
             idx = page.evaluate("window.__clipCalls.length")
             page.locator(".res").click(button="right")
             page.locator(".fly [role=menuitem]", has_text="Copy").click()
-            page.wait_for_timeout(300)
+            page.clock.run_for(300)
             self.assertEqual(page.locator(".expr").inner_text().strip(), copy_label)
             page.locator(".res").click(button="right")
             self.assertEqual(page.locator(".fly").count(), 1)
@@ -1206,16 +1208,16 @@ class Compare(unittest.TestCase):
 
             idx = page.evaluate("window.__clipCalls.length")
             page.keyboard.press("Control+v")
-            page.wait_for_timeout(300)
+            page.clock.run_for(300)
             self.assertEqual(page.locator(".expr").inner_text().strip(), paste_label)
             page.evaluate(f"window.__clipCalls[{idx}].resolve('2+3')")
-            page.wait_for_timeout(30)
+            page.clock.run_for(30)
             self.assertEqual(page.locator(".expr").inner_text().strip(), "Pasted")
             self.assertEqual(page.locator(".res").inner_text().strip(), "2+3")
 
             page.evaluate("setState('Scientific error')")
             page.keyboard.press("Control+c")
-            page.wait_for_timeout(300)
+            page.clock.run_for(300)
             self.assertEqual(page.locator(".expr").inner_text().strip(), copy_label)
             self.assertFalse(page.evaluate("document.querySelector('.expr').classList.contains('sci-err')"))
             self.assertTrue(page.evaluate("document.querySelector('.res').classList.contains('sci-err')"))
@@ -1230,14 +1232,14 @@ class Compare(unittest.TestCase):
             page.locator(".bases button").first.click(button="right")
             page.locator(".fly [role=menuitem]", has_text="Copy").click()
             self.assertEqual(page.evaluate(f"window.__clipCalls[{idx}].text"), "FF2A")
-            page.wait_for_timeout(300)
+            page.clock.run_for(300)
             self.assertEqual(page.locator(".expr").inner_text().strip(), copy_label)
             page.keyboard.press("Escape")
             self.assertEqual(page.locator(".expr").inner_text().strip(), "Copy cancelled")
             self.assertEqual(page.locator(".res").inner_text().strip(), "FF2A")
 
             page.keyboard.press("Control+v")
-            page.wait_for_timeout(300)
+            page.clock.run_for(300)
             self.assertEqual(page.locator(".expr").inner_text().strip(), paste_label)
             page.keyboard.press("Escape")
             self.assertEqual(page.locator(".expr").inner_text().strip(), "Paste cancelled")
@@ -1246,13 +1248,13 @@ class Compare(unittest.TestCase):
             # Keep on top: result click, Ctrl+C, Ctrl+V, whole-pixel shrink fits cleanly.
             page.evaluate("setState('Keep on top')")
             page.locator(".res").click()
-            page.wait_for_timeout(300)
+            page.clock.run_for(300)
             self.assertEqual(page.locator(".expr").inner_text().strip(), copy_label)
             self.assertTrue(page.evaluate("(() => { const e = document.querySelector('.expr'); const fs = parseFloat(getComputedStyle(e).fontSize); return Number.isInteger(fs) && fs >= 11 && fs <= 15 && e.scrollWidth <= e.clientWidth; })()"))
             page.keyboard.press("Escape")
             self.assertEqual(page.locator(".res").inner_text().strip(), "1,435.20")
             page.keyboard.press("Control+v")
-            page.wait_for_timeout(300)
+            page.clock.run_for(300)
             self.assertEqual(page.locator(".expr").inner_text().strip(), paste_label)
             self.assertTrue(page.evaluate("(() => { const e = document.querySelector('.expr'); const fs = parseFloat(getComputedStyle(e).fontSize); return Number.isInteger(fs) && fs >= 11 && fs <= 15 && e.scrollWidth <= e.clientWidth; })()"))
             page.keyboard.press("Escape")

@@ -75,6 +75,41 @@ class Window(unittest.TestCase):
                 self.assertFalse(np.array_equal(frames['clipboard-pending'], frames['clipboard-pending-paste']))
                 self.assertFalse(np.array_equal(frames['clipboard-pending'], frames['copied']))
                 self.assertFalse(np.array_equal(frames['clipboard-pending'], frames['copy-failed']))
+                # Verify real Windows pending copy and paste renders across every remaining view.
+                for view, pad_y in (('scientific-preview', 180), ('scientific-error', 180),
+                                    ('programmer', 260), ('programmer-bits', 260), ('keep-on-top', 180)):
+                    base_out = Path(temp) / f'{view}-base-{theme}'
+                    invoke(base_out, view, theme)
+                    with Image.open(base_out / f'{view}-{theme}.png') as frame:
+                        view_base = np.array(frame.convert('RGB'))
+                    pend_frames = {}
+                    for op, pstate, expected in (
+                        ('copy', 'clipboard-pending', 'Copying\u2026 Press Esc to cancel'),
+                        ('paste', 'clipboard-pending-paste', 'Pasting\u2026 Press Esc to cancel'),
+                    ):
+                        p_out = Path(temp) / f'{view}-pend-{op}-{theme}'
+                        native.launch(
+                            [native.windows_path(CAPTURE), '--design-state', view, '--theme', theme,
+                             '--pending', op, '--out', native.windows_path(p_out)],
+                            True, 12,
+                        )
+                        p_layout = json.loads((p_out / 'layout.json').read_text(encoding='utf-8'))[pstate]
+                        line = next(item for item in p_layout['items'] if item.get('text') == expected)
+                        self.assertGreaterEqual(line['type'][0], 11)
+                        self.assertLessEqual(line['type'][0], 15)
+                        self.assertEqual(line['type'][1], 400)
+                        x0, y0, w_box, h_box = [int(round(v)) for v in line['box']]
+                        with Image.open(p_out / f'{pstate}-{theme}.png') as frame:
+                            p_arr = np.array(frame.convert('RGB'))
+                        self.assertGreater(
+                            np.count_nonzero(p_arr[y0:y0 + h_box, x0:x0 + w_box] != view_base[y0:y0 + h_box, x0:x0 + w_box]),
+                            15, f'{view} {op} {theme} did not paint pending cue',
+                        )
+                        self.assertTrue(np.array_equal(p_arr[pad_y:], view_base[pad_y:]),
+                                        f'{view} {op} {theme} moved keypad rows')
+                        pend_frames[op] = p_arr
+                    self.assertFalse(np.array_equal(pend_frames['copy'], pend_frames['paste']),
+                                     f'{view} {theme} copy and paste frames identical')
             # Verify copied-state capture does not depend on host GetClipboardSequenceNumber() != 0.
             sdk_tools = str(native.sdk_tools())
             if sdk_tools not in sys.path:

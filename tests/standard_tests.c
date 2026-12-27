@@ -7480,17 +7480,34 @@ static void clipboard_pending_indicator_tests(void) {
         clock_ms += 250u;
         w.tick(&w);
         TEST(clipboard_pending_indicator(&a) && !calculator_enabled(&a, EXPR_ROW));
-        uint32_t *pe = NULL;
-        TEST(s40_paint_canvas(&w, &pe, &pw, &ph));
-        TEST(s40_find_body_text(&a, kCopyCue));
-        calc_free(pe);
-        w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .pointer_id = 9, .x = 80, .y = 82,
-                                .mouse_button = IM_MOUSE_BUTTON_PRIMARY});
-        w.event(&w, &(im_event){.kind = IM_POINTER_UP, .pointer_id = 9, .x = 80, .y = 82,
-                                .mouse_button = IM_MOUSE_BUTTON_PRIMARY});
-        TEST(a.sci.error == err_code && a.sci.caret == err_caret && a.sci.error_pos == err_pos);
-        key(&w, 27, 0);
-        TEST(!clipboard_pending(&a) && a.sci.error == err_code && a.sci.caret == err_caret && a.sci.error_pos == err_pos);
+        {
+            uint32_t *pe = NULL, *pb = NULL;
+            TEST(s40_paint_canvas(&w, &pe, &pw, &ph));
+            const RowItem *item = s40_find_body_item(&a, kCopyCue);
+            TEST(item != NULL && item->size > 0);
+            int ix0 = item->x / IM_ONE, iy0 = item->y / IM_ONE;
+            int ix1 = (item->x + item->width) / IM_ONE, iy1 = (item->y + item->height) / IM_ONE;
+            int inset = (9 * a.dpi + 48) / 96;
+            int space = (item->width / IM_ONE) - 2 * inset;
+            im_text_style st = calculator_style(&a, 400, true);
+            st.font_size = item->size * IM_ONE;
+            im_text_layout lay = {0};
+            TEST(im_text_layout_build(&lay, im_host_allocator(&a.host), kCopyCue, txt_len(kCopyCue), &st));
+            TEST(lay.glyph_count >= 20 && lay.width <= space * IM_ONE && lay.height <= item->height);
+            im_text_layout_destroy(&lay);
+            w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .pointer_id = 9, .x = 80, .y = 82,
+                                    .mouse_button = IM_MOUSE_BUTTON_PRIMARY});
+            w.event(&w, &(im_event){.kind = IM_POINTER_UP, .pointer_id = 9, .x = 80, .y = 82,
+                                    .mouse_button = IM_MOUSE_BUTTON_PRIMARY});
+            TEST(a.sci.error == err_code && a.sci.caret == err_caret && a.sci.error_pos == err_pos);
+            key(&w, 27, 0);
+            TEST(!clipboard_pending(&a) && a.sci.error == err_code && a.sci.caret == err_caret && a.sci.error_pos == err_pos);
+            a.notice = NULL;
+            TEST(s40_paint_canvas(&w, &pb, &pw, &ph));
+            TEST(s40_diff_px(pe, pb, pw, ph, ix0, iy0, ix1, iy1) > 15);
+            calc_free(pe);
+            calc_free(pb);
+        }
 
         /* Finding 9: interrupting error-hint drag at 250 ms clears down == RESULT so release does not clear error. */
         a.overflow = 80 * IM_ONE;
@@ -7596,21 +7613,80 @@ static void clipboard_pending_indicator_tests(void) {
                 s40_verify_pending_render(&w, want, true);
             }
         }
-        /* Programmer Bits view. */
+        /* Scientific live preview copy and paste pixels + restoration. */
+        TEST(calculator_switch(&w, SCIENTIFIC_PAGE));
+        key(&w, 27, 0);
+        a.live_preview = true;
+        type(&w, "1+2+3+4+5+6+7+8+9+10");
+        TEST(!a.sci.finished && !a.sci.error && a.expression[0]);
+        char prev_snap[256];
+        txt_set(prev_snap, sizeof prev_snap, a.expression);
+        for (int op = 0; op < 2; op++) {
+            busy_attempts = 100;
+            key(&w, op ? 'V' : 'C', IM_MOD_CTRL);
+            clock_ms += 250u;
+            w.tick(&w);
+            s40_verify_pending_render(&w, op ? kPasteCue : kCopyCue, true);
+            TEST(!a.sci.finished && !a.sci.error && txt_eq(a.expression, prev_snap));
+        }
+
+        /* Scientific error copy and paste pixels + restoration. */
+        key(&w, 27, 0);
+        type(&w, "sin(30+)+2^3=");
+        TEST(a.sci.error != 0 && a.sci.has_error_pos);
+        int se_code = a.sci.error;
+        size_t se_caret = a.sci.caret, se_pos = a.sci.error_pos;
+        for (int op = 0; op < 2; op++) {
+            busy_attempts = 100;
+            key(&w, op ? 'V' : 'C', IM_MOD_CTRL);
+            clock_ms += 250u;
+            w.tick(&w);
+            s40_verify_pending_render(&w, op ? kPasteCue : kCopyCue, true);
+            TEST(a.sci.error == se_code && a.sci.caret == se_caret && a.sci.error_pos == se_pos);
+        }
+
+        /* Programmer Bits view copy and paste pixels. */
         TEST(calculator_switch(&w, PROGRAMMER_PAGE));
         click(&w, PROG_VIEW_BITS);
+        for (int op = 0; op < 2; op++) {
+            busy_attempts = 100;
+            key(&w, op ? 'V' : 'C', IM_MOD_CTRL);
+            clock_ms += 250u;
+            w.tick(&w);
+            s40_verify_pending_render(&w, op ? kPasteCue : kCopyCue, true);
+        }
+        /* Gap 2: Programmer base-row Copy dispatched via context menu key (HEX) and right-click (DEC). */
+        a.focus = PROG_BASE_HEX;
+        key(&w, 0x5d, 0);
+        TEST(a.prog_ui.menu && a.prog_ui.menu->menu.depth == 1 &&
+             a.prog_ui.menu->kind == PROG_MENU_BASE_COPY && a.prog_ui.menu->copy_base == 16);
         busy_attempts = 100;
-        key(&w, 'C', IM_MOD_CTRL);
-        clock_ms += 250u;
-        w.tick(&w);
-        s40_verify_pending_render(&w, kCopyCue, true);
-        /* Programmer base-row copy entry path. */
-        busy_attempts = 100;
-        TEST(programmer_copy_base_row(&w, 16));
+        key(&w, 13, 0);
+        TEST(clipboard_pending(&a) && (!a.prog_ui.menu || a.prog_ui.menu->menu.depth == 0));
         clock_ms += 250u;
         w.tick(&w);
         TEST(clipboard_pending_indicator(&a) && txt_eq(clipboard_pending_indicator(&a), kCopyCue));
         s40_verify_pending_render(&w, kCopyCue, true);
+        {
+            PadRect db = {0};
+            TEST(calculator_bounds(&a, PROG_BASE_DEC, &db));
+            int dx = db.x + db.w / 2, dy = db.y + db.h / 2;
+            w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .pointer_id = 20, .x = dx, .y = dy,
+                                    .pointer_kind = IM_POINTER_KIND_MOUSE,
+                                    .mouse_button = IM_MOUSE_BUTTON_SECONDARY});
+            w.event(&w, &(im_event){.kind = IM_POINTER_UP, .pointer_id = 20, .x = dx, .y = dy,
+                                    .pointer_kind = IM_POINTER_KIND_MOUSE,
+                                    .mouse_button = IM_MOUSE_BUTTON_SECONDARY});
+            TEST(a.prog_ui.menu && a.prog_ui.menu->menu.depth == 1 &&
+                 a.prog_ui.menu->kind == PROG_MENU_BASE_COPY && a.prog_ui.menu->copy_base == 10);
+            busy_attempts = 100;
+            key(&w, 13, 0);
+            TEST(clipboard_pending(&a) && (!a.prog_ui.menu || a.prog_ui.menu->menu.depth == 0));
+            clock_ms += 250u;
+            w.tick(&w);
+            TEST(clipboard_pending_indicator(&a) && txt_eq(clipboard_pending_indicator(&a), kCopyCue));
+            s40_verify_pending_render(&w, kCopyCue, true);
+        }
 
         /* History and Memory pane Copy entry paths. */
         TEST(calculator_switch(&w, STANDARD_PAGE));
@@ -7645,14 +7721,40 @@ static void clipboard_pending_indicator_tests(void) {
             w.tick(&w);
             s40_verify_pending_render(&w, op ? kPasteCue : kCopyCue, true);
         }
-        /* DPI 96..288 x text_scale 100..225% on BOTH SMALL_PAGE and STANDARD_PAGE. */
+        /* DPI 96..288 x text_scale 100..225% across Small, Standard, Scientific (preview+error), and Programmer (Keypad+Bits). */
         static const int dpis[4] = {96, 144, 192, 288};
         static const uint32_t scales[4] = {100, 150, 200, 225};
-        for (int mode = 0; mode < 2; mode++) {
-            bool is_small = mode == 0;
-            int base_w = is_small ? 248 : pages[STANDARD_PAGE].width;
-            int base_h = is_small ? 305 : pages[STANDARD_PAGE].height;
-            if (!is_small) TEST(calculator_small(&w, false));
+        for (int mode = 0; mode < 6; mode++) {
+            int base_w = 0, base_h = 0;
+            if (mode == 0) {
+                base_w = 248;
+                base_h = 305;
+            } else if (mode == 1) {
+                TEST(calculator_small(&w, false));
+                base_w = pages[STANDARD_PAGE].width;
+                base_h = pages[STANDARD_PAGE].height;
+            } else if (mode == 2) {
+                TEST(calculator_switch(&w, SCIENTIFIC_PAGE));
+                key(&w, 27, 0);
+                a.live_preview = true;
+                type(&w, "1+2+3+4+5+6+7+8+9+10");
+                base_w = pages[SCIENTIFIC_PAGE].width;
+                base_h = pages[SCIENTIFIC_PAGE].height;
+            } else if (mode == 3) {
+                key(&w, 27, 0);
+                type(&w, "sin(30+)+2^3=");
+                base_w = pages[SCIENTIFIC_PAGE].width;
+                base_h = pages[SCIENTIFIC_PAGE].height;
+            } else if (mode == 4) {
+                TEST(calculator_switch(&w, PROGRAMMER_PAGE));
+                click(&w, PROG_VIEW_KEYS);
+                base_w = pages[PROGRAMMER_PAGE].width;
+                base_h = pages[PROGRAMMER_PAGE].height;
+            } else {
+                click(&w, PROG_VIEW_BITS);
+                base_w = pages[PROGRAMMER_PAGE].width;
+                base_h = pages[PROGRAMMER_PAGE].height;
+            }
             for (int di = 0; di < 4; di++) {
                 a.dpi = dpis[di];
                 a.width = base_w * dpis[di] / 96;
@@ -7671,6 +7773,7 @@ static void clipboard_pending_indicator_tests(void) {
         a.width = pages[STANDARD_PAGE].width;
         a.height = pages[STANDARD_PAGE].height;
         a.row.text_scale = 100;
+        TEST(calculator_switch(&w, STANDARD_PAGE));
         a.host.appearance = appearance;
         a.host.transparency_enabled = transparency;
         for (int hci = 0; hci < 4; hci++) {
