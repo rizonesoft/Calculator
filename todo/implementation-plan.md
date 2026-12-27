@@ -92,7 +92,7 @@ Sections: 14 | Checklist items: 50
 | [x]    | D01 T02 §35 | Busy clipboard async retry                           | display-session | 4     |
 | [x]    | D01 T02 §36 | Scientific diagnostic error hints                    | display-session | 4     |
 | [x]    | D01 T02 §37 | Programmer carry indicator                           | display-session | 3     |
-| [ ]    | D01 T02 §38 | Programmer persistent shift mode                     | display-session | 4     |
+| [x]    | D01 T02 §38 | Programmer persistent shift mode                     | display-session | 4     |
 | [ ]    | D01 T02 §39 | Scientific undo and redo commands                    | display-session | 4     |
 | [ ]    | D01 T02 §40 | Pending clipboard retry indicator                    | display-session | 3     |
 | [ ]    | D01 T02 §41 | Cause-specific clipboard paste refusal notices       | display-session | 3     |
@@ -101,6 +101,6 @@ Sections: 14 | Checklist items: 50
 | [ ]    | D01 T02 §43 | Host comparative benchmark against Qalculate!        | operator        | 3     |
 | [ ]    | D01 T02 §44 | Direct pointer and touch single-bit rotate discovery | operator        | 3     |
 
-Progress: 34/60 verified sections, 8 withdrawn, 5 ready to run now.
+Progress: 35/60 verified sections, 8 withdrawn, 4 ready to run now.
 
-Checklist: 220/341 items completed (includes Commit items).
+Checklist: 221/341 items completed (includes Commit items).
