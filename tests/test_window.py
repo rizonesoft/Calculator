@@ -110,6 +110,39 @@ class Window(unittest.TestCase):
                         pend_frames[op] = p_arr
                     self.assertFalse(np.array_equal(pend_frames['copy'], pend_frames['paste']),
                                      f'{view} {theme} copy and paste frames identical')
+                    if theme == 'dark':
+                        b200_out = Path(temp) / f'{view}-base-200-{theme}'
+                        b200_out.mkdir()
+                        native.launch(
+                            [native.windows_path(CAPTURE), '--design-state', view, '--theme', theme,
+                             '--scale', '200', '--out', native.windows_path(b200_out)],
+                            True, 12,
+                        )
+                        with Image.open(b200_out / f'{view}-{theme}.png') as frame:
+                            base_200 = np.array(frame.convert('RGB'))
+                        pend_200 = {}
+                        for op, pstate in (('copy', 'clipboard-pending'), ('paste', 'clipboard-pending-paste')):
+                            p200_out = Path(temp) / f'{view}-pend-{op}-200-{theme}'
+                            p200_out.mkdir()
+                            native.launch(
+                                [native.windows_path(CAPTURE), '--design-state', view, '--theme', theme,
+                                 '--scale', '200', '--pending', op, '--out', native.windows_path(p200_out)],
+                                True, 12,
+                            )
+                            with Image.open(p200_out / f'{pstate}-{theme}.png') as frame:
+                                arr_200 = np.array(frame.convert('RGB'))
+                            self.assertGreater(
+                                np.count_nonzero(
+                                    arr_200[y0 * 2:(y0 + h_box) * 2, x0 * 2:(x0 + w_box) * 2]
+                                    != base_200[y0 * 2:(y0 + h_box) * 2, x0 * 2:(x0 + w_box) * 2]
+                                ),
+                                30, f'{view} {op} 200% did not paint pending cue',
+                            )
+                            self.assertTrue(np.array_equal(arr_200[pad_y * 2:], base_200[pad_y * 2:]),
+                                            f'{view} {op} 200% moved keypad rows')
+                            pend_200[op] = arr_200
+                        self.assertFalse(np.array_equal(pend_200['copy'], pend_200['paste']),
+                                         f'{view} 200% copy and paste frames identical')
             # Verify copied-state capture does not depend on host GetClipboardSequenceNumber() != 0.
             sdk_tools = str(native.sdk_tools())
             if sdk_tools not in sys.path:

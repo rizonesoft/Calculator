@@ -7761,11 +7761,13 @@ static void clipboard_pending_indicator_tests(void) {
                 a.height = base_h * dpis[di] / 96;
                 for (int si = 0; si < 4; si++) {
                     a.row.text_scale = scales[si];
-                    busy_attempts = 100;
-                    key(&w, 'C', IM_MOD_CTRL);
-                    clock_ms += 250u;
-                    w.tick(&w);
-                    s40_verify_pending_render(&w, kCopyCue, true);
+                    for (int op = 0; op < 2; op++) {
+                        busy_attempts = 100;
+                        key(&w, op ? 'V' : 'C', IM_MOD_CTRL);
+                        clock_ms += 250u;
+                        w.tick(&w);
+                        s40_verify_pending_render(&w, op ? kPasteCue : kCopyCue, true);
+                    }
                 }
             }
         }
