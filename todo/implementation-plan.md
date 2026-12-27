@@ -91,7 +91,7 @@ Sections: 13 | Checklist items: 46
 | [x]    | D01 T02 §34 | Scientific multilevel undo and redo               | display-session | 3     |
 | [x]    | D01 T02 §35 | Busy clipboard async retry                        | display-session | 4     |
 | [x]    | D01 T02 §36 | Scientific diagnostic error hints                 | display-session | 4     |
-| [ ]    | D01 T02 §37 | Programmer carry indicator                        | display-session | 3     |
+| [x]    | D01 T02 §37 | Programmer carry indicator                        | display-session | 3     |
 | [ ]    | D01 T02 §38 | Programmer persistent shift mode                  | display-session | 3     |
 | [ ]    | D01 T02 §39 | Scientific undo and redo commands                 | display-session | 4     |
 | [ ]    | D01 T02 §40 | Pending clipboard retry indicator                 | display-session | 3     |
@@ -100,6 +100,6 @@ Sections: 13 | Checklist items: 46
 | [ ]    | D01 T02 §42 | Scientific combined exact and approximate preview | operator        | 3     |
 | [ ]    | D01 T02 §43 | Host comparative benchmark against Qalculate!     | operator        | 3     |
 
-Progress: 33/59 verified sections, 8 withdrawn, 6 ready to run now.
+Progress: 34/59 verified sections, 8 withdrawn, 5 ready to run now.
 
-Checklist: 216/337 items completed (includes Commit items).
+Checklist: 217/337 items completed (includes Commit items).
