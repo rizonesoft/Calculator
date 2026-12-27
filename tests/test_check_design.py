@@ -851,6 +851,55 @@ class Compare(unittest.TestCase):
                     }""", [cx, cy, ptype])
                     self.assertEqual(page.locator("[role=tooltip]").count(), 0)
                     self.assertEqual(page.evaluate("S.sciUndo.length"), undo_depth)
+                    if label_name == "Undo":
+                        self.assertFalse(page.evaluate("!!document.querySelector('.nav button[aria-label=\"Undo\"]')?._lp"))
+                        # After pointercancel, Tab to Undo and Enter executes Undo on first press, then Tab to Redo + Space restores.
+                        page.evaluate("document.activeElement?.blur?.()")
+                        found_undo = False
+                        for _ in range(20):
+                            page.keyboard.press("Tab")
+                            if page.evaluate("document.activeElement?.getAttribute('aria-label')") == "Undo":
+                                found_undo = True
+                                break
+                        self.assertTrue(found_undo)
+                        page.keyboard.press("Enter")
+                        self.assertEqual(page.evaluate("S.sciUndo.length"), undo_depth - 1)
+                        found_redo = False
+                        for _ in range(20):
+                            page.keyboard.press("Tab")
+                            if page.evaluate("document.activeElement?.getAttribute('aria-label')") == "Redo":
+                                found_redo = True
+                                break
+                        self.assertTrue(found_redo)
+                        page.keyboard.press("Space")
+                        self.assertEqual(page.evaluate("S.sciUndo.length"), undo_depth)
+                        # After Escape during hold with NO release click, Tab to Undo + Enter still executes immediately.
+                        page.evaluate("""([x, y, pt]) => {
+                            document.querySelector('.nav').dispatchEvent(new PointerEvent('pointerdown', {clientX:x, clientY:y, pointerType:pt, bubbles:true}));
+                        }""", [cx, cy, ptype])
+                        page.wait_for_timeout(480)
+                        self.assertEqual(page.locator("[role=tooltip]").count(), 1)
+                        page.keyboard.press("Escape")
+                        self.assertEqual(page.locator("[role=tooltip]").count(), 0)
+                        page.evaluate("document.activeElement?.blur?.()")
+                        found_undo = False
+                        for _ in range(20):
+                            page.keyboard.press("Tab")
+                            if page.evaluate("document.activeElement?.getAttribute('aria-label')") == "Undo":
+                                found_undo = True
+                                break
+                        self.assertTrue(found_undo)
+                        page.keyboard.press("Enter")
+                        self.assertEqual(page.evaluate("S.sciUndo.length"), undo_depth - 1)
+                        found_redo = False
+                        for _ in range(20):
+                            page.keyboard.press("Tab")
+                            if page.evaluate("document.activeElement?.getAttribute('aria-label')") == "Redo":
+                                found_redo = True
+                                break
+                        self.assertTrue(found_redo)
+                        page.keyboard.press("Space")
+                        self.assertEqual(page.evaluate("S.sciUndo.length"), undo_depth)
             # Subsequent normal click on Undo still works cleanly.
             undo_btn.click()
             self.assertEqual(page.evaluate("S.sciUndo.length"), undo_depth - 1)
