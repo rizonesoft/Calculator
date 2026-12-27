@@ -287,7 +287,7 @@ class Compare(unittest.TestCase):
             # Asr on 0x80 signed BYTE: 0x80 Asr 1 -> 0xC0, Carry 0; repeated = -> 0xE0, Carry 0.
             page.evaluate("run('C'); S.p.signed=true; S.p.bits=8; S.p.base=16; for (const k of ['8','0']) run(k);")
             page.locator("button[data-k='\u00bb']").click(button="right")
-            page.get_by_role("menuitem", name="Arithmetic right shift").click()
+            page.get_by_role("menuitem", name="Arithmetic shift right").click()
             page.evaluate("run('1'); run('=');")
             self.assertEqual(page.locator(".res").inner_text().strip(), "C0")
             self.assertEqual(carry.inner_text().strip(), "Carry 0")
@@ -380,8 +380,8 @@ class Compare(unittest.TestCase):
                 self.assertFalse(overlap(boxes["carry"], boxes[k]), f"carry overlaps {k}")
             self.assertGreaterEqual(boxes["carry"]["t"], boxes["bits"]["b"])
             page.evaluate("render();")
-            # Round 1 Finding 10: Shift+F10 focuses menuitem, ArrowDown+Enter selects RCL, Escape restores focus.
-            page.evaluate("run('C'); Object.assign(S.p,{bits:8,signed:false,base:16}); for (const k of ['F','F','+','1','=']) run(k);")
+            # Round 1 Finding 10: Shift+F10 focuses checked menuitem, ArrowDown+Enter selects RCL, Escape restores focus.
+            page.evaluate("run('C'); Object.assign(S.p,{bits:8,signed:false,base:16,shiftArith:false,rotateCarry:false}); for (const k of ['F','F','+','1','=']) run(k);")
             rol = page.locator("button[data-k='ROL']")
             rol.focus()
             page.keyboard.press("Shift+F10")
@@ -428,6 +428,127 @@ class Compare(unittest.TestCase):
             page.evaluate("navpane();")
             page.locator(".navpane button", has_text="Scientific").click()
             self.assertEqual(page.evaluate("S.mode"), "Scientific")
+            browser.close()
+
+    def test_programmer_shift_negative_mutations(self):
+        state = "programmer-shift"
+        layout = self.layouts[state]
+        frame = np.asarray(self.check.Image.open(self.check.FRAMES / f"{state}-dark.png").convert("RGB"))
+        self.assertIsNone(self.check.compare_frame(frame, frame, layout))
+        for label in ("ASR", "RCL", "RCR"):
+            with self.subTest(label=label):
+                item = next(i for i in layout["items"] if i.get("text") == label)
+                x, y, w, h = (int(round(v)) for v in item["box"])
+                bg = np.median(frame[y + 4:y + 10, x + 4:x + w - 4].reshape(-1, 3), axis=0)
+                erased = frame.copy()
+                erased[y + 10:y + h - 10, x + 6:x + w - 6] = bg
+                self.assertIsNotNone(self.check.compare_frame(frame, erased, layout))
+                displaced = erased.copy()
+                src = frame[y + 10:y + h - 10, x + 6:x + w - 20].copy()
+                displaced[y + 10:y + h - 10, x + 20:x + w - 6] = src
+                self.assertIsNotNone(self.check.compare_frame(frame, displaced, layout))
+
+    @unittest.skipUnless(importlib.util.find_spec("playwright"), "needs Playwright")
+    def test_programmer_shift_html_interactive(self):
+        from playwright.sync_api import sync_playwright
+        page_path = (ROOT / "design/calculator.html").as_uri()
+        with sync_playwright() as play:
+            browser = play.chromium.launch(args=["--disable-lcd-text", "--font-render-hinting=none"])
+            page = browser.new_page(viewport={"width": 1000, "height": 1000})
+            page.goto(page_path)
+            page.evaluate("go('Programmer'); S.hist=[]; S.mem=[]; Object.assign(S.p,{v:0n,a:null,op:'',lastOp:'',lastB:0n,base:16,bits:8,signed:false,view:'keys',fresh:true,afterOp:false,carry:false,shiftArith:false,rotateCarry:false}); render();")
+            # Default labels and radio hints.
+            k9 = page.locator("button[data-k='\u00bb']")
+            k30 = page.locator("button[data-k='ROL']")
+            k31 = page.locator("button[data-k='ROR']")
+            self.assertEqual(k9.inner_text().strip(), "\u00bb")
+            self.assertEqual(k30.inner_text().strip(), "ROL")
+            self.assertEqual(k31.inner_text().strip(), "ROR")
+            k9.click(button="right")
+            self.assertIn("LSR \u00b7 F3", page.get_by_role("menuitem", name="Logical shift right").inner_text())
+            self.assertIn("ASR \u00b7 F3", page.get_by_role("menuitem", name="Arithmetic shift right").inner_text())
+            page.get_by_role("menuitem", name="Arithmetic shift right").click()
+            self.assertTrue(page.evaluate("S.p.shiftArith"))
+            self.assertEqual(k9.inner_text().strip(), "ASR")
+            self.assertEqual(k9.get_attribute("aria-label"), "Arithmetic shift right")
+            # One-click repeated ASR without reopening menu.
+            page.evaluate("run('C'); for (const k of ['8','0']) run(k);")
+            self.assertTrue(page.evaluate("S.p.shiftArith"))
+            k9.click()
+            page.evaluate("run('1'); run('=');")
+            self.assertEqual(page.locator(".res").inner_text().strip(), "C0")
+            # Reselecting already-checked radio item still executes.
+            k9.click(button="right")
+            page.get_by_role("menuitem", name="Arithmetic shift right").click()
+            page.evaluate("run('1'); run('=');")
+            self.assertEqual(page.locator(".res").inner_text().strip(), "E0")
+            # Coupled ROL/ROR <-> RCL/RCR mode and radio hints + 1-bit rotate menu items.
+            k30.click(button="right")
+            self.assertIn("ROL \u00b7 F4", page.locator(".fly [role=menuitem]").nth(0).inner_text())
+            self.assertIn("RCL \u00b7 F4", page.locator(".fly [role=menuitem]").nth(1).inner_text())
+            self.assertIn("Ctrl+Shift+L", page.locator(".fly [role=menuitem]").nth(2).inner_text())
+            page.get_by_role("menuitem", name="Rotate left through carry").click()
+            self.assertTrue(page.evaluate("S.p.rotateCarry"))
+            self.assertEqual(k30.inner_text().strip(), "RCL")
+            self.assertEqual(k31.inner_text().strip(), "RCR")
+            # Escape cancels menu without changing mode.
+            k31.click(button="right")
+            self.assertIn("RCR \u00b7 F4", page.locator(".fly [role=menuitem]").nth(1).inner_text())
+            self.assertIn("Ctrl+Shift+R", page.locator(".fly [role=menuitem]").nth(2).inner_text())
+            page.keyboard.press("Escape")
+            self.assertTrue(page.evaluate("S.p.rotateCarry"))
+            # F3/F4 during pending op relabels without mutating pending op; pending ring never aliases mismatched mode.
+            page.evaluate("run('C'); S.p.shiftArith=false; S.p.rotateCarry=false; for (const k of ['8','0']) run(k); render();")
+            k9.click()
+            self.assertTrue(k9.evaluate("el => el.classList.contains('pend')"))
+            page.keyboard.press("F3")
+            self.assertTrue(page.evaluate("S.p.shiftArith"))
+            self.assertEqual(k9.inner_text().strip(), "ASR")
+            self.assertFalse(k9.evaluate("el => el.classList.contains('pend')"))
+            page.evaluate("run('1'); run('=');")
+            self.assertEqual(page.locator(".res").inner_text().strip(), "40")  # logical shift preserved
+            # Next click uses ASR.
+            page.evaluate("run('C'); for (const k of ['8','0']) run(k);")
+            k9.click()
+            page.evaluate("run('1'); run('=');")
+            self.assertEqual(page.locator(".res").inner_text().strip(), "C0")
+            # F4 toggle non-mutating.
+            page.keyboard.press("F4")
+            self.assertTrue(page.evaluate("S.p.rotateCarry"))
+            self.assertEqual(k30.inner_text().strip(), "RCL")
+            self.assertEqual(k31.inner_text().strip(), "RCR")
+            # Ctrl+Shift+L / Ctrl+Shift+R single-bit rotate through carry (idle + pending 10+2 + pending 8/0 error stop).
+            page.evaluate("run('C'); Object.assign(S.p,{bits:8,signed:false,base:16,carry:false}); run('8'); run('0');")
+            page.keyboard.press("Control+Shift+L")
+            self.assertEqual(page.locator(".res").inner_text().strip(), "0")
+            self.assertEqual(page.locator(".prow .carry").inner_text().strip(), "Carry 1")
+            self.assertTrue(page.evaluate("S.p.shiftArith && S.p.rotateCarry"))
+            page.keyboard.press("Control+Shift+R")
+            self.assertEqual(page.locator(".res").inner_text().strip(), "80")
+            self.assertEqual(page.locator(".prow .carry").inner_text().strip(), "Carry 0")
+            # Pending 10 + 2 -> Ctrl+Shift+L evaluates 12, then RCL 1 -> 24.
+            page.evaluate("run('C'); Object.assign(S.p,{bits:8,signed:false,base:16,carry:false}); for (const k of ['1','0','+','2']) run(k);")
+            page.keyboard.press("Control+Shift+L")
+            self.assertEqual(page.locator(".res").inner_text().strip(), "24")
+            self.assertTrue(page.evaluate("S.p.shiftArith && S.p.rotateCarry"))
+            # Pending 8 / 0 -> Ctrl+Shift+L stops on div-by-zero without injecting 1.
+            page.evaluate("run('C'); Object.assign(S.p,{bits:8,signed:false,base:16,carry:false}); for (const k of ['8','\u00f7','0']) run(k);")
+            page.keyboard.press("Control+Shift+L")
+            self.assertEqual(page.locator(".res").inner_text().strip(), "Cannot divide by zero")
+            # Unified error-state refusal: F3/F4 ignored and preferences preserved across recovery.
+            page.keyboard.press("F3")
+            page.keyboard.press("F4")
+            self.assertTrue(page.evaluate("S.p.shiftArith && S.p.rotateCarry"))
+            k30.click(button="right")
+            self.assertTrue(page.get_by_role("menuitem", name="Rotate left 1 bit through carry").is_disabled())
+            page.keyboard.press("Escape")
+            page.evaluate("run('C');")
+            self.assertTrue(page.evaluate("S.p.shiftArith && S.p.rotateCarry"))
+            # Bits view refuses F3/F4 with quiet notice on secondary expression line.
+            page.get_by_role("button", name="Bits", exact=True).click()
+            page.keyboard.press("F3")
+            self.assertEqual(page.locator(".expr").inner_text().strip(), "Switch to Keypad to change shift mode")
+            self.assertTrue(page.evaluate("S.p.shiftArith && S.p.rotateCarry"))
             browser.close()
 
 

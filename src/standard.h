@@ -115,6 +115,8 @@ typedef struct {
 
 typedef struct {
     bool bits_view;
+    bool shift_arithmetic;
+    bool rotate_carry;
     int extra_prog;
     int row_h;
     int strip_h;

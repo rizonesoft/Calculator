@@ -18,7 +18,7 @@ typedef struct {
     Converter converter;
     StorePage page;
     int theme; /* system, light, dark */
-    bool grouping, bits_view, shift_date, subtract, live_preview;
+    bool grouping, bits_view, shift_date, subtract, live_preview, prog_shift_arith, prog_rotate_carry;
     CalcDate dates[2];
     int years, months, days;
     size_t caret;               /* UTF-8 byte boundary */

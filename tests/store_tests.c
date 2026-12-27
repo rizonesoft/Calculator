@@ -899,6 +899,152 @@ static bool scientific_unfinished_store(void) {
     return true;
 }
 
+static uint32_t ps_crc(const uint8_t *p, size_t n) {
+    uint32_t crc = UINT32_MAX;
+    for (size_t i = 0; i < n; i++) {
+        crc ^= p[i];
+        for (int bit = 0; bit < 8; bit++)
+            crc = (crc >> 1) ^ ((crc & 1) ? 0xedb88320u : 0);
+    }
+    return ~crc;
+}
+
+static void ps_put_u32(uint8_t *p, uint32_t v) {
+    p[0] = (uint8_t)v;
+    p[1] = (uint8_t)(v >> 8);
+    p[2] = (uint8_t)(v >> 16);
+    p[3] = (uint8_t)(v >> 24);
+}
+
+static void ps_resign(uint8_t *buf, size_t len) {
+    ps_put_u32(buf + 8, (uint32_t)len);
+    ps_put_u32(buf + 12, ps_crc(buf + 16, len - 16));
+}
+
+static bool prog_shift_ext(void) {
+    Store *s = store_new();
+    CHECK(s && !s->prog_shift_arith && !s->prog_rotate_carry);
+
+    /* Default (false, false) omits EXT_PROG_SHIFT and equals a fresh encode. */
+    uint8_t *def = NULL;
+    size_t def_n = 0;
+    CHECK(store_encode(s, &def, &def_n) == STORE_OK && def && def_n >= 16);
+    static const uint8_t psh_tag[4] = {0x31, 0x48, 0x53, 0x50};
+    for (size_t i = 16; i + 4 <= def_n; i++) {
+        CHECK(memcmp(def + i, psh_tag, 4) != 0);
+    }
+
+    /* Absent-tag v1 payload decodes to (false, false). */
+    Store *leg = NULL;
+    CHECK(store_decode(def, def_n, &leg) == STORE_OK && leg);
+    CHECK(!leg->prog_shift_arith && !leg->prog_rotate_carry);
+    store_free(leg);
+
+    /* All 4 combinations round-trip, and reverting (true,true)->(false,false) matches def byte-for-byte. */
+    for (int mask = 0; mask < 4; mask++) {
+        s->prog_shift_arith = (mask & 1) != 0;
+        s->prog_rotate_carry = (mask & 2) != 0;
+        uint8_t *enc = NULL;
+        size_t enc_n = 0;
+        CHECK(store_encode(s, &enc, &enc_n) == STORE_OK);
+        if (mask == 0) {
+            CHECK(enc_n == def_n && memcmp(enc, def, def_n) == 0);
+        } else {
+            CHECK(enc_n == def_n + 9);
+            uint32_t tag = (uint32_t)enc[def_n] | ((uint32_t)enc[def_n + 1] << 8) |
+                           ((uint32_t)enc[def_n + 2] << 16) | ((uint32_t)enc[def_n + 3] << 24);
+            uint32_t len = (uint32_t)enc[def_n + 4] | ((uint32_t)enc[def_n + 5] << 8) |
+                           ((uint32_t)enc[def_n + 6] << 16) | ((uint32_t)enc[def_n + 7] << 24);
+            CHECK(tag == 0x50534831u && len == 1 && enc[def_n + 8] == (uint8_t)mask);
+        }
+        Store *rt = NULL;
+        CHECK(store_decode(enc, enc_n, &rt) == STORE_OK && rt);
+        CHECK(rt->prog_shift_arith == s->prog_shift_arith && rt->prog_rotate_carry == s->prog_rotate_carry);
+        CHECK(rt->extension_size == 0);
+        store_free(rt);
+        calc_free(enc);
+    }
+    s->prog_shift_arith = false;
+    s->prog_rotate_carry = false;
+    uint8_t *rev = NULL;
+    size_t rev_n = 0;
+    CHECK(store_encode(s, &rev, &rev_n) == STORE_OK && rev_n == def_n && memcmp(rev, def, def_n) == 0);
+    calc_free(rev);
+
+    /* Reject invalid values (4, 255), wrong lengths (0, 2), and duplicate EXT_PROG_SHIFT. */
+    uint8_t *bad = calc_alloc(def_n + 32);
+    CHECK(bad);
+    Store *out = NULL;
+    uint8_t bad_vals[2] = {4, 255};
+    for (int i = 0; i < 2; i++) {
+        memcpy(bad, def, def_n);
+        ps_put_u32(bad + def_n, 0x50534831u);
+        ps_put_u32(bad + def_n + 4, 1);
+        bad[def_n + 8] = bad_vals[i];
+        ps_resign(bad, def_n + 9);
+        out = NULL;
+        CHECK(store_decode(bad, def_n + 9, &out) == STORE_DAMAGED && !out);
+    }
+    /* Wrong length 0 */
+    memcpy(bad, def, def_n);
+    ps_put_u32(bad + def_n, 0x50534831u);
+    ps_put_u32(bad + def_n + 4, 0);
+    ps_resign(bad, def_n + 8);
+    CHECK(store_decode(bad, def_n + 8, &out) == STORE_DAMAGED && !out);
+    /* Wrong length 2 */
+    memcpy(bad, def, def_n);
+    ps_put_u32(bad + def_n, 0x50534831u);
+    ps_put_u32(bad + def_n + 4, 2);
+    bad[def_n + 8] = 1;
+    bad[def_n + 9] = 0;
+    ps_resign(bad, def_n + 10);
+    CHECK(store_decode(bad, def_n + 10, &out) == STORE_DAMAGED && !out);
+    /* Duplicate tag */
+    memcpy(bad, def, def_n);
+    ps_put_u32(bad + def_n, 0x50534831u);
+    ps_put_u32(bad + def_n + 4, 1);
+    bad[def_n + 8] = 1;
+    ps_put_u32(bad + def_n + 9, 0x50534831u);
+    ps_put_u32(bad + def_n + 13, 1);
+    bad[def_n + 17] = 2;
+    ps_resign(bad, def_n + 18);
+    CHECK(store_decode(bad, def_n + 18, &out) == STORE_DAMAGED && !out);
+    calc_free(bad);
+
+    /* Reject EXT_PROG_SHIFT smuggled inside opaque extensions on encode. */
+    uint8_t *opaque = calc_alloc(9);
+    CHECK(opaque);
+    ps_put_u32(opaque, 0x50534831u);
+    ps_put_u32(opaque + 4, 1);
+    opaque[8] = 1;
+    s->extensions = opaque;
+    s->extension_size = 9;
+    uint8_t *tmp = NULL;
+    size_t tmp_n = 0;
+    CHECK(store_encode(s, &tmp, &tmp_n) == STORE_DAMAGED && !tmp);
+    calc_free(opaque);
+
+    /* Reject STORE_EXTENSIONS budget overflow (STORE_LIMIT). */
+    size_t full_n = STORE_EXTENSIONS;
+    uint8_t *full = calc_alloc(full_n);
+    CHECK(full);
+    memset(full, 0, full_n);
+    ps_put_u32(full, 0x4F544831u); /* unknown opaque tag */
+    ps_put_u32(full + 4, (uint32_t)(full_n - 8));
+    s->extensions = full;
+    s->extension_size = full_n;
+    s->prog_shift_arith = true;
+    CHECK(store_encode(s, &tmp, &tmp_n) == STORE_LIMIT && !tmp);
+    s->extensions = NULL;
+    s->extension_size = 0;
+    calc_free(full);
+
+    calc_free(def);
+    store_free(s);
+    CHECK(calc_live_bytes() == 0);
+    return true;
+}
+
 int im_main(void) {
     int argc = 0;
     char **args = im_args(&argc);
@@ -911,7 +1057,7 @@ int im_main(void) {
         store_file_close(&file);
     } else if (argc == 1) {
         result = repeated_error() && lists() && resume() && converter() && refusal() && places_ext() &&
-                         scientific_unfinished_store()
+                         scientific_unfinished_store() && prog_shift_ext()
                      ? 0
                      : 1;
     }

@@ -38,7 +38,10 @@ static void ink(im_text *out, uint32_t color) {
 static const char *state_name(const Calculator *a) {
     if (a->result_menu && a->result_menu->menu.depth) return "result-menu";
     if (a->prog_ui.menu && a->prog_ui.menu->menu.depth) {
-        return a->prog_ui.menu->kind == PROG_MENU_WORD ? "programmer-word-menu" : "programmer-shift-menu";
+        if (a->prog_ui.menu->kind == PROG_MENU_WORD) return "programmer-word-menu";
+        if (a->prog_ui.menu->kind == PROG_MENU_ROL) return "programmer-rol-menu";
+        if (a->prog_ui.menu->kind == PROG_MENU_ROR) return "programmer-ror-menu";
+        return "programmer-shift-menu";
     }
     if (a->pane.open && !a->pane.docked) return "narrow-history";
     if (a->pane.open && a->pane.tab == PANE_TAB_MEMORY && a->pane.actions_index >= 0) return "memory-actions";
@@ -51,6 +54,8 @@ static const char *state_name(const Calculator *a) {
         a->expression[0])
         return "scientific-preview";
     if (a->page == SCIENTIFIC_PAGE && !a->sci.finished) return "scientific-edit";
+    if (a->page == PROGRAMMER_PAGE && (a->prog_ui.shift_arithmetic || a->prog_ui.rotate_carry) && !a->prog_ui.bits_view)
+        return "programmer-shift";
     if (a->page == PROGRAMMER_PAGE && a->prog.carry && !a->prog_ui.bits_view) return "programmer-carry";
     if (a->page == PROGRAMMER_PAGE && a->prog_ui.bits_view) return "programmer-bits";
     return a->caption.options.inactive ? "inactive-window" : pages[a->page].state;
@@ -373,6 +378,33 @@ static bool programmer_carry_example(im_window *w) {
     return a->prog.value == 0 && a->prog.carry && a->prog.base == 16 && a->prog.bits == 8 && !a->prog.is_signed;
 }
 
+static bool programmer_shift_example(im_window *w) {
+    Calculator *a = w->user;
+    for (int i = 0; i < 3; i++) {
+        w->event(w, &(im_event){.kind = IM_KEY_DOWN, .key = 113}); /* F2 -> BYTE */
+        w->event(w, &(im_event){.kind = IM_KEY_UP, .key = 113});
+    }
+    capture_click_key(w, PROG_SIGNED); /* Signed -> Unsigned */
+    if (!capture_type(w, "80")) return false;
+    if (!programmer_menu_open(w, PROG_MENU_SHIFT_RIGHT, 9, 0, true)) return false;
+    w->event(w, &(im_event){.kind = IM_KEY_DOWN, .key = 40});
+    w->event(w, &(im_event){.kind = IM_KEY_UP, .key = 40});
+    w->event(w, &(im_event){.kind = IM_KEY_DOWN, .key = 13});
+    w->event(w, &(im_event){.kind = IM_KEY_UP, .key = 13});
+    if (!capture_type(w, "1=")) return false;
+    if (!programmer_menu_open(w, PROG_MENU_ROL, 30, 0, true)) return false;
+    w->event(w, &(im_event){.kind = IM_KEY_DOWN, .key = 40});
+    w->event(w, &(im_event){.kind = IM_KEY_UP, .key = 40});
+    w->event(w, &(im_event){.kind = IM_KEY_DOWN, .key = 13});
+    w->event(w, &(im_event){.kind = IM_KEY_UP, .key = 13});
+    if (!capture_type(w, "1=")) return false;
+    capture_click_key(w, 9); /* ASR (persistent) */
+    return a->prog_ui.shift_arithmetic && a->prog_ui.rotate_carry &&
+           a->prog.pending == PROG_OP_SHR_ARITHMETIC && a->prog.after_op &&
+           a->prog.value == 0x80u && a->prog.carry && a->prog.base == 16 &&
+           a->prog.bits == 8 && !a->prog.is_signed && txt_eq(a->prog_ui.expr, "80 ASR");
+}
+
 /* --design-state <state> --theme light|dark [--scale <percent>] --out <folder> */
 static bool capture(int count, char **args) {
     bool alone = count == 9 && im_equal(args[5], "--scale");
@@ -395,11 +427,14 @@ static bool capture(int count, char **args) {
     bool sci_preview = im_equal(args[2], "scientific-preview");
     bool prog_bits = im_equal(args[2], "programmer-bits");
     bool prog_carry = im_equal(args[2], "programmer-carry");
+    bool prog_shift = im_equal(args[2], "programmer-shift");
     bool prog_word_menu = im_equal(args[2], "programmer-word-menu");
     bool prog_shift_menu = im_equal(args[2], "programmer-shift-menu");
+    bool prog_rol_menu = im_equal(args[2], "programmer-rol-menu");
+    bool prog_ror_menu = im_equal(args[2], "programmer-ror-menu");
     if (sci_edit || sci_error || sci_preview)
         page = SCIENTIFIC_PAGE;
-    else if (prog_bits || prog_carry || prog_word_menu || prog_shift_menu)
+    else if (prog_bits || prog_carry || prog_shift || prog_word_menu || prog_shift_menu || prog_rol_menu || prog_ror_menu)
         page = PROGRAMMER_PAGE;
     else
         while (!inactive && !menu && !copied && !failed && !hist_pane && !mem_pane && !narrow_hist &&
@@ -429,6 +464,7 @@ static bool capture(int count, char **args) {
          : page == SCIENTIFIC_PAGE ? scientific_example(&w)
          : prog_bits               ? programmer_bits_example(&w)
          : prog_carry              ? programmer_carry_example(&w)
+         : (prog_shift || prog_rol_menu) ? programmer_shift_example(&w)
          : page == PROGRAMMER_PAGE ? programmer_example(&w)
          : !standard_page(&a)      ? true
          : (mem_pane ? example_with_memory(&w) : example(&w)))) {
@@ -436,6 +472,10 @@ static bool capture(int count, char **args) {
             programmer_menu_open(&w, PROG_MENU_WORD, PROG_WORD_SIZE, 0, true);
         } else if (prog_shift_menu) {
             programmer_menu_open(&w, PROG_MENU_SHIFT_RIGHT, 9, 0, true);
+        } else if (prog_rol_menu) {
+            programmer_menu_open(&w, PROG_MENU_ROL, 30, 0, true);
+        } else if (prog_ror_menu) {
+            programmer_menu_open(&w, PROG_MENU_ROR, 31, 0, true);
         }
         if (narrow_hist) a.get_monitor = narrow_monitor;
         else if (hist_pane || mem_pane) a.get_monitor = wide_monitor;

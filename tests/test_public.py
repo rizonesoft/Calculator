@@ -69,14 +69,14 @@ WINDOW = {  # keys of docs/guide/keys.md, what they do, and the words of src/ th
 HEADS = {'docs/guide/standard.md': [('You press', 'It shows')],
          'docs/guide/keys.md': [('Keyboard', 'Button'), ('Keyboard', 'What it does')],
          'docs/guide/files.md': [], 'docs/guide/accessibility.md': []}
-READ = {'docs/guide/standard.md': '4da07a56591b955d', 'docs/guide/keys.md': 'b9dacc2bf1b9475d',
+READ = {'docs/guide/standard.md': '4da07a56591b955d', 'docs/guide/keys.md': '51f3cc31be6c96eb',
         'docs/guide/files.md': '41b510a1596b80c3', 'docs/guide/accessibility.md': 'a56da86ac5427690'}
 TAKES = {'dispatch': 'e89033bf43d99967', 'calculator_event': 'e4117a93a53096c4',
          'handle_pane_key': 'd30773ceaf7a6ecc', 'side_pane_event': 'e75b0b1bc8dc3542',
          'page_input': 'aca3a6d2158222f5', 'result_menu_input': '559ff08232fe7116',
          'scientific_key': '0015190324a7f564', 'scientific_nav_key': '07a0866dbc44e675',
          'scientific_preview_nav_key': '729ec9aeb2cf357a',
-         'programmer_key': 'ccca22be73028623', 'programmer_nav_key': '69ef793f5407545a',
+         'programmer_key': 'ccca22be73028623', 'programmer_nav_key': 'b450d46131e00d47',
          'programmer_menu_input': 'bc828e6908058881'}
 # All that build.yml asks GitHub for.
 ASKED = {'${{ steps.sdk.outputs.commit }}', "${{ hashFiles('SDK/toolchain.json') }}",

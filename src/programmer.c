@@ -35,7 +35,7 @@ static const char *prog_op_label(ProgOp op) {
     static const char *const labels[] = {
         "", "+", "−", "×", "÷", "mod",
         "AND", "OR", "XOR", "NAND", "NOR",
-        "«", "»", "Asr", "ROL", "ROR", "RCL", "RCR"
+        "«", "»", "ASR", "ROL", "ROR", "RCL", "RCR"
     };
     return (unsigned)op <= PROG_OP_RCR ? labels[op] : "";
 }
@@ -73,20 +73,33 @@ static bool prog_is_digit_or_neg(ProgKey k) {
     return k <= PROG_KEY_F || k == PROG_KEY_NEGATE;
 }
 
-static bool prog_key_is_pending(const Prog *p, ProgKey k) {
-    if (!p->after_op || p->pending == PROG_OP_NONE) return false;
-    ProgOp pend = p->pending;
-    if (k >= PROG_KEY_ADD && (ProgOp)(k - PROG_KEY_ADD + PROG_OP_ADD) == pend) return true;
-    if (k == PROG_KEY_SHR_LOGICAL && pend == PROG_OP_SHR_ARITHMETIC) return true;
-    if (k == PROG_KEY_ROL && pend == PROG_OP_RCL) return true;
-    if (k == PROG_KEY_ROR && pend == PROG_OP_RCR) return true;
-    return false;
+static ProgKey prog_effective_key(const Calculator *a, ProgKey k) {
+    if (a->prog_ui.shift_arithmetic && k == PROG_KEY_SHR_LOGICAL) return PROG_KEY_SHR_ARITHMETIC;
+    if (a->prog_ui.rotate_carry && k == PROG_KEY_ROL) return PROG_KEY_RCL;
+    if (a->prog_ui.rotate_carry && k == PROG_KEY_ROR) return PROG_KEY_RCR;
+    return k;
 }
 
-static const char *prog_key_name(int index, const PadKey *k) {
+static bool prog_key_is_pending(const Calculator *a, const Prog *p, ProgKey k) {
+    if (!p->after_op || p->pending == PROG_OP_NONE) return false;
+    ProgKey eff = prog_effective_key(a, k);
+    return eff >= PROG_KEY_ADD && (ProgOp)(eff - PROG_KEY_ADD + PROG_OP_ADD) == p->pending;
+}
+
+static const char *prog_key_label(const Calculator *a, const PadKey *k) {
+    if (!k) return "";
+    if (k->action == PROG_KEY_SHR_LOGICAL && a->prog_ui.shift_arithmetic) return "ASR";
+    if (k->action == PROG_KEY_ROL && a->prog_ui.rotate_carry) return "RCL";
+    if (k->action == PROG_KEY_ROR && a->prog_ui.rotate_carry) return "RCR";
+    return k->label;
+}
+
+static const char *prog_key_name(const Calculator *a, int index, const PadKey *k) {
     if (!k) return "";
     if (k->action == PROG_KEY_SHL) return "Shift left";
-    if (k->action == PROG_KEY_SHR_LOGICAL) return "Shift right";
+    if (k->action == PROG_KEY_SHR_LOGICAL) return a->prog_ui.shift_arithmetic ? "Arithmetic shift right" : "Shift right";
+    if (k->action == PROG_KEY_ROL) return a->prog_ui.rotate_carry ? "RCL" : "ROL";
+    if (k->action == PROG_KEY_ROR) return a->prog_ui.rotate_carry ? "RCR" : "ROR";
     if (k->action == PROG_KEY_CLEAR) return "Clear";
     if (k->action == PROG_KEY_NEGATE) return "Change sign";
     if (k->action == PROG_KEY_BACKSPACE) return "Backspace";
@@ -228,6 +241,7 @@ static const char *history_op_to_label(const char *op) {
     if (txt_eq(op, "Mod")) return "mod";
     if (txt_eq(op, "Lsh")) return "«";
     if (txt_eq(op, "Rsh")) return "»";
+    if (txt_eq(op, "Asr")) return "ASR";
     if (txt_eq(op, "Rol")) return "ROL";
     if (txt_eq(op, "Ror")) return "ROR";
     if (txt_eq(op, "Rcl")) return "RCL";
@@ -732,10 +746,56 @@ static void run_prog_key(im_window *window, ProgKey k) {
     programmer_present(a);
 }
 
+static bool run_prog_rotate_carry_one(im_window *window, ProgKey rot_key) {
+    Calculator *a = window->user;
+    if (a->prog.error) return true;
+    ProgUi *ui = &a->prog_ui;
+    Prog staged = a->prog;
+    int err = prog_key(&staged, rot_key);
+    if (err != CALC_OK || staged.error != CALC_OK) {
+        a->prog = staged;
+        ui->expr_kind = PROG_EXPR_NONE;
+        ui->expr_has_right = false;
+        a->focus = NO_CONTROL;
+        a->notice = NULL;
+        programmer_present(a);
+        return true;
+    }
+    uint64_t left = staged.acc;
+    prog_key(&staged, PROG_KEY_1);
+    err = prog_key(&staged, PROG_KEY_EQUALS);
+    if (err == CALC_MEMORY) {
+        calculator_notify(window, calc_error_text(CALC_MEMORY));
+        return true;
+    }
+    if (err != CALC_OK || staged.error != CALC_OK) {
+        a->prog = staged;
+        ui->expr_kind = PROG_EXPR_NONE;
+        ui->expr_has_right = false;
+        a->focus = NO_CONTROL;
+        a->notice = NULL;
+        programmer_present(a);
+        return true;
+    }
+    a->prog = staged;
+    ui->expr_kind = PROG_EXPR_BINARY;
+    ui->expr_op = rot_key == PROG_KEY_RCL ? PROG_OP_RCL : PROG_OP_RCR;
+    ui->expr_left = left;
+    ui->expr_right = 1;
+    ui->expr_has_right = true;
+    a->focus = NO_CONTROL;
+    a->notice = NULL;
+    calculator_bump_list(a);
+    side_pane_on_list_mutation(window);
+    programmer_present(a);
+    return true;
+}
+
 void programmer_press(im_window *window, int control) {
+    Calculator *a = window->user;
     const PadKey *k = pad_key(PAD_PROG, control);
     if (!k) return;
-    run_prog_key(window, (ProgKey)k->action);
+    run_prog_key(window, prog_effective_key(a, (ProgKey)k->action));
 }
 
 void programmer_memory_key(im_window *window, MemoryKey key) {
@@ -1184,6 +1244,21 @@ bool programmer_nav_key(im_window *window, const im_event *e) {
         cycle_word_size(window);
         return true;
     }
+    if ((e->key == 114 || e->key == 115) && !e->mods) { /* F3 right-shift mode, F4 rotate mode */
+        if (a->prog.error) return true;
+        if (a->prog_ui.bits_view) {
+            calculator_notify(window, "Switch to Keypad to change shift mode");
+            return true;
+        }
+        if (e->key == 114) a->prog_ui.shift_arithmetic = !a->prog_ui.shift_arithmetic;
+        else a->prog_ui.rotate_carry = !a->prog_ui.rotate_carry;
+        a->revision++;
+        a->notice = NULL;
+        return true;
+    }
+    if (e->mods == (IM_MOD_CTRL | IM_MOD_SHIFT) && (e->key == 'L' || e->key == 'R')) {
+        return run_prog_rotate_carry_one(window, e->key == 'L' ? PROG_KEY_RCL : PROG_KEY_RCR);
+    }
     if (e->key == 116 && !e->mods) { set_base_action(window, 16); return true; } /* F5 */
     if (e->key == 117 && !e->mods) { set_base_action(window, 10); return true; } /* F6 */
     if (e->key == 118 && !e->mods) { set_base_action(window, 8); return true; }  /* F7 */
@@ -1290,7 +1365,7 @@ bool programmer_text(im_window *window, uint32_t cp, uint32_t mods) {
     default: return false;
     }
     a->focus = NO_CONTROL;
-    if (!a->prog.error) run_prog_key(window, k);
+    if (!a->prog.error) run_prog_key(window, prog_effective_key(a, k));
     return true;
 }
 
@@ -1314,13 +1389,27 @@ static bool prog_menu_execute(im_menu *menu, im_menu_action action, size_t index
         break;
     }
     case PROG_MENU_SHIFT_RIGHT:
+        a->prog_ui.shift_arithmetic = (index == 1);
+        a->revision++;
         run_prog_key(w, index == 0 ? PROG_KEY_SHR_LOGICAL : PROG_KEY_SHR_ARITHMETIC);
         break;
     case PROG_MENU_ROL:
-        run_prog_key(w, index == 0 ? PROG_KEY_ROL : PROG_KEY_RCL);
+        if (index == 3) {
+            run_prog_rotate_carry_one(w, PROG_KEY_RCL);
+        } else {
+            a->prog_ui.rotate_carry = (index == 1);
+            a->revision++;
+            run_prog_key(w, index == 0 ? PROG_KEY_ROL : PROG_KEY_RCL);
+        }
         break;
     case PROG_MENU_ROR:
-        run_prog_key(w, index == 0 ? PROG_KEY_ROR : PROG_KEY_RCR);
+        if (index == 3) {
+            run_prog_rotate_carry_one(w, PROG_KEY_RCR);
+        } else {
+            a->prog_ui.rotate_carry = (index == 1);
+            a->revision++;
+            run_prog_key(w, index == 0 ? PROG_KEY_ROR : PROG_KEY_RCR);
+        }
         break;
     case PROG_MENU_BASE_COPY:
         programmer_copy_base_row(w, copy_base);
@@ -1357,16 +1446,28 @@ static void populate_prog_menu(Calculator *a, ProgMenu *m, ProgMenuKind kind, in
         m->items[3] = (im_menu_item){.kind = IM_MENU_RADIO, .label = "BYTE", .hint = "8 bit", .checked = a->prog.bits == 8};
     } else if (kind == PROG_MENU_SHIFT_RIGHT) {
         m->item_count = 2;
-        m->items[0] = (im_menu_item){.kind = IM_MENU_COMMAND, .label = "Logical shift right", .hint = "LSR", .disabled = a->prog.error != 0};
-        m->items[1] = (im_menu_item){.kind = IM_MENU_COMMAND, .label = "Arithmetic shift right", .hint = "ASR", .disabled = a->prog.error != 0};
+        m->items[0] = (im_menu_item){.kind = IM_MENU_RADIO, .label = "Logical shift right", .hint = "LSR \xc2\xb7 F3",
+                                     .checked = !a->prog_ui.shift_arithmetic, .disabled = a->prog.error != 0};
+        m->items[1] = (im_menu_item){.kind = IM_MENU_RADIO, .label = "Arithmetic shift right", .hint = "ASR \xc2\xb7 F3",
+                                     .checked = a->prog_ui.shift_arithmetic, .disabled = a->prog.error != 0};
     } else if (kind == PROG_MENU_ROL) {
-        m->item_count = 2;
-        m->items[0] = (im_menu_item){.kind = IM_MENU_COMMAND, .label = "Rotate left", .hint = "ROL", .disabled = a->prog.error != 0};
-        m->items[1] = (im_menu_item){.kind = IM_MENU_COMMAND, .label = "Rotate left through carry", .hint = "RCL", .disabled = a->prog.error != 0};
+        m->item_count = 4;
+        m->items[0] = (im_menu_item){.kind = IM_MENU_RADIO, .label = "Rotate left", .hint = "ROL \xc2\xb7 F4",
+                                     .checked = !a->prog_ui.rotate_carry, .disabled = a->prog.error != 0};
+        m->items[1] = (im_menu_item){.kind = IM_MENU_RADIO, .label = "Rotate left through carry", .hint = "RCL \xc2\xb7 F4",
+                                     .checked = a->prog_ui.rotate_carry, .disabled = a->prog.error != 0};
+        m->items[2] = (im_menu_item){.kind = IM_MENU_SEPARATOR};
+        m->items[3] = (im_menu_item){.kind = IM_MENU_COMMAND, .label = "Rotate left 1 bit through carry",
+                                     .hint = "Ctrl+Shift+L", .disabled = a->prog.error != 0};
     } else if (kind == PROG_MENU_ROR) {
-        m->item_count = 2;
-        m->items[0] = (im_menu_item){.kind = IM_MENU_COMMAND, .label = "Rotate right", .hint = "ROR", .disabled = a->prog.error != 0};
-        m->items[1] = (im_menu_item){.kind = IM_MENU_COMMAND, .label = "Rotate right through carry", .hint = "RCR", .disabled = a->prog.error != 0};
+        m->item_count = 4;
+        m->items[0] = (im_menu_item){.kind = IM_MENU_RADIO, .label = "Rotate right", .hint = "ROR \xc2\xb7 F4",
+                                     .checked = !a->prog_ui.rotate_carry, .disabled = a->prog.error != 0};
+        m->items[1] = (im_menu_item){.kind = IM_MENU_RADIO, .label = "Rotate right through carry", .hint = "RCR \xc2\xb7 F4",
+                                     .checked = a->prog_ui.rotate_carry, .disabled = a->prog.error != 0};
+        m->items[2] = (im_menu_item){.kind = IM_MENU_SEPARATOR};
+        m->items[3] = (im_menu_item){.kind = IM_MENU_COMMAND, .label = "Rotate right 1 bit through carry",
+                                     .hint = "Ctrl+Shift+R", .disabled = a->prog.error != 0};
     } else if (kind == PROG_MENU_BASE_COPY) {
         m->item_count = 1;
         m->items[0] = (im_menu_item){.kind = IM_MENU_COMMAND, .label = "Copy", .disabled = a->prog.error != 0};
@@ -1395,11 +1496,13 @@ static bool prepare_prog_menu(im_window *w, ProgMenuKind kind, int anchor_contro
     m->menu.work = (im_rect){margin, 0, pdip_from_px(a->width, dpi) - margin, pdip_from_px(a->height, dpi)};
     m->menu.options = (im_menu_options){
         .font = &a->regular, .alloc = a->key_alloc, .palette = app.palette,
-        .max_width = m->menu.work.right, .max_height = m->menu.work.bottom,
+        .max_width = m->menu.work.right - m->menu.work.left, .max_height = m->menu.work.bottom,
         .text_scale = a->row.text_scale, .fallback_light = fb_light, .fallback_dark = fb_dark,
         .reduced_motion = true
     };
-    im_rect anchor = {pdip_from_px(box.x, dpi), pdip_from_px(box.y, dpi),
+    im_fixed anchor_top = pdip_from_px(box.y, dpi) - 4 * IM_ONE;
+    if (anchor_top < 0) anchor_top = 0;
+    im_rect anchor = {pdip_from_px(box.x, dpi), anchor_top,
                       pdip_from_px(box.x + box.w, dpi), pdip_from_px(box.y + box.h, dpi) + 4 * IM_ONE};
     if (anchor_out) *anchor_out = anchor;
     m->context.keyboard_anchor = anchor;
@@ -1413,7 +1516,16 @@ bool programmer_menu_open(im_window *w, ProgMenuKind kind, int anchor_control, i
     ProgMenu *m = a->prog_ui.menu;
     if (m->menu.depth) im_menu_flyout_close(&m->menu);
     bool ok = im_menu_flyout_open(&m->menu, anchor, im_host_now_ms(&a->host));
-    if (ok && keyboard && m->menu.depth) m->menu.levels[0]->menu.keyboard = true;
+    if (ok && keyboard && m->menu.depth) {
+        im_menu *pm = &m->menu.levels[0]->menu;
+        pm->keyboard = true;
+        for (size_t i = 0; i < pm->count; i++) {
+            if (pm->items[i].kind == IM_MENU_RADIO && pm->items[i].checked && !pm->items[i].disabled) {
+                pm->focus = i;
+                break;
+            }
+        }
+    }
     if (ok) {
         a->down = NO_CONTROL;
         a->hover = NO_CONTROL;
@@ -1555,6 +1667,8 @@ void programmer_to_store(const Calculator *a, Store *s) {
     s->programmer.history = &s->history;
     s->bits_view = a->prog_ui.bits_view;
     s->grouping = a->grouping;
+    s->prog_shift_arith = a->prog_ui.shift_arithmetic;
+    s->prog_rotate_carry = a->prog_ui.rotate_carry;
 }
 
 void programmer_from_store(Calculator *a, const Store *s) {
@@ -1563,6 +1677,8 @@ void programmer_from_store(Calculator *a, const Store *s) {
     a->prog.history = &a->history;
     a->prog_ui.bits_view = s->bits_view;
     a->grouping = s->grouping;
+    a->prog_ui.shift_arithmetic = s->prog_shift_arith;
+    a->prog_ui.rotate_carry = s->prog_rotate_carry;
     if (a->prog.pending != PROG_OP_NONE) {
         a->prog_ui.expr_kind = PROG_EXPR_PENDING;
         a->prog_ui.expr_op = a->prog.pending;
@@ -2015,8 +2131,9 @@ static void paint_keypad(Calculator *a, im_surface *surface, const Colors *c, im
         im_fixed by = (im_fixed)(pb.y * IM_ONE / PAD_UNIT) + extra_px * IM_ONE;
         im_fixed bw = (im_fixed)(pb.w * IM_ONE / PAD_UNIT);
         im_fixed bh = (im_fixed)(pb.h * IM_ONE / PAD_UNIT);
+        const char *label = prog_key_label(a, k);
         record_body(a, (RowItem){
-            .name = prog_key_name(i, k), .text = is_bs ? NULL : k->label,
+            .name = prog_key_name(a, i, k), .text = is_bs ? NULL : label,
             .control = i, .radius = 6, .size = size, .weight = weight,
             .x = bx, .y = by, .width = bw, .height = bh, .ink = ink,
             .fill = is_eq ? c->action[0].argb : fill,
@@ -2052,7 +2169,7 @@ static void paint_keypad(Calculator *a, im_surface *surface, const Colors *c, im
                 im_stroke_edges_argb(surface, rect, rad, 0, IM_ONE, 0, 0, c->rule);
             }
         }
-        if (prog_key_is_pending(&a->prog, act)) {
+        if (prog_key_is_pending(a, &a->prog, act)) {
             im_stroke_argb(surface, rect, rad, surface->scale * 3 / 2, c->accent);
         }
         if (is_bs) {
@@ -2070,7 +2187,7 @@ static void paint_keypad(Calculator *a, im_surface *surface, const Colors *c, im
                 a->key_failed = true;
         } else {
             draw_centered_text(a, surface, alloc, (im_rect){bx, by, bx + bw, by + bh},
-                               k->label, weight, size, ink, !is_num && !is_eq && !is_word);
+                               label, weight, size, ink, !is_num && !is_eq && !is_word);
         }
         if (shrink) {
             im_fill_argb(surface, rect, rad, c->pressed);

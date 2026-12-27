@@ -507,7 +507,7 @@ typedef struct {
     bool menu, pmenu, leading, live_preview, preview_show_leading;
     im_fixed preview_scroll, preview_overflow;
     bool pane_open, pane_docked, pane_focus, pane_disabled, pane_arith_disabled;
-    bool prog_bits_view, prog_signed, grouping;
+    bool prog_bits_view, prog_signed, prog_shift_arith, prog_rotate_carry, grouping;
     int prog_base, prog_bits, prog_hover, prog_down, prog_focus;
     uint8_t pmenu_state;
     im_rect pmenu_box;
@@ -527,7 +527,9 @@ static Look look(const Calculator *a) {
                  .preview_scroll = a->preview_scroll, .preview_overflow = a->preview_overflow,
                  .menu = a->result_menu && a->result_menu->menu.depth,
                  .pmenu = programmer_menu_box(a, NULL),
-                 .prog_bits_view = a->prog_ui.bits_view, .prog_signed = a->prog.is_signed, .grouping = a->grouping,
+                 .prog_bits_view = a->prog_ui.bits_view, .prog_signed = a->prog.is_signed,
+                 .prog_shift_arith = a->prog_ui.shift_arithmetic, .prog_rotate_carry = a->prog_ui.rotate_carry,
+                 .grouping = a->grouping,
                  .prog_base = a->prog.base, .prog_bits = a->prog.bits,
                  .prog_hover = a->hover, .prog_down = a->down, .prog_focus = a->focus,
                  .pmenu_state = programmer_menu_state(a),
@@ -583,6 +585,7 @@ static Change ask(im_window *w, const Look *old) {
         now.pmenu != old->pmenu || now.pmenu_state != old->pmenu_state ||
         now.pane_open != old->pane_open || now.pane_docked != old->pane_docked ||
         now.prog_bits_view != old->prog_bits_view || now.prog_signed != old->prog_signed ||
+        now.prog_shift_arith != old->prog_shift_arith || now.prog_rotate_carry != old->prog_rotate_carry ||
         now.grouping != old->grouping || now.prog_base != old->prog_base || now.prog_bits != old->prog_bits ||
         memcmp(&now.box, &old->box, sizeof now.box) ||
         memcmp(&now.pmenu_box, &old->pmenu_box, sizeof now.pmenu_box) ||

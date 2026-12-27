@@ -1,5 +1,6 @@
 #include "../engine/text.h"
 #include "../src/standard.h"
+#include "../src/store_file.h"
 #include "../src/surface.h"
 #include <impossible/clipboard.h>
 #include <impossible/file.h>
@@ -595,6 +596,7 @@ static void test_activation(void) {
     }
     calculator_free(&a);
 }
+
 
 static void row_states(im_window *w) {
     Calculator *a = w->user;
@@ -1531,6 +1533,7 @@ static void scientific_live_preview_redraw_check(int theme, int scale) {
     calculator_free(&a);
 }
 
+
 /* Redraw check for docked Memory pane per-entry arithmetic reveal, focus, update, undo, and error disable. */
 static void memory_arith_redraw_check(int theme, int scale) {
     Calculator a;
@@ -1617,6 +1620,7 @@ static void memory_arith_redraw_check(int theme, int scale) {
     im_free(fresh.pixels);
     calculator_free(&a);
 }
+
 
 static void partial_redraw(int theme) {
     Calculator a;
@@ -1770,6 +1774,23 @@ static void partial_redraw(int theme) {
                 part_count = 0;
                 key(&pw, 27, 0);
                 TEST(pa.prog.value == 0 && !pa.prog.carry);
+                redraw(&pw, &kept, &fresh, true);
+                /* F3 and F4 persistent shift/rotate mode toggles match full paint pixel-for-pixel. */
+                part_count = 0;
+                key(&pw, 114, 0); /* F3 -> ASR */
+                TEST(pa.prog_ui.shift_arithmetic && !pa.prog_ui.rotate_carry);
+                redraw(&pw, &kept, &fresh, true);
+                part_count = 0;
+                key(&pw, 115, 0); /* F4 -> RCL/RCR */
+                TEST(pa.prog_ui.shift_arithmetic && pa.prog_ui.rotate_carry);
+                redraw(&pw, &kept, &fresh, true);
+                part_count = 0;
+                key(&pw, 114, 0); /* F3 -> » */
+                TEST(!pa.prog_ui.shift_arithmetic && pa.prog_ui.rotate_carry);
+                redraw(&pw, &kept, &fresh, true);
+                part_count = 0;
+                key(&pw, 115, 0); /* F4 -> ROL/ROR */
+                TEST(!pa.prog_ui.shift_arithmetic && !pa.prog_ui.rotate_carry);
                 redraw(&pw, &kept, &fresh, true);
                 /* Bits view isolated carry change: FF+1= -> 0, Carry 1, then C -> 0, Carry 0. */
                 click(&pw, PROG_VIEW_BITS);
@@ -2103,6 +2124,7 @@ static void live_erase(void) {
     calculator_free(&a);
 }
 
+
 static void erase_paint(im_window *w) {
     Calculator *a = w->user;
     a->host.appearance = appearance;
@@ -2379,6 +2401,7 @@ static void fitting(bool light) {
     calculator_free(&a);
 }
 
+
 static im_number_format regional;
 
 static im_host_result read_region(void *ctx, im_number_format *out) {
@@ -2545,6 +2568,7 @@ static void interactions(void) {
     }
     calculator_free(&a);
 }
+
 
 static void erase_tests(void) {
     Calculator a;
@@ -2795,6 +2819,7 @@ static void erase_tests(void) {
     calculator_free(&a);
 }
 
+
 static void routing(void) {
     Calculator a;
     im_window w;
@@ -2906,6 +2931,7 @@ static void routing(void) {
         TEST(false);
     calculator_free(&a);
 }
+
 
 static bool refuse_size(im_window *w, int width, int height) {
     (void)w;
@@ -8311,7 +8337,7 @@ static void programmer_tests(void) {
     TEST(!programmer_menu_box(&a, NULL) && a.focus == 9);
     TEST(programmer_menu_open(&w, PROG_MENU_SHIFT_RIGHT, 9, 0, true));
     key(&w, 40, 0); key(&w, 13, 0); /* Arithmetic shift right (Asr) */
-    TEST(a.prog.pending == PROG_OP_SHR_ARITHMETIC && txt_eq(a.prog_ui.expr, "80 Asr"));
+    TEST(a.prog.pending == PROG_OP_SHR_ARITHMETIC && txt_eq(a.prog_ui.expr, "80 ASR"));
     {
         size_t h_before_asr = history_count(&a.history);
         type(&w, "1");
@@ -10109,6 +10135,7 @@ static void scientific_live_preview_tests(void) {
     calculator_free(&a);
 }
 
+
 static void memory_entry_arith_tests(void) {
     Calculator a;
     im_window w;
@@ -11263,6 +11290,7 @@ static void scientific_diagnostic_tests(void) {
     calculator_free(&a);
 }
 
+
 static const RowItem *pc_find_carry(const Calculator *a) {
     for (int i = 0; i < a->body_count; i++) {
         const RowItem *it = &a->body[i];
@@ -11414,8 +11442,8 @@ static void programmer_carry_indicator_tests(void) {
     im_free(cv.pixels);
 
     TEST(programmer_menu_open(&w, PROG_MENU_ROR, 31, 0, true));
-    key(&w, 40, 0);
-    key(&w, 13, 0); /* RCR */
+    TEST(a.prog_ui.menu->menu.levels[0]->menu.focus == 1);
+    key(&w, 13, 0); /* RCR (checked item focused) */
     type(&w, "1=");
     TEST(a.prog.value == 0 && a.prog.carry);
     TEST(pc_paint(&w, 100, &cv) && !a.failed);
@@ -11425,7 +11453,7 @@ static void programmer_carry_indicator_tests(void) {
 
     /* Zero-count RCL 0 preserves value and Carry 1. */
     TEST(programmer_menu_open(&w, PROG_MENU_ROL, 30, 0, true));
-    key(&w, 40, 0);
+    TEST(a.prog_ui.menu->menu.levels[0]->menu.focus == 1);
     key(&w, 13, 0);
     type(&w, "0=");
     TEST(a.prog.value == 0);
@@ -11453,6 +11481,16 @@ static void programmer_carry_indicator_tests(void) {
     type(&w, "2>1=");
     TEST(a.prog.value == 1u);
     pc_expect_rendered(&w, &a, false);
+    /* C preserves rotate_carry = true (key 30 executes RCL: 0x80 with Carry 0 -> 0x00, Carry 1). */
+    key(&w, 27, 0);
+    type(&w, "80");
+    click(&w, 30); /* persistent RCL */
+    type(&w, "1=");
+    TEST(a.prog_ui.rotate_carry && a.prog.value == 0u);
+    pc_expect_rendered(&w, &a, true);
+    /* Restore circular mode (F4) before ordinary circular ROL/ROR assertions. */
+    key(&w, 115, 0); /* F4 -> ROL/ROR */
+    TEST(!a.prog_ui.rotate_carry);
     key(&w, 27, 0);
     type(&w, "80");
     click(&w, 30); /* ROL */
@@ -11504,6 +11542,7 @@ static void programmer_carry_indicator_tests(void) {
     TEST(a.prog.value == 0);
     pc_expect_rendered(&w, &a, true);
     TEST(programmer_menu_open(&w, PROG_MENU_ROL, 30, 0, true));
+    TEST(a.prog_ui.menu->menu.levels[0]->menu.focus == 0); /* ROL checked after F4 reset */
     key(&w, 40, 0);
     key(&w, 13, 0); /* pending RCL */
     txt_set(clipboard, sizeof clipboard, "not-a-num");
@@ -11553,8 +11592,7 @@ static void programmer_carry_indicator_tests(void) {
     type(&w, "FFFF+1=");
     TEST(a.prog.value == 0 && a.prog.carry && a.prog.bits == 16);
     TEST(programmer_menu_open(&w, PROG_MENU_WORD, PROG_WORD_SIZE, 0, true));
-    key(&w, 40, 0);
-    key(&w, 40, 0);
+    TEST(a.prog_ui.menu->menu.levels[0]->menu.focus == 2); /* WORD checked */
     key(&w, 40, 0);
     key(&w, 13, 0); /* narrow to BYTE */
     TEST(a.prog.bits == 8 && a.prog.carry);
@@ -11774,6 +11812,428 @@ static void programmer_carry_indicator_tests(void) {
     calculator_free(&a);
 }
 
+static const RowItem *ps_find_key(const Calculator *a, int control) {
+    for (int i = 0; i < a->body_count; i++) {
+        if (a->body[i].control == control) return &a->body[i];
+    }
+    return NULL;
+}
+
+static void programmer_persistent_shift_tests(void) {
+    Calculator a;
+    im_window w;
+    TEST(calculator_init(&a, &w));
+    a.host.now_ms = s33_now_ms;
+    dress(&w, 0);
+    TEST(calculator_switch(&w, PROGRAMMER_PAGE));
+    im_appearance_defaults(&system_style);
+    key(&w, 116, 0); /* HEX */
+    for (int i = 0; i < 3; i++) key(&w, 113, 0); /* BYTE */
+    click(&w, PROG_SIGNED); /* Unsigned */
+    TEST(!a.prog_ui.shift_arithmetic && !a.prog_ui.rotate_carry);
+
+    /* 1. Default key labels and radio menu metadata + hints across all 3 menus. */
+    im_canvas cv = {0};
+    TEST(pc_paint(&w, 100, &cv) && !a.failed);
+    const RowItem *k9 = ps_find_key(&a, 9), *k30 = ps_find_key(&a, 30), *k31 = ps_find_key(&a, 31);
+    TEST(k9 && txt_eq(k9->text, "\xc2\xbb") && txt_eq(k9->name, "Shift right"));
+    TEST(k30 && txt_eq(k30->text, "ROL") && txt_eq(k30->name, "ROL"));
+    TEST(k31 && txt_eq(k31->text, "ROR") && txt_eq(k31->name, "ROR"));
+    im_free(cv.pixels);
+
+    TEST(programmer_menu_open(&w, PROG_MENU_SHIFT_RIGHT, 9, 0, true));
+    TEST(a.prog_ui.menu->item_count == 2);
+    TEST(a.prog_ui.menu->items[0].kind == IM_MENU_RADIO && a.prog_ui.menu->items[0].checked &&
+         txt_eq(a.prog_ui.menu->items[0].hint, "LSR \xc2\xb7 F3"));
+    TEST(a.prog_ui.menu->items[1].kind == IM_MENU_RADIO && !a.prog_ui.menu->items[1].checked &&
+         txt_eq(a.prog_ui.menu->items[1].hint, "ASR \xc2\xb7 F3"));
+    key(&w, 40, 0);
+    key(&w, 13, 0); /* select ASR */
+    TEST(a.prog_ui.shift_arithmetic && !a.prog_ui.rotate_carry);
+    TEST(pc_paint(&w, 100, &cv) && !a.failed);
+    k9 = ps_find_key(&a, 9);
+    TEST(k9 && txt_eq(k9->text, "ASR") && txt_eq(k9->name, "Arithmetic shift right"));
+    im_free(cv.pixels);
+
+    /* One-click and '>' repeated ASR without reopening menu; reselecting checked item still executes. */
+    key(&w, 27, 0);
+    type(&w, "80");
+    click(&w, 9); /* ASR */
+    type(&w, "1=");
+    TEST(a.prog.value == 0xC0u && !a.prog.carry && txt_eq(a.prog_ui.expr, "80 ASR 1 ="));
+    type(&w, ">1=");
+    TEST(a.prog.value == 0xE0u && !a.prog.carry);
+    TEST(programmer_menu_open(&w, PROG_MENU_SHIFT_RIGHT, 9, 0, true));
+    TEST(a.prog_ui.menu->items[1].checked && !a.prog_ui.menu->items[0].checked);
+    TEST(a.prog_ui.menu->menu.levels[0]->menu.focus == 1);
+    key(&w, 13, 0); /* reselect already-checked ASR */
+    type(&w, "1=");
+    TEST(a.prog.value == 0xF0u);
+
+    /* Coupled ROL/ROR <-> RCL/RCR radio selection, separator, and 1-bit rotate menu metadata. */
+    TEST(programmer_menu_open(&w, PROG_MENU_ROL, 30, 0, true));
+    {
+        PadRect k30_box;
+        im_rect k30_mb = {0};
+        TEST(programmer_bounds(&a, 30, &k30_box) && programmer_menu_box(&a, &k30_mb));
+        TEST(k30_mb.bottom <= (im_fixed)(k30_box.y - 4) * IM_ONE);
+    }
+    TEST(a.prog_ui.menu->item_count == 4);
+    TEST(a.prog_ui.menu->items[0].kind == IM_MENU_RADIO && a.prog_ui.menu->items[0].checked &&
+         txt_eq(a.prog_ui.menu->items[0].hint, "ROL \xc2\xb7 F4"));
+    TEST(a.prog_ui.menu->items[1].kind == IM_MENU_RADIO && !a.prog_ui.menu->items[1].checked &&
+         txt_eq(a.prog_ui.menu->items[1].hint, "RCL \xc2\xb7 F4"));
+    TEST(a.prog_ui.menu->items[2].kind == IM_MENU_SEPARATOR);
+    TEST(a.prog_ui.menu->items[3].kind == IM_MENU_COMMAND &&
+         txt_eq(a.prog_ui.menu->items[3].label, "Rotate left 1 bit through carry") &&
+         txt_eq(a.prog_ui.menu->items[3].hint, "Ctrl+Shift+L"));
+    key(&w, 40, 0);
+    key(&w, 13, 0); /* select RCL */
+    TEST(a.prog_ui.rotate_carry);
+    TEST(pc_paint(&w, 100, &cv) && !a.failed);
+    k30 = ps_find_key(&a, 30);
+    k31 = ps_find_key(&a, 31);
+    TEST(k30 && txt_eq(k30->text, "RCL") && txt_eq(k30->name, "RCL"));
+    TEST(k31 && txt_eq(k31->text, "RCR") && txt_eq(k31->name, "RCR"));
+    im_free(cv.pixels);
+    key(&w, 27, 0);
+    type(&w, "80");
+    click(&w, 30); /* RCL */
+    type(&w, "1=");
+    TEST(a.prog.value == 0u && a.prog.carry);
+    click(&w, 31); /* RCR */
+    type(&w, "1=");
+    TEST(a.prog.value == 0x80u && !a.prog.carry);
+    type(&w, "L1=");
+    TEST(a.prog.value == 0u && a.prog.carry);
+    type(&w, "R1=");
+    TEST(a.prog.value == 0x80u && !a.prog.carry);
+
+    /* Pending 10 + 2 + radio selection evaluates 12 and starts shift; 8/0 + radio preserves new preference. */
+    key(&w, 114, 0); /* F3 -> logical */
+    key(&w, 27, 0);
+    type(&w, "10+2");
+    TEST(programmer_menu_open(&w, PROG_MENU_SHIFT_RIGHT, 9, 0, true));
+    key(&w, 40, 0);
+    key(&w, 13, 0); /* ASR */
+    TEST(a.prog_ui.shift_arithmetic && a.prog.acc == 0x12u && a.prog.pending == PROG_OP_SHR_ARITHMETIC);
+    key(&w, 114, 0); /* F3 -> logical */
+    key(&w, 27, 0);
+    type(&w, "8/0");
+    TEST(programmer_menu_open(&w, PROG_MENU_SHIFT_RIGHT, 9, 0, true));
+    key(&w, 40, 0);
+    key(&w, 13, 0); /* ASR evaluates 8/0 -> CALC_DIV_ZERO, keeps shift_arithmetic = true */
+    TEST(a.prog.error == CALC_DIV_ZERO && a.prog_ui.shift_arithmetic);
+    /* Error-state policy: F3, F4, Ctrl+Shift+L/R refused, radio items disabled with preserved checked state. */
+    key(&w, 114, 0);
+    key(&w, 115, 0);
+    key(&w, 'L', IM_MOD_CTRL | IM_MOD_SHIFT);
+    key(&w, 'R', IM_MOD_CTRL | IM_MOD_SHIFT);
+    TEST(a.prog.error == CALC_DIV_ZERO && a.prog_ui.shift_arithmetic && a.prog_ui.rotate_carry);
+    TEST(programmer_menu_open(&w, PROG_MENU_ROR, 31, 0, true));
+    TEST(a.prog_ui.menu->items[0].disabled && !a.prog_ui.menu->items[0].checked &&
+         a.prog_ui.menu->items[1].disabled && a.prog_ui.menu->items[1].checked &&
+         a.prog_ui.menu->items[3].disabled && txt_eq(a.prog_ui.menu->items[3].hint, "Ctrl+Shift+R"));
+    key(&w, 27, 0); /* Escape closes menu */
+    key(&w, 27, 0); /* Clear error */
+    TEST(a.prog.error == CALC_OK && a.prog_ui.shift_arithmetic && a.prog_ui.rotate_carry);
+
+    /* 2. F3/F4 non-mutating pending-op contract (both directions) + repeated Equals + relabeled replacement. */
+    key(&w, 114, 0); /* F3 -> logical */
+    key(&w, 115, 0); /* F4 -> circular */
+    key(&w, 27, 0);
+    type(&w, "80");
+    click(&w, 9); /* pending logical » */
+    TEST(a.prog.pending == PROG_OP_SHR_LOGICAL && a.prog.after_op);
+    key(&w, 114, 0); /* F3 -> ASR, MUST NOT mutate pending op */
+    TEST(a.prog_ui.shift_arithmetic && a.prog.pending == PROG_OP_SHR_LOGICAL && a.prog.after_op);
+    type(&w, "1=");
+    TEST(a.prog.value == 0x40u && a.prog.last_op == PROG_OP_SHR_LOGICAL);
+    key(&w, 13, 0); /* repeated = keeps original last_op (logical) */
+    TEST(a.prog.value == 0x20u);
+    key(&w, 27, 0);
+    type(&w, "80");
+    click(&w, 9); /* now ASR */
+    TEST(a.prog.pending == PROG_OP_SHR_ARITHMETIC && a.prog.after_op);
+    key(&w, 114, 0); /* F3 -> logical while ASR pending */
+    TEST(!a.prog_ui.shift_arithmetic && a.prog.pending == PROG_OP_SHR_ARITHMETIC);
+    click(&w, 9); /* clicking relabeled key while after_op replaces pending op to logical */
+    TEST(a.prog.pending == PROG_OP_SHR_LOGICAL);
+    type(&w, "1=");
+    TEST(a.prog.value == 0x40u);
+
+    /* 3. Bits view refuses F3/F4, retains focus, announces notice; > / L / R still follow active mode. */
+    key(&w, 114, 0); /* ASR */
+    key(&w, 115, 0); /* RCL/RCR */
+    click(&w, PROG_VIEW_BITS);
+    a.focus = PROG_BIT_BASE + 3;
+    a.notice = NULL;
+    key(&w, 114, 0); /* F3 refused in Bits */
+    TEST(a.prog_ui.shift_arithmetic && a.focus == PROG_BIT_BASE + 3 &&
+         a.notice && txt_eq(a.notice, "Switch to Keypad to change shift mode"));
+    key(&w, 115, 0); /* F4 refused in Bits */
+    TEST(a.prog_ui.rotate_carry && a.focus == PROG_BIT_BASE + 3);
+    key(&w, 27, 0);
+    type(&w, "80>1=");
+    TEST(a.prog.value == 0xC0u && !a.notice); /* ASR followed active mode in Bits view */
+    click(&w, PROG_VIEW_KEYS);
+    TEST(a.prog_ui.shift_arithmetic && a.prog_ui.rotate_carry);
+
+    /* 4. Mode preservation across C, CE, F5-F8, F2, Signed/Unsigned, history recall, Ctrl+Z narrow undo. */
+    key(&w, 27, 0); /* C */
+    key(&w, 0x2e, 0); /* CE */
+    key(&w, 117, 0); key(&w, 118, 0); key(&w, 119, 0); key(&w, 116, 0); /* F6,F7,F8,F5 */
+    key(&w, 113, 0); /* BYTE -> QWORD */
+    type(&w, "123456");
+    key(&w, 113, 0); /* QWORD -> DWORD (saves undo) */
+    click(&w, PROG_SIGNED);
+    TEST(programmer_undo(&w));
+    TEST(a.prog_ui.shift_arithmetic && a.prog_ui.rotate_carry && a.prog.bits == 64);
+    for (int i = 0; i < 3; i++) key(&w, 113, 0); /* BYTE */
+    TEST(history_count(&a.history) > 0);
+    TEST(prog_recall(&a.prog, history_get(&a.history, 0)));
+    programmer_on_recall(&a);
+    TEST(a.prog_ui.shift_arithmetic && a.prog_ui.rotate_carry);
+
+    /* 5. Atomic Ctrl+Shift+L/R and menu index 3 (idle, after_op, 10+2, 8/0 stop, full 1000-entry OOM sweep). */
+    key(&w, 27, 0);
+    type(&w, "80");
+    key(&w, 'L', IM_MOD_CTRL | IM_MOD_SHIFT);
+    TEST(a.prog.value == 0u && a.prog.carry && a.prog_ui.shift_arithmetic && a.prog_ui.rotate_carry);
+    key(&w, 'R', IM_MOD_CTRL | IM_MOD_SHIFT);
+    TEST(a.prog.value == 0x80u && !a.prog.carry);
+    TEST(programmer_menu_open(&w, PROG_MENU_ROL, 30, 0, true));
+    TEST(a.prog_ui.menu->menu.levels[0]->menu.focus == 1);
+    key(&w, 40, 0); key(&w, 13, 0); /* index 3: skip separator from checked index 1 */
+    TEST(a.prog.value == 0u && a.prog.carry && a.prog_ui.rotate_carry);
+    key(&w, 27, 0);
+    type(&w, "8/0");
+    key(&w, 'L', IM_MOD_CTRL | IM_MOD_SHIFT);
+    TEST(a.prog.error == CALC_DIV_ZERO && a.prog_ui.shift_arithmetic && a.prog_ui.rotate_carry);
+    key(&w, 27, 0);
+    /* Full 1,000-entry history OOM sweep with pending 10 + 2. */
+    history_clear(&a.history);
+    for (int i = 0; i < HISTORY_CAPACITY; i++) {
+        char expr[32], res[32];
+        txt_set(expr, sizeof expr, "1 + 1");
+        txt_set(res, sizeof res, "2");
+        if (i == 0) txt_set(expr, sizeof expr, "OLDEST");
+        if (i == HISTORY_CAPACITY - 1) txt_set(expr, sizeof expr, "NEWEST");
+        TEST(history_add_word(&a.history, expr, res, (HistoryWord){(uint64_t)(i & 0xFF), 16, 8, false}) == CALC_OK);
+    }
+    TEST(history_count(&a.history) == HISTORY_CAPACITY);
+    type(&w, "10+2");
+    Prog snap_p = a.prog;
+    char snap_expr[256];
+    txt_set(snap_expr, sizeof snap_expr, a.prog_ui.expr);
+    uint64_t snap_hgen = a.history.gen, snap_lgen = a.list_gen;
+    int hit_oom = 0;
+    for (int fail = 1; fail <= 4; fail++) {
+        calc_fail_allocation(fail, true);
+        a.notice = NULL;
+        key(&w, 'L', IM_MOD_CTRL | IM_MOD_SHIFT);
+        calc_fail_allocation(0, false);
+        if (a.notice && txt_eq(a.notice, calc_error_text(CALC_MEMORY))) {
+            hit_oom++;
+            TEST(history_count(&a.history) == HISTORY_CAPACITY);
+            TEST(txt_eq(history_get(&a.history, HISTORY_CAPACITY - 1)->expression, "OLDEST"));
+            TEST(txt_eq(history_get(&a.history, 0)->expression, "NEWEST"));
+            TEST(a.history.gen == snap_hgen && a.list_gen == snap_lgen);
+            TEST(a.prog.value == snap_p.value && a.prog.acc == snap_p.acc &&
+                 a.prog.pending == snap_p.pending && a.prog.carry == snap_p.carry &&
+                 txt_eq(a.prog_ui.expr, snap_expr));
+            TEST(a.prog_ui.shift_arithmetic && a.prog_ui.rotate_carry);
+        } else {
+            break;
+        }
+    }
+    TEST(hit_oom > 0 && a.prog.value == 0x24u && a.prog_ui.shift_arithmetic && a.prog_ui.rotate_carry);
+    TEST(history_count(&a.history) == HISTORY_CAPACITY);
+
+    /* 6. Event-driven menus: right-click, pen barrel, touch long-press/cancel, Menu key, live DPI/scale close. */
+    key(&w, 27, 0);
+    type(&w, "40");
+    PadRect rb;
+    TEST(programmer_bounds(&a, 9, &rb));
+    int rx = rb.x + rb.w / 2, ry = rb.y + rb.h / 2;
+    w.event(&w, &(im_event){.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_SECONDARY, .x = rx, .y = ry});
+    w.event(&w, &(im_event){.kind = IM_POINTER_UP, .mouse_button = IM_MOUSE_BUTTON_SECONDARY, .x = rx, .y = ry});
+    TEST(programmer_menu_box(&a, NULL));
+    key(&w, 27, 0);
+    TEST(!programmer_menu_box(&a, NULL));
+    /* Pen barrel opens menu. */
+    w.event(&w, &(im_event){.kind = IM_TOUCH_DOWN, .pointer_kind = IM_POINTER_KIND_PEN,
+                            .pointer_valid_mask = IM_POINTER_HAS_PEN_FLAGS, .pen_flags = IM_PEN_FLAG_BARREL,
+                            .pointer_id = 51, .x = rx, .y = ry});
+    w.event(&w, &(im_event){.kind = IM_TOUCH_UP, .pointer_kind = IM_POINTER_KIND_PEN, .pointer_id = 51, .x = rx, .y = ry});
+    TEST(programmer_menu_box(&a, NULL));
+    key(&w, 27, 0);
+    /* Touch move off-button and up before 450 ms cancels without opening menu or executing op. */
+    w.event(&w, &(im_event){.kind = IM_TOUCH_DOWN, .pointer_kind = IM_POINTER_KIND_TOUCH, .pointer_id = 52, .x = rx, .y = ry});
+    clock_ms += 200;
+    w.event(&w, &(im_event){.kind = IM_TOUCH_MOVE, .pointer_kind = IM_POINTER_KIND_TOUCH, .pointer_id = 52, .x = rx + rb.w * 2, .y = ry});
+    w.event(&w, &(im_event){.kind = IM_TOUCH_UP, .pointer_kind = IM_POINTER_KIND_TOUCH, .pointer_id = 52, .x = rx + rb.w * 2, .y = ry});
+    clock_ms += 400;
+    w.tick(&w);
+    TEST(!programmer_menu_box(&a, NULL) && a.prog.pending == PROG_OP_NONE);
+    /* Menu key (VK_APPS 0x5D) opens menu on focused key 30; live DPI change closes menu preserving modes. */
+    a.focus = 30;
+    key(&w, 0x5D, 0);
+    TEST(programmer_menu_box(&a, NULL));
+    w.event(&w, &(im_event){.kind = IM_DPI_CHANGED, .dpi = 288});
+    TEST(!programmer_menu_box(&a, NULL) && a.prog_ui.shift_arithmetic && a.prog_ui.rotate_carry);
+    w.event(&w, &(im_event){.kind = IM_DPI_CHANGED, .dpi = 96});
+
+    /* 7. All 3 expanded menus at 400 DIP x 225% text_scale x DPI {100,150,200,300}: fit & >= 32 DIP rows. */
+    {
+        static const int m_dpi[4] = {100, 150, 200, 300};
+        static const ProgMenuKind kinds[3] = {PROG_MENU_SHIFT_RIGHT, PROG_MENU_ROL, PROG_MENU_ROR};
+        static const int anchors[3] = {9, 30, 31};
+        for (int di = 0; di < 4; di++) {
+            im_appearance_defaults(&system_style);
+            system_style.text_scale_percent = 225;
+            a.row.text_scale = 225;
+            a.dpi = 96 * m_dpi[di] / 100;
+            a.width = (400 * a.dpi + 48) / 96;
+            a.height = ((589 + programmer_extra_height_for(&a, 400, 225)) * a.dpi + 48) / 96;
+            for (int ki = 0; ki < 3; ki++) {
+                TEST(programmer_menu_open(&w, kinds[ki], anchors[ki], 0, true));
+                im_rect mb = {0};
+                TEST(programmer_menu_box(&a, &mb));
+                TEST(mb.left >= 0 && mb.top >= 0 && mb.right <= 400 * IM_ONE &&
+                     mb.bottom <= (im_fixed)((int64_t)a.height * 96 * IM_ONE / a.dpi));
+                TEST(mb.right - mb.left <= 400 * IM_ONE);
+                im_menu_level *lvl = a.prog_ui.menu->menu.levels[0];
+                size_t want_count = ki == 0 ? 2u : 4u;
+                TEST(lvl != NULL && lvl->count == want_count);
+                if (lvl && lvl->count == want_count && lvl->rows) {
+                    TEST(lvl->menu.layout.width <= 400 * IM_ONE);
+                    bool mode_on = ki == 0 ? a.prog_ui.shift_arithmetic : a.prog_ui.rotate_carry;
+                    for (size_t r = 0; r < want_count; r++) {
+                        if (r == 0 || r == 1) {
+                            bool want_checked = (r == 1) == mode_on;
+                            TEST(lvl->items[r].kind == IM_MENU_RADIO);
+                            TEST(lvl->items[r].checked == want_checked);
+                            TEST(lvl->rows[r].check.right > lvl->rows[r].check.left);
+                        } else if (r == 2) {
+                            TEST(lvl->items[2].kind == IM_MENU_SEPARATOR);
+                            TEST(lvl->rows[2].bounds.bottom > lvl->rows[2].bounds.top);
+                            continue;
+                        }
+                        TEST(lvl->rows[r].bounds.bottom - lvl->rows[r].bounds.top >= 32 * IM_ONE);
+                        TEST(lvl->rows[r].label.right > lvl->rows[r].label.left);
+                        TEST(lvl->rows[r].hint.right > lvl->rows[r].hint.left);
+                        TEST(lvl->rows[r].hint.left >= lvl->rows[r].label.right);
+                        TEST(lvl->rows[r].hint.right <= lvl->menu.layout.width);
+                    }
+                }
+                programmer_menu_cancel(&a);
+            }
+        }
+        im_appearance_defaults(&system_style);
+        a.dpi = 96;
+        a.row.text_scale = 100;
+        a.width = 400;
+        a.height = 589;
+    }
+
+    /* 8. 4 HC palettes x DPI {100,150,200,300} x text_scale {100,150,200,225} for ASR/RCL/RCR labels. */
+    {
+        static const uint32_t hc_bg[4] = {0xff202020, 0xfffffaef, 0xff2d323e, 0xff000000};
+        static const uint32_t hc_fg[4] = {0xffffffff, 0xff3d3d3d, 0xffb6f6f0, 0xffffffff};
+        static const int hc_dpi[4] = {100, 150, 200, 300};
+        static const uint32_t hc_ts[4] = {100, 150, 200, 225};
+        int combos = 0;
+        a.theme = FOLLOW_SYSTEM;
+        for (int hi = 0; hi < 4; hi++) {
+            for (int di = 0; di < 4; di++) {
+                for (int ti = 0; ti < 4; ti++) {
+                    im_appearance_defaults(&system_style);
+                    system_style.palette.theme = IM_CONTRAST;
+                    system_style.palette.slot[IM_SLOT_COLOR_WINDOW] = hc_bg[hi];
+                    system_style.palette.slot[IM_SLOT_COLOR_WINDOW_TEXT] = hc_fg[hi];
+                    system_style.palette.slot[IM_SLOT_COLOR_BUTTON_TEXT] = hc_fg[hi];
+                    system_style.text_scale_percent = hc_ts[ti];
+                    TEST(pc_paint(&w, hc_dpi[di], &cv) && !a.failed);
+                    k9 = ps_find_key(&a, 9);
+                    k30 = ps_find_key(&a, 30);
+                    k31 = ps_find_key(&a, 31);
+                    TEST(k9 && txt_eq(k9->text, "ASR") && txt_eq(k9->name, "Arithmetic shift right"));
+                    TEST(k30 && txt_eq(k30->text, "RCL") && txt_eq(k30->name, "RCL"));
+                    TEST(k31 && txt_eq(k31->text, "RCR") && txt_eq(k31->name, "RCR"));
+                    im_free(cv.pixels);
+                    combos++;
+                }
+            }
+        }
+        TEST(combos == 64);
+        im_appearance_defaults(&system_style);
+    }
+
+    /* 9. Live Calculator <-> StoreFile round-trip across all 4 combos, reset, and corrupt quarantine. */
+    {
+        char *dir = NULL;
+        TEST(im_app_data_dir("Calculator-s38-test", &dir) == IM_OK && dir != NULL);
+        char fpath[512], dpath[540];
+        txt_set(fpath, sizeof fpath, dir ? dir : "");
+        txt_cat(fpath, sizeof fpath, "\\state.bin");
+        txt_set(dpath, sizeof dpath, fpath);
+        txt_cat(dpath, sizeof dpath, ".damaged");
+        im_free(dir);
+        (void)im_delete(fpath);
+        (void)im_delete(dpath);
+        for (int mask = 0; mask < 5; mask++) {
+            bool want_a = mask < 4 ? ((mask & 1) != 0) : false;
+            bool want_r = mask < 4 ? ((mask & 2) != 0) : false;
+            if (a.prog_ui.shift_arithmetic != want_a) key(&w, 114, 0);
+            if (a.prog_ui.rotate_carry != want_r) key(&w, 115, 0);
+            TEST(a.prog_ui.shift_arithmetic == want_a && a.prog_ui.rotate_carry == want_r);
+
+            StoreFile sf = {.path = fpath, .loaded = true};
+            Store *st = store_new();
+            TEST(st != NULL);
+            programmer_to_store(&a, st);
+            TEST(store_file_save(&sf, st) == FILE_SAVED);
+            store_free(st);
+
+            Store *loaded = NULL;
+            StoreFile rf = {.path = fpath};
+            TEST(store_file_load(&rf, &loaded) == FILE_LOADED && loaded != NULL);
+            Calculator b;
+            im_window wb;
+            TEST(calculator_init(&b, &wb));
+            b.host.now_ms = s33_now_ms;
+            dress(&wb, 0);
+            TEST(calculator_switch(&wb, PROGRAMMER_PAGE));
+            programmer_from_store(&b, loaded);
+            store_free(loaded);
+            TEST(b.prog_ui.shift_arithmetic == want_a && b.prog_ui.rotate_carry == want_r);
+            TEST(programmer_menu_open(&wb, PROG_MENU_SHIFT_RIGHT, 9, 0, true));
+            TEST(b.prog_ui.menu->items[want_a ? 1 : 0].checked);
+            TEST(b.prog_ui.menu->menu.levels[0]->menu.focus == (want_a ? 1u : 0u));
+            programmer_menu_cancel(&b);
+            TEST(programmer_menu_open(&wb, PROG_MENU_ROL, 30, 0, true));
+            TEST(b.prog_ui.menu->items[want_r ? 1 : 0].checked);
+            TEST(b.prog_ui.menu->menu.levels[0]->menu.focus == (want_r ? 1u : 0u));
+            programmer_menu_cancel(&b);
+            calculator_free(&b);
+        }
+        /* Corrupt/truncated state.bin triggers FILE_RECOVERED clean defaults. */
+        static const uint8_t trunc[12] = {'I', 'C', 'A', 'L', 1, 0, 0, 0, 20, 0, 0, 0};
+        (void)im_delete(fpath);
+        TEST(im_write(fpath, (const char *)trunc, sizeof trunc, false, "trunc") == IM_OK);
+        Store *clean = NULL;
+        StoreFile qf = {.path = fpath};
+        TEST(store_file_load(&qf, &clean) == FILE_RECOVERED && clean != NULL);
+        TEST(!clean->prog_shift_arith && !clean->prog_rotate_carry);
+        store_free(clean);
+        (void)im_delete(fpath);
+        (void)im_delete(dpath);
+    }
+
+    calculator_free(&a);
+}
+
 int im_main(void) {
     int count = 0;
     char **args = im_args(&count);
@@ -11987,6 +12447,7 @@ int im_main(void) {
     scientific_diagnostic_tests();
     programmer_tests();
     programmer_carry_indicator_tests();
+    programmer_persistent_shift_tests();
     TEST(calc_live_bytes() == 0 && im_window_open_count() == 0);
     return failures ? 1 : 0;
 }
